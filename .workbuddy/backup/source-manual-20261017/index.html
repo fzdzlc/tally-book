@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<title>小账本 · 手动记账</title>
+<meta name="description" content="手动记录每日花销：填写金额、选择分类即可入账，支持按日期与类别筛选、消费统计汇总与条目修正。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 6h16M4 12h16M4 18h9"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <strong>小账本</strong>
+        <small>手动记账，清晰可控</small>
+      </span>
+    </div>
+    <div class="topbar-note" id="storeNote">数据仅保存在本机浏览器</div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- 本月概览 -->
+  <section class="hero" aria-label="本月支出概览">
+    <div class="hero-main">
+      <p class="hero-label">本月支出</p>
+      <p class="hero-amount" id="heroAmount">¥0.00</p>
+      <p class="hero-sub">
+        <span>共 <b id="heroCount">0</b> 笔</span>
+        <i aria-hidden="true"></i>
+        <span>日均 <b id="heroAvg">¥0.00</b></span>
+        <i aria-hidden="true"></i>
+        <span>最大单笔 <b id="heroMax">¥0.00</b></span>
+      </p>
+    </div>
+    <div class="hero-side">
+      <span class="hero-chip" id="heroTopCat">还没有记录</span>
+    </div>
+  </section>
+
+  <div class="layout">
+    <div class="col-main">
+
+      <!-- 记一笔 -->
+      <section class="card entry-card" aria-labelledby="entryTitle">
+        <div class="card-head">
+          <h2 id="entryTitle">记一笔</h2>
+          <p class="card-sub">填金额、选分类，回车保存</p>
+        </div>
+
+        <form class="entry-form" id="entryForm" novalidate autocomplete="off">
+          <div class="amount-row">
+            <span class="amount-cur" aria-hidden="true">¥</span>
+            <input type="text" id="entryAmount" inputmode="decimal" autocomplete="off"
+                   placeholder="0.00" aria-label="金额" maxlength="12">
+          </div>
+
+          <div class="entry-block">
+            <span class="entry-label" id="catPickerLabel">选择分类</span>
+            <div class="cat-picker" id="catPicker" role="radiogroup" aria-labelledby="catPickerLabel"></div>
+          </div>
+
+          <div class="entry-row">
+            <label class="field">
+              <span>日期</span>
+              <input type="date" id="entryDate">
+            </label>
+            <label class="field grow">
+              <span>备注（可选）</span>
+              <input type="text" id="entryNote" maxlength="40" placeholder="例：午饭、打车回家">
+            </label>
+          </div>
+
+          <div class="entry-actions">
+            <span class="entry-tip" id="entryTip" role="status"></span>
+            <button type="submit" class="btn btn-primary" id="btnSaveEntry">保存</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 明细 -->
+      <section class="card records">
+        <div class="card-head">
+          <h2>消费明细</h2>
+          <p class="card-sub" id="listSummary">共 0 笔</p>
+        </div>
+
+        <div class="filters">
+          <div class="range-row" role="group" aria-label="时间范围">
+            <button type="button" class="chip" data-range="month">本月</button>
+            <button type="button" class="chip" data-range="7">近7天</button>
+            <button type="button" class="chip" data-range="30">近30天</button>
+            <button type="button" class="chip" data-range="all">全部</button>
+            <button type="button" class="chip" data-range="custom">自定义</button>
+          </div>
+          <div class="custom-range" id="customRange" hidden>
+            <label class="field-inline"><span>从</span><input type="date" id="dateFrom"></label>
+            <label class="field-inline"><span>到</span><input type="date" id="dateTo"></label>
+          </div>
+          <div class="search-row">
+            <div class="search">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/>
+              </svg>
+              <input type="search" id="searchInput" placeholder="搜索备注" aria-label="搜索备注">
+            </div>
+          </div>
+          <div class="cat-row" id="catRow" role="group" aria-label="按类别筛选"></div>
+        </div>
+
+        <div id="recordList" class="record-list"></div>
+      </section>
+    </div>
+
+    <aside class="col-side">
+      <section class="card stats">
+        <div class="card-head">
+          <h2>消费统计</h2>
+          <p class="card-sub" id="statsScope">本月</p>
+        </div>
+        <div class="stats-total">
+          <span class="stats-label">当前范围内支出</span>
+          <strong id="statsTotal">¥0.00</strong>
+          <span class="stats-sub" id="statsCount">0 笔</span>
+        </div>
+        <div class="donut-wrap">
+          <svg id="donut" viewBox="0 0 140 140" width="140" height="140" role="img" aria-label="类别占比环形图"></svg>
+          <ul class="legend" id="legend"></ul>
+        </div>
+        <div class="bar-block">
+          <h3>近 14 天</h3>
+          <div class="bars" id="bars"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>数据</h2></div>
+        <div class="data-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnExport">导出备份</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnImport">导入备份</button>
+          <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
+          <input type="file" id="importInput" accept="application/json,.json" hidden>
+        </div>
+        <p class="data-note">记录保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
+      </section>
+
+      <section class="card help">
+        <details>
+          <summary>记账小提示</summary>
+          <ol>
+            <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
+            <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
+            <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
+            <li>记错了点明细里那一行，就能改金额、分类或日期。</li>
+            <li>数据存在本机浏览器里，换设备前记得用「导出备份」。</li>
+          </ol>
+        </details>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<!-- 编辑弹窗 -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h2 id="modalTitle">编辑条目</h2>
+      <button type="button" class="icon-btn" data-close aria-label="关闭">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <label class="field">
+          <span>金额</span>
+          <input type="number" id="mAmount" step="0.01" min="0" inputmode="decimal" placeholder="0.00">
+        </label>
+        <label class="field">
+          <span>备注</span>
+          <input type="text" id="mNote" maxlength="60" placeholder="选填，如：午饭">
+        </label>
+        <label class="field">
+          <span>日期</span>
+          <input type="date" id="mDate">
+        </label>
+        <label class="field">
+          <span>时间</span>
+          <input type="time" id="mTime">
+        </label>
+        <label class="field">
+          <span>分类</span>
+          <select id="mCategory"></select>
+        </label>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost danger-text" id="mDelete">删除</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-ghost" data-close>取消</button>
+      <button type="button" class="btn btn-primary" id="mSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<noscript><p class="wrap">此页面需要启用 JavaScript 才能使用。</p></noscript>
+
+<script src="assets/app.js"></script>
+<script id="asset-guard">
+/* 资源自检
+   本页依赖同目录下的 assets/style.css 与 assets/app.js。
+   如果 index.html 被单独复制/拖到别处（assets 没跟过来），页面会退化成没有样式的纯文本，
+   很容易被误认为"文件坏了"或"数据丢了"。这里直接说明原因。
+   注意：打包单文件版时这段会被构建脚本整段移除（单文件内联后不存在资源缺失）。 */
+(function () {
+  function check() {
+    var body = document.body;
+    var cssOk = getComputedStyle(body).backgroundColor !== 'rgba(0, 0, 0, 0)';
+    var jsOk = !!document.querySelector('#catRow .cat-chip');
+    if (cssOk && jsOk) return;
+
+    var missing = [];
+    if (!cssOk) missing.push('assets/style.css');
+    if (!jsOk) missing.push('assets/app.js');
+
+    var here = decodeURIComponent(location.pathname).replace(/^\//, '').replace(/[^/\\]*$/, '');
+    var box = document.createElement('div');
+    box.setAttribute('role', 'alert');
+    box.setAttribute('style',
+      'padding:14px 18px;background:#fff6e6;border-bottom:2px solid #e0a94a;color:#4a2f05;' +
+      'font:14px/1.7 system-ui,-apple-system,"Microsoft YaHei",sans-serif;');
+    box.innerHTML =
+      '<strong style="font-size:15px">页面资源没有加载成功</strong>' +
+      '<div style="margin-top:6px">缺少文件：<b>' + missing.join('、') + '</b></div>' +
+      '<div>当前文件位置：<code style="font-family:Consolas,monospace">' + here + '</code></div>' +
+      '<div>解决办法：把整个「记账本」文件夹一起复制过去，或回到原文件夹双击打开；' +
+      '也可以在原文件夹上右键 → 发送到 → 桌面快捷方式。</div>' +
+      '<div style="opacity:.75">记账数据没有丢失：它保存在浏览器本地，与文件放在哪个目录无关。</div>';
+    body.insertBefore(box, body.firstChild);
+  }
+  if (document.readyState === 'complete') check();
+  else window.addEventListener('load', check);
+})();
+</script>
+</body>
+</html>

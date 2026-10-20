@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
 <title>小账本 · 手动记账</title>
-<meta name="description" content="手动记录每日花销：填写金额、选择分类即可入账，支持按日期与类别筛选、消费统计汇总与条目修正。">
+<meta name="description" content="手动记录每日花销：填写金额、选择分类即可入账，支持按日期与类别筛选、消费统计汇总、每日签到与条目修正。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 /* ---- assets/style.css ---- */
@@ -513,6 +513,192 @@ img { display: block; max-width: 100%; }
 .bar.zero i { background: var(--line-strong); opacity: 1; }
 .bar span { font-size: 9.5px; color: var(--muted); white-space: nowrap; transform: scale(.92); }
 
+/* ---------- 每日签到 ---------- */
+.checkin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.checkin-state { min-width: 0; }
+
+.checkin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.checkin-badge::before {
+  content: "";
+  width: 6px; height: 6px;
+  border-radius: 99px;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+.checkin-badge.is-on { background: var(--ok-soft); color: var(--ok); }
+.checkin-hint { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+.checkin-streak { flex: 0 0 auto; margin: 0; text-align: right; }
+.checkin-streak strong {
+  display: block;
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -.5px;
+  color: var(--brand-ink);
+  font-variant-numeric: tabular-nums;
+}
+.checkin-streak span { font-size: 11px; color: var(--muted); }
+
+.ck-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.ck-dow { padding-bottom: 1px; text-align: center; font-size: 10px; color: var(--muted); }
+.ck-cell {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1 / 1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  transition: background .18s, border-color .18s, color .18s;
+}
+/* 用 --panel 当文字色：浅色下是白字，深色下是深字，两种主题都够对比度 */
+.ck-cell.is-on { background: var(--brand); border-color: var(--brand); color: var(--panel); font-weight: 700; }
+.ck-cell.is-today { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--brand); }
+.ck-cell.is-future { opacity: .35; }
+
+.checkin-stats {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.checkin-stats li { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.checkin-stats b { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.checkin-stats span { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+
+/* 刚完成签到时给一点反馈，尊重 prefers-reduced-motion（全局已统一降级） */
+@keyframes ckPop {
+  0% { box-shadow: 0 0 0 0 rgba(15, 118, 110, .5); }
+  100% { box-shadow: 0 0 0 12px rgba(15, 118, 110, 0); }
+}
+.checkin.just-checked .checkin-badge { animation: ckPop .65s ease-out; }
+
+.checkin-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.checkin-actions-note { font-size: 11px; color: var(--muted); }
+
+/* 明细里给"已签到"的日期打个标 */
+.ck-mark {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+/* ---------- 补签报告 ---------- */
+.ck-report { max-width: 580px; }
+.ck-report .modal-body { max-height: 64vh; overflow: auto; }
+
+.ck-src { font-size: 12px; color: var(--muted); line-height: 1.7; }
+
+.ck-sum {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 4px;
+  padding: 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-soft);
+}
+.ck-sum div { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.ck-sum b { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ck-sum span { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.ck-sum .is-ok b { color: var(--ok); }
+.ck-sum .is-skip b { color: var(--warn); }
+.ck-sum .is-fail b { color: var(--danger); }
+
+.ck-at { margin-top: 8px; font-size: 11px; color: var(--muted); }
+
+.ck-group { margin-top: 14px; }
+.ck-group h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ck-group h3 em { font-style: normal; font-weight: 400; font-size: 11px; color: var(--muted); }
+
+.ck-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ck-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-soft);
+  font-size: 12px;
+}
+.ck-list .d { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ck-list .r {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ck-more { margin-top: 6px; font-size: 11px; color: var(--muted); }
+
+.ck-after {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.ck-after b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+
 /* ---------- 数据 / 帮助 ---------- */
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .data-note { margin-top: 10px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
@@ -529,6 +715,16 @@ img { display: block; max-width: 100%; }
 .help summary::after { content: "+"; float: right; color: var(--muted); font-weight: 400; }
 .help details[open] summary::after { content: "−"; }
 .help ol { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+.help code, .ck-src code {
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel-soft);
+  font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
 
 /* ---------- 弹窗 ---------- */
 .modal {
@@ -804,6 +1000,39 @@ img { display: block; max-width: 100%; }
         </div>
       </section>
 
+      <!-- 每日签到：当天成功入账任意一条记录即算签到 -->
+      <section class="card checkin" id="checkinCard" aria-labelledby="checkinTitle">
+        <div class="card-head">
+          <h2 id="checkinTitle">每日签到</h2>
+          <p class="card-sub">记账即签到</p>
+        </div>
+
+        <div class="checkin-top">
+          <div class="checkin-state">
+            <span class="checkin-badge" id="checkinBadge">今日未签到</span>
+            <p class="checkin-hint" id="checkinHint">今天记一笔，自动完成签到</p>
+          </div>
+          <p class="checkin-streak">
+            <strong id="checkinStreak">0</strong>
+            <span>连续天数</span>
+          </p>
+        </div>
+
+        <!-- 近 5 周签到热力图：纯视觉呈现，文字信息由上方状态与下方统计承担 -->
+        <div class="ck-grid" id="checkinGrid" aria-hidden="true"></div>
+
+        <ul class="checkin-stats">
+          <li><b id="ckTotal">0</b><span>累计签到</span></li>
+          <li><b id="ckMonth">0</b><span>本月签到</span></li>
+          <li><b id="ckBest">0</b><span>最长连续</span></li>
+        </ul>
+
+        <div class="checkin-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnBackfill">历史补签</button>
+          <span class="checkin-actions-note">按消费记录里的日期批量签到</span>
+        </div>
+      </section>
+
       <section class="card">
         <div class="card-head"><h2>数据</h2></div>
         <div class="data-actions">
@@ -812,7 +1041,7 @@ img { display: block; max-width: 100%; }
           <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
           <input type="file" id="importInput" accept="application/json,.json" hidden>
         </div>
-        <p class="data-note">记录保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
+        <p class="data-note">记录与签到保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
       </section>
 
       <section class="card help">
@@ -822,8 +1051,11 @@ img { display: block; max-width: 100%; }
             <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
             <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
             <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
+            <li>当天记下任意一笔就算完成签到，同一天记多笔也只算一次。</li>
+            <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
             <li>记错了点明细里那一行，就能改金额、分类或日期。</li>
-            <li>数据存在本机浏览器里，换设备前记得用「导出备份」。</li>
+            <li>数据存在本机浏览器里，换设备前记得用「导出备份」（含签到记录）。</li>
+            <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
           </ol>
         </details>
       </section>
@@ -872,6 +1104,22 @@ img { display: block; max-width: 100%; }
 </div>
 
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<!-- 历史补签：预演 → 执行 → 结果汇总 -->
+<div class="modal" id="ckModal" hidden>
+  <div class="modal-card ck-report" role="dialog" aria-modal="true" aria-labelledby="ckModalTitle">
+    <div class="modal-head">
+      <h2 id="ckModalTitle">历史记录补签</h2>
+      <button type="button" class="icon-btn" data-ck-close aria-label="关闭">&times;</button>
+    </div>
+    <div class="modal-body" id="ckModalBody"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" data-ck-close>关闭</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-primary" id="ckRun">执行补签</button>
+    </div>
+  </div>
+</div>
 
 <noscript><p class="wrap">此页面需要启用 JavaScript 才能使用。</p></noscript>
 
@@ -933,6 +1181,30 @@ img { display: block; max-width: 100%; }
     return d;
   }
 
+  // ---- 纯日期运算 ----
+  // 一律按 UTC 计算：本地时间做 ±86400000 的加减，遇到夏令时会偏移一小时，
+  // 跨天判断就会错一天。签到要按"自然日"去重，必须稳。
+  function todayISO() { return toISO(new Date()); }
+  function isISODate(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    // 反向校验：2026-02-31 / 2026-13-01 这类"格式对但日子不存在"的串要挡掉
+    var p = s.split('-');
+    var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) === s;
+  }
+  function dayAdd(iso, n) {
+    var p = String(iso).split('-');
+    var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) + n * 86400000);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+  }
+  function dayDiff(fromIso, endIso) {
+    var a = String(fromIso).split('-');
+    var b = String(endIso).split('-');
+    var ua = Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2]));
+    var ub = Date.UTC(Number(b[0]), Number(b[1]) - 1, Number(b[2]));
+    return Math.round((ub - ua) / 86400000);
+  }
+
   // ¥1,234.50 —— 手写千分位，避免不同环境输出不一致
   function money(n) {
     var v = Math.round((Number(n) || 0) * 100) / 100;
@@ -983,12 +1255,29 @@ img { display: block; max-width: 100%; }
 
   var state = {
     entries: [],                 // 已入账记录
+    checkins: [],                // 签到日期（YYYY-MM-DD），去重升序：一天最多一条
     entryCat: '',                // 记一笔表单当前选中的分类
     filter: { range: 'month', from: '', to: '', cats: [], q: '' },
     editingId: null
   };
 
+  var backfillMode = 'preview';       // 补签弹窗状态：preview（预演）/ done（已出结果）
+  var lastBackfillReport = null;      // 最近一次补签结果（升级时的自动补签也会记在这里）
+
+  // 统一签到日期：只认 YYYY-MM-DD，去重后升序 —— "同一天只算一次"从数据层保证
+  function normalizeCheckins(list) {
+    var seen = {};
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (d) {
+      if (!isISODate(d) || seen[d]) return;
+      seen[d] = true;
+      out.push(d);
+    });
+    return out.sort();
+  }
+
   function load() {
+    var migrated = false;
     try {
       var raw = localStorage.getItem(STORE_KEY);
       if (!raw) return;
@@ -999,22 +1288,35 @@ img { display: block; max-width: 100%; }
           return e && typeof e === 'object' && isFinite(Number(e.amount)) && Number(e.amount) > 0;
         });
       }
+      if (data && Array.isArray(data.checkins)) {
+        var normalized = normalizeCheckins(data.checkins);
+        // 存的是脏数据（重复 / 非法日期 / 乱序）就顺手写回干净版本
+        if (normalized.join(',') !== data.checkins.join(',')) migrated = true;
+        state.checkins = normalized;
+      } else if (data && Array.isArray(data.entries)) {
+        // 老账本（v2 及以前）没有签到字段：按历史记录里的日期自动补签一次，
+        // 免得升级后出现"记了几个月账，签到却从今天开始"。
+        var autoReport = backfillCheckins({ dryRun: false });
+        if (autoReport.addedDays) lastBackfillReport = autoReport;
+        migrated = true;
+      }
     } catch (e) {
       console.warn('读取本地数据失败', e);
       toast('读取本地数据失败，已使用空账本', 'warn');
     }
+    if (migrated) save();
   }
 
   function save() {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ v: 2, entries: state.entries }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ v: 3, entries: state.entries, checkins: state.checkins }));
       return true;
     } catch (e) {
       // 空间不足：先丢最旧的截图缩略图（历史数据里可能有），再重试一次
       var dropped = releaseThumbs();
       if (dropped) {
         try {
-          localStorage.setItem(STORE_KEY, JSON.stringify({ v: 2, entries: state.entries }));
+          localStorage.setItem(STORE_KEY, JSON.stringify({ v: 3, entries: state.entries, checkins: state.checkins }));
           toast('存储空间不足，已清理 ' + dropped + ' 条历史截图（记账记录仍在）', 'warn');
           return true;
         } catch (e2) { /* 仍然失败 */ }
@@ -1069,6 +1371,20 @@ img { display: block; max-width: 100%; }
     el.donut = $('#donut');
     el.legend = $('#legend');
     el.bars = $('#bars');
+
+    el.checkinCard = $('#checkinCard');
+    el.checkinBadge = $('#checkinBadge');
+    el.checkinHint = $('#checkinHint');
+    el.checkinStreak = $('#checkinStreak');
+    el.checkinGrid = $('#checkinGrid');
+    el.ckTotal = $('#ckTotal');
+    el.ckMonth = $('#ckMonth');
+    el.ckBest = $('#ckBest');
+    el.btnBackfill = $('#btnBackfill');
+    el.ckModal = $('#ckModal');
+    el.ckModalBody = $('#ckModalBody');
+    el.ckModalTitle = $('#ckModalTitle');
+    el.ckRun = $('#ckRun');
 
     el.modal = $('#modal');
     el.mAmount = $('#mAmount');
@@ -1125,8 +1441,10 @@ img { display: block; max-width: 100%; }
 
     return state.entries
       .filter(function (e) {
-        if (b.from && e.date < b.from) return false;
-        if (b.to && e.date > b.to) return false;
+        var d = entryDate(e);
+        // 日期识别不出来的记录无法判断是否落在区间内，指定区间时先不计入（「全部」仍可见）
+        if (b.from && (!d || d < b.from)) return false;
+        if (b.to && (!d || d > b.to)) return false;
         if (f.cats.length && f.cats.indexOf(e.category) < 0) return false;
         if (q) {
           var cat = CAT_MAP[e.category] || CAT_MAP.other;
@@ -1136,8 +1454,8 @@ img { display: block; max-width: 100%; }
         return true;
       })
       .sort(function (a, b2) {
-        var k1 = (b2.date || '') + ' ' + (b2.time || '00:00');
-        var k2 = (a.date || '') + ' ' + (a.time || '00:00');
+        var k1 = (entryDate(b2) || '0000-00-00') + ' ' + (b2.time || '00:00');
+        var k2 = (entryDate(a) || '0000-00-00') + ' ' + (a.time || '00:00');
         if (k1 !== k2) return k1 < k2 ? -1 : 1;
         return (b2.createdAt || 0) - (a.createdAt || 0);
       });
@@ -1149,7 +1467,12 @@ img { display: block; max-width: 100%; }
 
   function renderHero() {
     var b = rangeBounds('month');
-    var list = state.entries.filter(function (e) { return (!b.from || e.date >= b.from) && (!b.to || e.date <= b.to); });
+    var list = state.entries.filter(function (e) {
+      var d = entryDate(e);
+      if (b.from && (!d || d < b.from)) return false;
+      if (b.to && (!d || d > b.to)) return false;
+      return true;
+    });
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
     var max = list.reduce(function (s, e) { return Math.max(s, Number(e.amount) || 0); }, 0);
 
@@ -1211,7 +1534,7 @@ img { display: block; max-width: 100%; }
     var groups = [];
     var map = {};
     list.forEach(function (e) {
-      var key = e.date;
+      var key = entryDate(e) || (e.date || '');
       if (!map[key]) {
         map[key] = { date: key, items: [], total: 0 };
         groups.push(map[key]);
@@ -1221,6 +1544,9 @@ img { display: block; max-width: 100%; }
     });
 
     var html = groups.map(function (g) {
+      // 记录里的日期可能是历史格式（2026/10/17、2026年10月17日…），统一解析后再显示与打标
+      var gDate = checkinDateOf(g.date);
+      var gLabel = gDate ? dayLabel(gDate) : (g.date || '日期缺失');
       var rows = g.items.map(function (e) {
         var cat = CAT_MAP[e.category] || CAT_MAP.other;
         // 有备注/商户就拿它当标题；没有则用分类名当标题，此时副标题不重复分类
@@ -1243,7 +1569,9 @@ img { display: block; max-width: 100%; }
       }).join('');
 
       return '<div class="day-group">' +
-        '<div class="day-head"><span>' + dayLabel(g.date) + '</span>' +
+        '<div class="day-head"><span>' + escapeHTML(gLabel) +
+          (gDate && state.checkins.indexOf(gDate) >= 0 ? '<i class="ck-mark" title="该日已签到">已签到</i>' : '') +
+        '</span>' +
         '<span class="d-total">' + money(g.total) + '</span></div>' +
         '<ul class="rows">' + rows + '</ul>' +
       '</div>';
@@ -1358,7 +1686,8 @@ img { display: block; max-width: 100%; }
     var idx = {};
     buckets.forEach(function (b) { idx[b.iso] = b; });
     state.entries.forEach(function (e) {
-      if (idx[e.date]) idx[e.date].value += Number(e.amount) || 0;
+      var d = entryDate(e);
+      if (idx[d]) idx[d].value += Number(e.amount) || 0;
     });
 
     var max = buckets.reduce(function (m, b) { return Math.max(m, b.value); }, 0);
@@ -1389,6 +1718,432 @@ img { display: block; max-width: 100%; }
     safeRender('概览', renderHero);
     safeRender('明细', renderList);
     safeRender('统计', renderStats);
+    safeRender('签到', renderCheckin);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 每日签到
+   *   规则：当天成功入账任意一条记录 → 当天签到成功
+   *   幂等：签到状态按"日期"存储，同一天反复入账/重复导入只保留一条，不重复计数
+   *   注意：签到日 = 执行入账的那一天（自然日），不是记录里填的日期；
+   *        补记昨天的账，签的仍然是今天。
+   * ------------------------------------------------------------------ */
+
+  function checkinSet() {
+    var set = {};
+    state.checkins.forEach(function (d) { set[d] = true; });
+    return set;
+  }
+
+  // 把记录里的日期（可能是历史格式）换成标准日期，识别不出来返回空串
+  function checkinDateOf(raw) {
+    var p = parseEntryDate(raw);
+    return p.ok ? p.date : '';
+  }
+
+  // 记录用于筛选/排序/分组的日期：能解析就是标准日期，识别不出来返回空串
+  function entryDate(entry) {
+    return checkinDateOf(entry && entry.date);
+  }
+
+  // 记某天签到；已存在则原样返回 isNew:false（幂等的关键）
+  function recordCheckin(dateISO) {
+    var date = isISODate(dateISO) ? dateISO : todayISO();
+    if (state.checkins.indexOf(date) >= 0) return { isNew: false, date: date };
+    state.checkins.push(date);
+    state.checkins.sort();
+    return { isNew: true, date: date };
+  }
+
+  // 仅用于入账存储失败时回滚，撤销"刚签上的今天"
+  function dropCheckin(dateISO) {
+    var i = state.checkins.indexOf(dateISO);
+    if (i >= 0) state.checkins.splice(i, 1);
+  }
+
+  function summarize(list) {
+    var dates = normalizeCheckins(list);          // 去重 + 升序，脏数据在这里兜底
+    var set = {};
+    dates.forEach(function (d) { set[d] = true; });
+
+    var today = todayISO();
+
+    // 连续天数：今天已签就从今天倒数，今天还没签就从昨天倒数（今天仍有机会补上）
+    var streak = 0;
+    var cursor = set[today] ? today : dayAdd(today, -1);
+    while (set[cursor]) {
+      streak++;
+      cursor = dayAdd(cursor, -1);
+    }
+
+    // 最长连续：日期已升序，逐对比对间隔是否为 1 天
+    var best = 0;
+    var run = 0;
+    var prev = '';
+    dates.forEach(function (d) {
+      run = (prev && dayDiff(prev, d) === 1) ? run + 1 : 1;
+      if (run > best) best = run;
+      prev = d;
+    });
+
+    var month = today.slice(0, 7);
+    return {
+      today: today,
+      checkedToday: !!set[today],
+      streak: streak,
+      best: best,
+      total: dates.length,
+      monthCount: dates.filter(function (d) { return d.slice(0, 7) === month; }).length
+    };
+  }
+
+  function checkinSummary() { return summarize(state.checkins); }
+
+  function renderCheckin() {
+    if (!el.checkinGrid) return;
+    var s = checkinSummary();
+    var set = checkinSet();
+
+    el.checkinBadge.textContent = s.checkedToday ? '今日已签到' : '今日未签到';
+    el.checkinBadge.className = 'checkin-badge' + (s.checkedToday ? ' is-on' : '');
+    el.checkinHint.textContent = s.checkedToday
+      ? '今天已记过账，明天再来继续'
+      : '今天记一笔，自动完成签到';
+    el.checkinStreak.textContent = String(s.streak);
+    el.ckTotal.textContent = String(s.total);
+    el.ckMonth.textContent = String(s.monthCount);
+    el.ckBest.textContent = String(s.best);
+
+    // 近 5 周热力图：周一开头，最后一行是本周
+    var dow = (fromISO(s.today).getDay() + 6) % 7;     // 0 = 周一
+    var start = dayAdd(s.today, -dow - 28);
+
+    var html = ['一', '二', '三', '四', '五', '六', '日'].map(function (w) {
+      return '<span class="ck-dow">' + w + '</span>';
+    }).join('');
+
+    for (var i = 0; i < 35; i++) {
+      var d = dayAdd(start, i);
+      var on = !!set[d];
+      var future = d > s.today;
+      var cls = 'ck-cell' + (on ? ' is-on' : '') + (d === s.today ? ' is-today' : '') + (future ? ' is-future' : '');
+      html += '<span class="' + cls + '" title="' + d + (on ? ' 已签到' : (future ? '' : ' 未签到')) + '">' +
+        (on ? '✓' : Number(d.slice(8, 10))) + '</span>';
+    }
+    el.checkinGrid.innerHTML = html;
+  }
+
+  function flashCheckin() {
+    if (!el.checkinCard) return;
+    el.checkinCard.classList.remove('just-checked');
+    void el.checkinCard.offsetWidth;            // 强制重排，动画才能重复播放
+    el.checkinCard.classList.add('just-checked');
+    setTimeout(function () { el.checkinCard.classList.remove('just-checked'); }, 900);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 对外查询接口（浏览器控制台 / 其他脚本可直接调用）
+   *   TallyCheckin.today()              → 当日状态
+   *   TallyCheckin.isCheckedIn(date)    → 某天是否签到
+   *   TallyCheckin.history(limit)       → 历史签到日期，新 → 旧
+   *   TallyCheckin.stats()              → 连续 / 累计 / 本月 / 最长连续
+   * ------------------------------------------------------------------ */
+
+  function exposeCheckinApi() {
+    window.TallyCheckin = {
+      today: function () {
+        var s = checkinSummary();
+        return { date: s.today, checked: s.checkedToday, streak: s.streak, total: s.total };
+      },
+      // 不传参数 = 查今天；传了但不是合法日期 → false（不静默当成今天）
+      isCheckedIn: function (dateISO) {
+        if (dateISO === undefined || dateISO === null || dateISO === '') {
+          return state.checkins.indexOf(todayISO()) >= 0;
+        }
+        return isISODate(dateISO) && state.checkins.indexOf(dateISO) >= 0;
+      },
+      history: function (limit) {
+        var list = state.checkins.slice().reverse();   // 已升序，反转即新 → 旧
+        return (typeof limit === 'number' && limit > 0) ? list.slice(0, limit) : list;
+      },
+      stats: function () {
+        var s = checkinSummary();
+        return {
+          month: s.today.slice(0, 7),
+          today: s.today,
+          checkedToday: s.checkedToday,
+          streak: s.streak,
+          best: s.best,
+          total: s.total,
+          monthCount: s.monthCount
+        };
+      },
+      // 按历史记录批量补签；dryRun:true 只预演不改数据
+      backfill: function (opts) { return backfillCheckins(opts || {}); },
+      // 单独验证某条日期字符串能被识别成什么，便于排查导入数据
+      parseDate: function (raw) { return parseEntryDate(raw); }
+    };
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 历史记录补签
+   *   数据来源：本地账本 state.entries[].date（即 localStorage 里 xiaozhangben.v1 的 entries）
+   *   识别格式：YYYY-MM-DD / YYYY/M/D / YYYY.M.D / YYYY年M月D日 / 上述写法带时间
+   *             / 8 位数字 YYYYMMDD / 10 位(秒) 与 13 位(毫秒) 时间戳
+   *             / 只有月日（M月D日、M-D、M/D）→ 按"最近一次"归年
+   *   异常处理：缺失 / 无法识别 / 日期不存在 → 失败；未来日期、早于 2000 年 → 跳过或失败
+   *   幂等：同一天多条记录只成功一次，其余记为"该日期已签到"
+   * ------------------------------------------------------------------ */
+
+  function buildDate(y, mo, da) {
+    var Y = Number(y), M = Number(mo), D = Number(da);
+    if (!(Y >= 1900 && Y <= 2200)) return { ok: false, reason: 'unparsable' };
+    if (!(M >= 1 && M <= 12) || !(D >= 1 && D <= 31)) return { ok: false, reason: 'invalid' };
+    var isoStr = Y + '-' + pad2(M) + '-' + pad2(D);
+    if (!isISODate(isoStr)) return { ok: false, reason: 'invalid' };   // 挡 2 月 31 日这类
+    return { ok: true, date: isoStr };
+  }
+
+  function fromTimestamp(ms) {
+    var d = new Date(ms);
+    if (!d || isNaN(d.getTime())) return { ok: false, reason: 'unparsable' };
+    return buildDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  }
+
+  function parseEntryDate(raw) {
+    if (raw === null || raw === undefined) return { ok: false, reason: 'missing' };
+    if (typeof raw === 'number') {
+      if (!isFinite(raw)) return { ok: false, reason: 'unparsable' };
+      return fromTimestamp(Math.abs(raw) > 1e11 ? raw : raw * 1000);   // 10 位当秒，13 位当毫秒
+    }
+
+    var s = String(raw).trim();
+    if (!s) return { ok: false, reason: 'missing' };
+
+    // 纯数字：8 位按 YYYYMMDD，10 / 13 位按时间戳
+    if (/^\d{8}$/.test(s)) return buildDate(s.slice(0, 4), s.slice(4, 6), s.slice(6, 8));
+    if (/^\d{13}$/.test(s)) return fromTimestamp(Number(s));
+    if (/^\d{10}$/.test(s)) return fromTimestamp(Number(s) * 1000);
+
+    // 带年份：2026-10-20 / 2026/10/20 / 2026.10.20 / 2026年10月20日，后面跟时间也认
+    var m = s.match(/^(\d{4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?/);
+    if (m) return buildDate(m[1], m[2], m[3]);
+
+    // 只有月日：10月20日 / 10-20 / 10/20 —— 取"最近一次"，晚于今天就退一年
+    var m2 = s.match(/^(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?$/);
+    if (m2) {
+      var thisYear = todayISO().slice(0, 4);
+      var guess = buildDate(thisYear, m2[1], m2[2]);
+      if (!guess.ok) return guess;
+      if (guess.date > todayISO()) return buildDate(String(Number(thisYear) - 1), m2[1], m2[2]);
+      return guess;
+    }
+
+    return { ok: false, reason: 'unparsable' };
+  }
+
+  function backfillCheckins(opts) {
+    opts = opts || {};
+    var dryRun = !!opts.dryRun;
+    var today = todayISO();
+
+    var report = {
+      at: Date.now(),
+      dryRun: dryRun,
+      totalEntries: 0,
+      totalDates: 0,
+      success: [],
+      skipped: [],
+      failed: [],
+      addedDays: 0,
+      existedDays: 0,
+      futureDays: 0
+    };
+
+    var seen = {};
+    state.checkins.forEach(function (d) { seen[d] = true; });
+    var dateSeen = {};
+
+    // 按入账时间升序：同一天多条记录时，第一条算"成功"，其余算"该日期已签到"
+    var list = state.entries.slice().sort(function (a, b) {
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    list.forEach(function (entry) {
+      report.totalEntries++;
+      var item = {
+        id: entry.id || '',
+        raw: entry.date === undefined || entry.date === null ? '' : String(entry.date),
+        amount: Number(entry.amount) || 0,
+        category: (CAT_MAP[entry.category] || CAT_MAP.other).name,
+        note: entry.note || ''
+      };
+
+      var parsed = parseEntryDate(entry.date);
+      if (!parsed.ok) {
+        item.reason = parsed.reason === 'missing' ? '日期缺失'
+          : (parsed.reason === 'invalid' ? '日期不存在（如 2 月 31 日）' : '无法识别的日期格式');
+        report.failed.push(item);
+        return;
+      }
+
+      item.date = parsed.date;
+      if (!dateSeen[parsed.date]) {
+        dateSeen[parsed.date] = true;
+        report.totalDates++;
+      }
+
+      if (parsed.date > today) {
+        item.reason = '未来日期，不能提前签到';
+        report.futureDays++;
+        report.skipped.push(item);
+        return;
+      }
+      if (parsed.date < '2000-01-01') {
+        item.reason = '早于 2000 年，疑似异常数据';
+        report.failed.push(item);
+        return;
+      }
+      if (seen[parsed.date]) {
+        item.reason = '该日期已签到';
+        report.existedDays++;
+        report.skipped.push(item);
+        return;
+      }
+
+      seen[parsed.date] = true;
+      if (!dryRun) recordCheckin(parsed.date);
+      report.addedDays++;
+      report.success.push(item);
+    });
+
+    // 预演时按"假设已写入"算一次结果，方便看补签后的连续天数
+    var after = dryRun ? state.checkins.concat(report.success.map(function (it) { return it.date; })) : state.checkins;
+    report.after = summarize(after);
+    return report;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 补签报告
+   * ------------------------------------------------------------------ */
+
+  function stampText(ms) {
+    var d = new Date(ms || Date.now());
+    return (d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function reportGroup(title, items, hint) {
+    if (!items.length) return '';
+    // 按日期倒序展示，最多展开 20 条，避免一次塞太多 DOM
+    var sorted = items.slice().sort(function (a, b) {
+      var da = a.date || a.raw || '';
+      var db = b.date || b.raw || '';
+      return da < db ? 1 : (da > db ? -1 : 0);
+    });
+    var shown = sorted.slice(0, 20);
+    var html = '<div class="ck-group"><h3><span>' + title + '</span><em>' + items.length +
+      ' 条</em></h3><ul class="ck-list">';
+
+    shown.forEach(function (it) {
+      var left = it.date || it.raw || '（空）';
+      var right = [];
+      if (it.category) right.push(it.category);
+      right.push(money(it.amount));
+      if (it.reason) right.push(it.reason);
+      else if (hint) right.push(hint);
+      if (it.raw && it.date && it.raw !== it.date) right.push('原值 ' + it.raw);
+      var text = right.join(' · ');
+      html += '<li><span class="d">' + escapeHTML(left) + '</span>' +
+        '<span class="r" title="' + escapeHTML(text) + '">' + escapeHTML(text) + '</span></li>';
+    });
+
+    html += '</ul>';
+    if (items.length > shown.length) {
+      html += '<p class="ck-more">只展开最近 ' + shown.length + ' 条，另有 ' + (items.length - shown.length) + ' 条省略</p>';
+    }
+    return html + '</div>';
+  }
+
+  function renderBackfillReport(report, mode) {
+    var preview = mode === 'preview';
+    el.ckModalTitle.textContent = preview ? '历史记录补签 · 预演' : '签到结果汇总';
+
+    var html = '<p class="ck-src">数据来源：本地账本 <code>entries[].date</code>，共 ' + report.totalEntries +
+      ' 条消费记录、' + report.totalDates + ' 个有效日期。<br>' +
+      '识别格式：<code>YYYY-MM-DD</code>、<code>YYYY/M/D</code>、<code>YYYY年M月D日</code>、上述写法带时间、' +
+      '8 位数字、10/13 位时间戳；只写月日时按最近一次归年。</p>';
+
+    if (!report.totalEntries) {
+      html += '<div class="empty"><strong>账本里还没有记录</strong>先记几笔账，再回来补签历史日期</div>';
+      el.ckModalBody.innerHTML = html;
+      return;
+    }
+
+    html += '<div class="ck-sum">' +
+      '<div class="is-ok"><b>' + report.addedDays + '</b><span>' + (preview ? '待补签' : '补签成功') + '</span></div>' +
+      '<div class="is-skip"><b>' + report.existedDays + '</b><span>已签到跳过</span></div>' +
+      '<div class="is-skip"><b>' + report.futureDays + '</b><span>未来日期跳过</span></div>' +
+      '<div class="is-fail"><b>' + report.failed.length + '</b><span>日期异常</span></div>' +
+      '</div>';
+
+    if (!preview) html += '<p class="ck-at">执行时间：' + escapeHTML(stampText(report.at)) + '</p>';
+
+    html += reportGroup('成功', report.success, preview ? '将补签' : '已补签');
+    html += reportGroup('跳过', report.skipped);
+    html += reportGroup('失败', report.failed);
+
+    html += '<p class="ck-after">补签后：累计 <b>' + report.after.total + '</b> 天 · 连续 <b>' +
+      report.after.streak + '</b> 天 · 最长 <b>' + report.after.best + '</b> 天</p>';
+
+    el.ckModalBody.innerHTML = html;
+  }
+
+  function syncBackfillButton(report) {
+    if (backfillMode === 'done') {
+      el.ckRun.disabled = false;
+      el.ckRun.textContent = '重新扫描';
+      return;
+    }
+    el.ckRun.disabled = !report || !report.addedDays;
+    el.ckRun.textContent = (report && report.addedDays) ? '执行补签 ' + report.addedDays + ' 天' : '无需补签';
+  }
+
+  function openBackfill() {
+    // 本次会话里已经跑过（含升级时自动跑）就直接看结果，否则先预演
+    backfillMode = lastBackfillReport ? 'done' : 'preview';
+    var report = lastBackfillReport || backfillCheckins({ dryRun: true });
+    renderBackfillReport(report, backfillMode);
+    syncBackfillButton(report);
+    el.ckModal.hidden = false;
+    if (!el.ckRun.disabled) el.ckRun.focus();
+  }
+
+  function closeBackfill() {
+    el.ckModal.hidden = true;
+  }
+
+  function runBackfill() {
+    // 已出结果时按钮变成"重新扫描"，只预演不动数据
+    if (backfillMode === 'done') {
+      lastBackfillReport = null;
+      var preview = backfillCheckins({ dryRun: true });
+      backfillMode = 'preview';
+      renderBackfillReport(preview, 'preview');
+      syncBackfillButton(preview);
+      return;
+    }
+
+    var report = backfillCheckins({ dryRun: false });
+    save();
+    renderAll();
+
+    lastBackfillReport = report;
+    backfillMode = 'done';
+    renderBackfillReport(report, 'done');
+    syncBackfillButton(report);
+
+    toast('补签完成：成功 ' + report.addedDays + ' 天，跳过 ' +
+      (report.existedDays + report.futureDays) + ' 条，失败 ' + report.failed.length + ' 条');
   }
 
   /* ------------------------------------------------------------------ *
@@ -1454,8 +2209,12 @@ img { display: block; max-width: 100%; }
       createdAt: Date.now()
     });
 
+    // 入账成功即视为当日签到；同一天再记多笔，这里返回 isNew:false，不会重复计数
+    var ck = recordCheckin();
+
     if (!save()) {
       state.entries.pop();                // 存储失败就不要留下"幽灵记录"
+      if (ck.isNew) dropCheckin(ck.date); // 签到状态一起回滚，避免"没记上却签到了"
       renderAll();
       return;
     }
@@ -1469,6 +2228,10 @@ img { display: block; max-width: 100%; }
     if (el.entryAmount) el.entryAmount.focus();
 
     toast('已记 ' + money(amount) + ' · ' + (CAT_MAP[state.entryCat] || CAT_MAP.other).name);
+    if (ck.isNew) {
+      toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
+      flashCheckin();
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -1554,9 +2317,10 @@ img { display: block; max-width: 100%; }
   function exportData() {
     var payload = {
       app: '小账本',
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
-      entries: state.entries
+      entries: state.entries,
+      checkins: state.checkins
     };
     var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
@@ -1577,18 +2341,21 @@ img { display: block; max-width: 100%; }
         var data = JSON.parse(String(reader.result));
         var incoming = Array.isArray(data) ? data : (data.entries || []);
         if (!Array.isArray(incoming)) throw new Error('文件格式不正确');
+        var today = todayISO();
         var exist = {};
         state.entries.forEach(function (e) { exist[e.id] = true; });
         var added = 0;
+        var touchToday = false;
         incoming.forEach(function (e) {
           if (!e || !e.id || exist[e.id]) return;
           var amt = Number(e.amount);
           if (!isFinite(amt) || amt <= 0) return;
+          var date = e.date || today;
           state.entries.push({
             id: e.id,
             amount: Math.round(amt * 100) / 100,
             merchant: e.merchant || '',
-            date: e.date || toISO(new Date()),
+            date: date,
             time: e.time || '',
             category: CAT_MAP[e.category] ? e.category : 'other',
             note: e.note || '',
@@ -1598,10 +2365,23 @@ img { display: block; max-width: 100%; }
           });
           exist[e.id] = true;
           added++;
+          if (date === today) touchToday = true;
         });
+
+        // 备份自带签到历史就一并合并（按日期去重，不会重复计数）
+        if (data && Array.isArray(data.checkins)) {
+          state.checkins = normalizeCheckins(state.checkins.concat(data.checkins));
+        }
+        // 导入的记录里确实有今天的账 → 今天也算签到
+        var ck = touchToday ? recordCheckin() : { isNew: false };
+
         save();
         renderAll();
         toast(added ? '已导入 ' + added + ' 条记录' : '没有新增记录（可能已存在）');
+        if (ck.isNew) {
+          toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
+          flashCheckin();
+        }
       } catch (err) {
         toast('导入失败：' + err.message, 'bad');
       }
@@ -1716,6 +2496,7 @@ img { display: block; max-width: 100%; }
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
+      if (e.key === 'Escape' && !el.ckModal.hidden) closeBackfill();
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
     });
     el.mSave.addEventListener('click', saveEditor);
@@ -1732,16 +2513,28 @@ img { display: block; max-width: 100%; }
       e.target.value = '';
     });
     $('#btnClear').addEventListener('click', function () {
-      if (!state.entries.length) {
+      if (!state.entries.length && !state.checkins.length) {
         toast('账本已经是空的了');
         return;
       }
-      var ok = window.confirm('确定清空全部 ' + state.entries.length + ' 条记录？\n此操作不可恢复，建议先导出备份。');
+      var ok = window.confirm('确定清空全部 ' + state.entries.length + ' 条记录和 ' +
+        state.checkins.length + ' 天签到记录？\n此操作不可恢复，建议先导出备份。');
       if (!ok) return;
       state.entries = [];
+      state.checkins = [];
       save();
       renderAll();
-      toast('已清空');
+      toast('已清空账本与签到记录');
+    });
+
+    // ---- 历史记录补签 ----
+    el.btnBackfill.addEventListener('click', openBackfill);
+    el.ckRun.addEventListener('click', runBackfill);
+    $$('[data-ck-close]', el.ckModal).forEach(function (b) {
+      b.addEventListener('click', closeBackfill);
+    });
+    el.ckModal.addEventListener('click', function (e) {
+      if (e.target === el.ckModal) closeBackfill();
     });
   }
 
@@ -1769,6 +2562,26 @@ img { display: block; max-width: 100%; }
     if (btn) btn.setAttribute('aria-pressed', 'true');
   }
 
+  // 页面长时间挂着跨过零点时，签到状态要自动翻篇（后台标签页计时器会被节流，配合可见性事件兜底）
+  function watchDayRollover() {
+    var seenDay = todayISO();
+
+    function tick() {
+      var now = todayISO();
+      if (now === seenDay) return;
+      var prev = seenDay;
+      seenDay = now;
+      // 日期框还停在"昨天"才跟着改，用户手动选过的日期不覆盖
+      if (el.entryDate && el.entryDate.value === prev) el.entryDate.value = now;
+      safeRender('签到', renderCheckin);
+    }
+
+    setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) tick();
+    });
+  }
+
   function init() {
     cacheDom();
     installErrorReporting();
@@ -1784,8 +2597,18 @@ img { display: block; max-width: 100%; }
       toast('页面初始化异常：' + (e && e.message ? e.message : '未知错误'), 'bad');
     }
 
-    if (el.entryDate) el.entryDate.value = toISO(new Date());
+    if (el.entryDate) el.entryDate.value = todayISO();
     renderAll();
+    exposeCheckinApi();
+    watchDayRollover();
+
+    // 升级时按历史记录自动补签过就提示一下（明细见「历史补签」）
+    if (lastBackfillReport) {
+      setTimeout(function () {
+        toast('已按历史记录自动补签 ' + lastBackfillReport.addedDays + ' 天');
+      }, 600);
+    }
+
     if (el.entryAmount) el.entryAmount.focus();
 
     // 存储不可用时提示（隐私模式等）

@@ -11,17 +11,17 @@
    * ------------------------------------------------------------------ */
 
   var CATS = [
-    { id: 'food', name: '餐饮', color: '#e8833a' },
-    { id: 'transport', name: '交通', color: '#3b82f6' },
-    { id: 'shopping', name: '购物', color: '#a855f7' },
-    { id: 'daily', name: '日用', color: '#14b8a6' },
-    { id: 'fun', name: '娱乐', color: '#ec4899' },
-    { id: 'medical', name: '医疗', color: '#ef4444' },
-    { id: 'home', name: '住房', color: '#8b5cf6' },
-    { id: 'comm', name: '通讯', color: '#0ea5e9' },
-    { id: 'study', name: '学习', color: '#f59e0b' },
-    { id: 'gift', name: '人情', color: '#f43f5e' },
-    { id: 'other', name: '其他', color: '#94a3b8' }
+    { id: 'food', name: '餐饮', color: '#c46a34' },
+    { id: 'transport', name: '交通', color: '#4a7ea8' },
+    { id: 'shopping', name: '购物', color: '#8f6aa8' },
+    { id: 'daily', name: '日用', color: '#3d9186' },
+    { id: 'fun', name: '娱乐', color: '#c2527f' },
+    { id: 'medical', name: '医疗', color: '#b0453c' },
+    { id: 'home', name: '住房', color: '#6b6aa6' },
+    { id: 'comm', name: '通讯', color: '#4590a8' },
+    { id: 'study', name: '学习', color: '#b0862f' },
+    { id: 'gift', name: '人情', color: '#9c4a6e' },
+    { id: 'other', name: '其他', color: '#95897b' }
   ];
   var CAT_MAP = {};
   CATS.forEach(function (c) { CAT_MAP[c.id] = c; });
@@ -219,6 +219,7 @@
     el.heroAmount = $('#heroAmount');
     el.heroCount = $('#heroCount');
     el.heroAvg = $('#heroAvg');
+    el.heroAvgCell = $('#heroAvgCell');
     el.heroMax = $('#heroMax');
     el.heroTopCat = $('#heroTopCat');
 
@@ -270,6 +271,20 @@
 
     el.toastWrap = $('#toastWrap');
     el.storeNote = $('#storeNote');
+
+    el.btnTheme = $('#btnTheme');
+    el.themeIcon = $('#themeIcon');
+    el.themePop = $('#themePop');
+    el.themeCustom = $('#themeCustom');
+    el.tcBrand = $('#tcBrand');
+    el.tcBg = $('#tcBg');
+    el.tcPanel = $('#tcPanel');
+    el.tcAccent = $('#tcAccent');
+    el.tcBrandHex = $('#tcBrandHex');
+    el.tcBgHex = $('#tcBgHex');
+    el.tcPanelHex = $('#tcPanelHex');
+    el.tcAccentHex = $('#tcAccentHex');
+    el.tcReset = $('#tcReset');
   }
 
   /* ------------------------------------------------------------------ *
@@ -288,6 +303,387 @@
       node.style.transform = 'translateY(6px)';
       setTimeout(function () { node.remove(); }, 220);
     }, 2600);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 主题：跟随系统 / 浅色 / 深色 / 自定义
+   *   - 深浅两套令牌由 <html class="is-dark"> 控制（不再用 media query，便于手动切换）
+   *   - 自定义主题把推导后的颜色写成行内 CSS 变量，优先级高于样式表
+   *   - 自定义配色自动推导文字/线条/软色，并对文字做对比度兜底
+   *   - 主题存在独立 key，不进账本数据；「清空全部」不会重置主题
+   * ------------------------------------------------------------------ */
+
+  var THEME_KEY = 'xiaozhangben.theme.v1';
+  var THEME_DEFAULT = { brand: '#17695f', bg: '#f4efe6', panel: '#fffcf6', accent: '#a1491f' };
+  var THEME_MODES = ['auto', 'light', 'dark', 'custom'];
+  var THEME_NAME = { auto: '跟随系统', light: '浅色', dark: '深色', custom: '自定义' };
+  var THEME_COLOR_KEYS = ['brand', 'bg', 'panel', 'accent'];
+  var THEME_VARS = [
+    '--bg', '--bg-soft', '--panel', '--panel-soft', '--line', '--line-strong',
+    '--text', '--text-2', '--muted', '--brand', '--brand-ink', '--brand-soft', '--on-brand',
+    '--accent', '--accent-soft', '--danger', '--danger-soft', '--warn', '--warn-soft', '--ok', '--ok-soft'
+  ];
+  var THEME_ICON = {
+    auto: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+    light: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>',
+    dark: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>',
+    custom: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 1 9-9c0 2-1.6 3-3.4 3H16a2 2 0 0 0-.3 4c.4.5.1 2-3.7 2z"/><circle cx="8.2" cy="10.2" r=".9"/><circle cx="12" cy="7.6" r=".9"/><circle cx="15.6" cy="10.2" r=".9"/></svg>'
+  };
+
+  var themeState = { mode: 'auto', custom: null };
+
+  /* ---- 颜色工具（ES5，无依赖） ---- */
+  function hexToRgb(hex) {
+    var s = String(hex || '').trim().replace('#', '');
+    if (s.length === 3) s = s.charAt(0) + s.charAt(0) + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2);
+    if (!/^[0-9a-fA-F]{6}$/.test(s)) return null;
+    return { r: parseInt(s.slice(0, 2), 16), g: parseInt(s.slice(2, 4), 16), b: parseInt(s.slice(4, 6), 16) };
+  }
+  function rgbToHex(r, g, b) {
+    function h(n) {
+      var v = Math.max(0, Math.min(255, Math.round(n))).toString(16);
+      return v.length < 2 ? '0' + v : v;
+    }
+    return '#' + h(r) + h(g) + h(b);
+  }
+  function normHex(value, fallback) {
+    var s = String(value == null ? '' : value).trim();
+    if (!s) return fallback;
+    if (s.charAt(0) !== '#') {
+      var m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (m) return rgbToHex(Number(m[1]), Number(m[2]), Number(m[3]));
+      s = '#' + s.replace(/^#/, '');
+    }
+    var rgb = hexToRgb(s);
+    if (!rgb) return fallback;
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+  }
+  // weightA = 第一个颜色的占比
+  function mixColor(a, b, weightA) {
+    var A = hexToRgb(a), B = hexToRgb(b);
+    if (!A || !B) return a;
+    return rgbToHex(A.r * weightA + B.r * (1 - weightA),
+      A.g * weightA + B.g * (1 - weightA),
+      A.b * weightA + B.b * (1 - weightA));
+  }
+  function relLum(hex) {
+    var c = hexToRgb(hex);
+    if (!c) return 0.5;
+    function f(v) { v = v / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+  function contrastOf(a, b) {
+    var la = relLum(a), lb = relLum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+  // 对比度不够就往 ink 方向靠，最多 24 步
+  function ensureContrast(fg, bg, target, ink) {
+    var out = fg;
+    for (var i = 0; i < 24 && contrastOf(out, bg) < target; i++) out = mixColor(ink, out, 0.35);
+    return out;
+  }
+
+  // 由 4 个用户选色推导整套变量（保证文字/线条/按钮上的文字都有足够对比度）
+  function deriveCustom(input) {
+    var c = input || THEME_DEFAULT;
+    var brand = normHex(c.brand, THEME_DEFAULT.brand);
+    var bg = normHex(c.bg, THEME_DEFAULT.bg);
+    var panel = normHex(c.panel, THEME_DEFAULT.panel);
+    var accent = normHex(c.accent, THEME_DEFAULT.accent);
+
+    var dark = relLum(bg) < 0.42;
+    var inkLight = '#241f19';
+    var inkDark = '#f5efe6';
+    var text = contrastOf(inkLight, panel) >= contrastOf(inkDark, panel) ? inkLight : inkDark;
+
+    // 极端底色（中灰等）下带色调的墨色对比不够，退回纯黑/纯白取最大对比
+    if (contrastOf(text, panel) < 7) {
+      ['#000000', '#ffffff'].forEach(function (cand) {
+        if (contrastOf(cand, panel) > contrastOf(text, panel)) text = cand;
+      });
+    }
+
+    var text2 = ensureContrast(mixColor(text, panel, 0.74), panel, 7, text);
+    var muted = ensureContrast(mixColor(text, panel, 0.52), panel, 4.8, text);
+
+    var onBrand = contrastOf('#fffdf8', brand) >= contrastOf('#0b211c', brand) ? '#fffdf8' : '#0b211c';
+    // 中间调的品牌色（如亮红）用带色调的墨色只到 ~4.1，退回纯黑/纯白取最大对比
+    if (contrastOf(onBrand, brand) < 4.5) {
+      ['#000000', '#ffffff'].forEach(function (cand) {
+        if (contrastOf(cand, brand) > contrastOf(onBrand, brand)) onBrand = cand;
+      });
+    }
+    var brandInk = ensureContrast(mixColor(brand, text, 0.72), panel, 4.5, text);
+    var brandSoft = mixColor(brand, panel, dark ? 0.24 : 0.12);
+    var accentSoft = mixColor(accent, panel, dark ? 0.26 : 0.14);
+
+    var line = mixColor(text, panel, dark ? 0.16 : 0.12);
+    var lineStrong = mixColor(text, panel, dark ? 0.28 : 0.22);
+
+    var sem = dark
+      ? { danger: '#f08b7d', warn: '#dfae63', ok: '#57cfa7' }
+      : { danger: '#a83b2c', warn: '#94601b', ok: '#17735c' };
+    var softW = dark ? 0.22 : 0.13;
+
+    return {
+      dark: dark,
+      '--bg': bg,
+      '--bg-soft': mixColor(bg, panel, 0.5),
+      '--panel': panel,
+      '--panel-soft': mixColor(panel, bg, 0.5),
+      '--line': line,
+      '--line-strong': lineStrong,
+      '--text': text,
+      '--text-2': text2,
+      '--muted': muted,
+      '--brand': brand,
+      '--brand-ink': brandInk,
+      '--brand-soft': brandSoft,
+      '--on-brand': onBrand,
+      '--accent': accent,
+      '--accent-soft': accentSoft,
+      '--danger': sem.danger,
+      '--danger-soft': mixColor(sem.danger, panel, softW),
+      '--warn': sem.warn,
+      '--warn-soft': mixColor(sem.warn, panel, softW),
+      '--ok': sem.ok,
+      '--ok-soft': mixColor(sem.ok, panel, softW)
+    };
+  }
+
+  function systemDark() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
+  function updateMetaThemeColor() {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) return;
+    var bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    if (bg) meta.setAttribute('content', bg);
+  }
+
+  function applyTheme() {
+    var root = document.documentElement;
+    var mode = themeState.mode;
+    var dark = false;
+    var i;
+
+    for (i = 0; i < THEME_VARS.length; i++) root.style.removeProperty(THEME_VARS[i]);
+    root.classList.remove('is-dark');
+
+    if (mode === 'custom') {
+      var vars = deriveCustom(themeState.custom || THEME_DEFAULT);
+      dark = !!vars.dark;
+      for (var k in vars) {
+        if (k.indexOf('--') === 0) root.style.setProperty(k, vars[k]);
+      }
+    } else if (mode === 'dark') {
+      dark = true;
+    } else if (mode === 'auto') {
+      dark = systemDark();
+    }
+
+    if (dark) root.classList.add('is-dark');
+    root.setAttribute('data-theme', mode);
+    root.style.colorScheme = dark ? 'dark' : 'light';
+    updateMetaThemeColor();
+  }
+
+  function saveTheme() {
+    try {
+      var payload = { mode: themeState.mode, custom: themeState.custom };
+      if (themeState.mode === 'custom') {
+        var vars = deriveCustom(themeState.custom || THEME_DEFAULT);
+        payload.dark = !!vars.dark;
+        payload.vars = {};
+        for (var k in vars) {
+          if (k.indexOf('--') === 0) payload.vars[k] = vars[k];
+        }
+      }
+      localStorage.setItem(THEME_KEY, JSON.stringify(payload));
+    } catch (e) {
+      console.warn('主题保存失败', e);
+    }
+  }
+
+  var saveThemeSoon = debounce(saveTheme, 200);   // 拖色盘时即时生效，写本地节流
+
+  function loadTheme() {
+    try {
+      var raw = localStorage.getItem(THEME_KEY);
+      if (!raw) return;
+      var t = JSON.parse(raw);
+      if (t && THEME_MODES.indexOf(t.mode) >= 0) themeState.mode = t.mode;
+      if (t && t.custom) {
+        var custom = {};
+        THEME_COLOR_KEYS.forEach(function (key) {
+          custom[key] = normHex(t.custom[key], THEME_DEFAULT[key]);
+        });
+        themeState.custom = custom;
+      }
+    } catch (e) {
+      console.warn('主题读取失败，使用默认主题', e);
+    }
+  }
+
+  function syncThemeUI() {
+    if (!el.btnTheme) return;
+    if (el.themeIcon) el.themeIcon.innerHTML = THEME_ICON[themeState.mode] || THEME_ICON.auto;
+    el.btnTheme.setAttribute('aria-label', '主题：' + (THEME_NAME[themeState.mode] || '跟随系统') + '（点击切换）');
+
+    $$('.theme-mode', el.themePop).forEach(function (b) {
+      var on = b.getAttribute('data-mode') === themeState.mode;
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.setAttribute('tabindex', on ? '0' : '-1');   // 单选组用 roving tabindex
+    });
+    if (el.themeCustom) el.themeCustom.hidden = themeState.mode !== 'custom';
+
+    var c = themeState.custom || THEME_DEFAULT;
+    var pairs = [
+      ['brand', el.tcBrand, el.tcBrandHex],
+      ['bg', el.tcBg, el.tcBgHex],
+      ['panel', el.tcPanel, el.tcPanelHex],
+      ['accent', el.tcAccent, el.tcAccentHex]
+    ];
+    pairs.forEach(function (p) {
+      if (p[1] && String(p[1].value).toLowerCase() !== c[p[0]]) p[1].value = c[p[0]];
+      if (p[2]) p[2].textContent = String(c[p[0]] || '').toUpperCase();
+    });
+
+    var sw = $('.tm-custom', el.themePop);
+    if (sw) {
+      sw.style.setProperty('--tm-bg', c.bg);
+      sw.style.setProperty('--tm-panel', c.panel);
+      sw.style.setProperty('--tm-brand', c.brand);
+    }
+  }
+
+  function setThemeMode(mode) {
+    if (THEME_MODES.indexOf(mode) < 0) return;
+    // 第一次进入「自定义」：以当前生效颜色为起点，避免突然跳色
+    if (mode === 'custom' && !themeState.custom) {
+      var cs = getComputedStyle(document.documentElement);
+      var seed = {};
+      THEME_COLOR_KEYS.forEach(function (key) {
+        seed[key] = normHex(cs.getPropertyValue('--' + key), THEME_DEFAULT[key]);
+      });
+      themeState.custom = seed;
+    }
+    themeState.mode = mode;
+    applyTheme();
+    saveTheme();
+    syncThemeUI();
+  }
+
+  function setCustomColor(key, value) {
+    if (THEME_COLOR_KEYS.indexOf(key) < 0) return;
+    if (!themeState.custom) themeState.custom = {};
+    THEME_COLOR_KEYS.forEach(function (k) {
+      if (!themeState.custom[k]) themeState.custom[k] = THEME_DEFAULT[k];
+    });
+    themeState.custom[key] = normHex(value, THEME_DEFAULT[key]);
+    themeState.mode = 'custom';
+    applyTheme();
+    saveThemeSoon();          // 拖色盘时即时生效，但写入本地节流
+    syncThemeUI();
+  }
+
+  function resetCustom() {
+    var seed = {};
+    THEME_COLOR_KEYS.forEach(function (k) { seed[k] = THEME_DEFAULT[k]; });
+    themeState.custom = seed;
+    themeState.mode = 'custom';
+    applyTheme();
+    saveTheme();
+    syncThemeUI();
+  }
+
+  function openThemePop() {
+    if (!el.themePop) return;
+    el.themePop.hidden = false;
+    el.btnTheme.setAttribute('aria-expanded', 'true');
+    var on = $('.theme-mode[aria-checked="true"]', el.themePop);
+    if (on) on.focus();
+  }
+
+  function closeThemePop() {
+    if (!el.themePop || el.themePop.hidden) return;
+    el.themePop.hidden = true;
+    if (el.btnTheme) el.btnTheme.setAttribute('aria-expanded', 'false');
+  }
+
+  function initTheme() {
+    loadTheme();
+    applyTheme();
+    syncThemeUI();
+    if (!el.btnTheme || !el.themePop) return;
+
+    el.btnTheme.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (el.themePop.hidden) openThemePop(); else closeThemePop();
+    });
+
+    $$('.theme-mode', el.themePop).forEach(function (btn) {
+      btn.addEventListener('click', function () { setThemeMode(btn.getAttribute('data-mode')); });
+    });
+
+    // 单选组的键盘操作：方向键切换并同步焦点
+    var modesBox = $('.theme-modes', el.themePop);
+    if (modesBox) {
+      modesBox.addEventListener('keydown', function (e) {
+        if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].indexOf(e.key) < 0) return;
+        e.preventDefault();
+        var items = $$('.theme-mode', el.themePop);
+        var idx = items.indexOf(document.activeElement);
+        if (idx < 0) idx = 0;
+        var step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+        var next = items[(idx + step + items.length) % items.length];
+        if (next) {
+          setThemeMode(next.getAttribute('data-mode'));
+          next.focus();
+        }
+      });
+    }
+
+    [[el.tcBrand, 'brand'], [el.tcBg, 'bg'], [el.tcPanel, 'panel'], [el.tcAccent, 'accent']].forEach(function (pair) {
+      if (!pair[0]) return;
+      pair[0].addEventListener('input', function () { setCustomColor(pair[1], pair[0].value); });
+      pair[0].addEventListener('change', saveTheme);   // 关闭取色器时立刻落盘，避免节流窗口内刷新丢配置
+    });
+
+    if (el.tcReset) el.tcReset.addEventListener('click', resetCustom);
+
+    // 面板内的点击不冒泡到 document，否则会被"点外面关闭"误伤
+    el.themePop.addEventListener('click', function (e) { e.stopPropagation(); });
+    document.addEventListener('click', closeThemePop);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !el.themePop.hidden) {
+        closeThemePop();
+        el.btnTheme.focus();
+      }
+    });
+
+    // 跟随系统时，系统切换深浅要即时生效
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onChange = function () {
+        if (themeState.mode === 'auto') {
+          applyTheme();
+          syncThemeUI();
+        }
+      };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+
+    window.TallyTheme = {
+      get: function () { return { mode: themeState.mode, custom: themeState.custom }; },
+      set: function (mode) { setThemeMode(mode); return themeState.mode; },
+      setCustom: function (key, value) { setCustomColor(key, value); return themeState.custom; },
+      reset: resetCustom,
+      derive: function (c) { return deriveCustom(c); },
+      contrast: function (a, b) { return Math.round(contrastOf(a, b) * 100) / 100; }
+    };
   }
 
   /* ------------------------------------------------------------------ *
@@ -349,13 +745,17 @@
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
     var max = list.reduce(function (s, e) { return Math.max(s, Number(e.amount) || 0); }, 0);
 
-    var daysPassed = new Date().getDate();
-    var avg = daysPassed > 0 ? total / daysPassed : 0;
+    var signed = monthCheckinDays();
 
     el.heroAmount.textContent = money(total);
     el.heroCount.textContent = String(list.length);
-    el.heroAvg.textContent = money(avg);
+    el.heroAvg.textContent = signed.days ? money(total / signed.days) : '—';
     el.heroMax.textContent = money(max);
+    if (el.heroAvgCell) {
+      el.heroAvgCell.title = signed.days
+        ? '本月支出 ' + money(total) + ' ÷ 本月签到 ' + signed.days + ' 天 = 日均 ' + money(total / signed.days)
+        : '本月还没有签到，暂时算不出日均';
+    }
 
     if (!list.length) {
       el.heroTopCat.textContent = '还没有本月记录';
@@ -497,7 +897,7 @@
       var head = items.slice(0, 4);
       var rest = items.slice(4);
       var restSum = rest.reduce(function (s, x) { return s + x.value; }, 0);
-      head.push({ id: 'others', name: '其他 ' + rest.length + ' 类', color: '#cbd5e1', value: restSum });
+      head.push({ id: 'others', name: '其他 ' + rest.length + ' 类', color: '#a2937f', value: restSum });
       items = head;
     }
 
@@ -671,6 +1071,19 @@
   }
 
   function checkinSummary() { return summarize(state.checkins); }
+
+  /* ---- 本月签到天数 ----
+     日均 = 本月支出 ÷ 本月签到天数：分母是"这个月真正记过账的天数"，
+     所以算出的是"记账当天的平均花销"，比除以自然日更贴近实际。
+     只统计本月、且不晚于今天 的签到；本月没签到时不算（显示 —）。 */
+  function monthCheckinDays() {
+    var today = todayISO();
+    var month = today.slice(0, 7);
+    var days = normalizeCheckins(state.checkins).filter(function (d) {
+      return d.slice(0, 7) === month && d <= today;
+    }).length;
+    return { days: days, month: month };
+  }
 
   function renderCheckin() {
     if (!el.checkinGrid) return;
@@ -1457,6 +1870,7 @@
 
   function init() {
     cacheDom();
+    initTheme();
     installErrorReporting();
     load();
 

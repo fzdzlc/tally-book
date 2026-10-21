@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const APP = pathToFileURL('D:/Github_Warehouse/tally-book/小账本-单文件版.html').href;
+const APP = pathToFileURL('D:/Github_Warehouse/tally-book/小账本-增加签到版本.html').href;
 const SHOT_DIR = 'D:/Github_Warehouse/tally-book/.workbuddy/build/shots';
 
 let pass = 0, fail = 0;
@@ -201,11 +201,21 @@ async function addEntry(page, amount, cat, date) {
   await p3.reload();
   const overflow = await p3.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check('移动端无横向溢出', overflow <= 0, overflow);
-  const cellColor = await p3.evaluate(() => {
+  const cellContrast = await p3.evaluate(() => {
     const c = document.querySelector('#checkinGrid .ck-cell.is-on');
-    return c ? getComputedStyle(c).color : null;
+    if (!c) return null;
+    const lum = rgb => {
+      const [r, g, b] = rgb.match(/\d+/g).slice(0, 3).map(v => {
+        const x = Number(v) / 255;
+        return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const cs = getComputedStyle(c);
+    const a = lum(cs.color), b2 = lum(cs.backgroundColor);
+    return Math.round(((Math.max(a, b2) + 0.05) / (Math.min(a, b2) + 0.05)) * 100) / 100;
   });
-  check('深色主题签到格文字为深色（对比度足够）', /rgb\(22, 28, 34\)/.test(cellColor || ''), cellColor);
+  check('深色主题签到格文字对比度 ≥ 4.5', cellContrast >= 4.5, cellContrast);
   await p3.locator('#checkinCard').screenshot({ path: path.join(SHOT_DIR, 'checkin-mobile-dark.png') });
   await ctx3.close();
 
@@ -237,25 +247,31 @@ async function addEntry(page, amount, cat, date) {
   eq('10 位时间戳', parse.__ts10, { ok: true, date: '2026-10-12' });
 
   console.log('\n[17] 历史记录补签：预演不写数据');
-  const ts = (y, m, d) => new Date(y, m - 1, d, 12, 0, 0).getTime();
+  // 日期一律相对"今天"生成，测试不会因为换一天就失效
+  const N = n => dayAdd(-n);
+  const slash = d => d.replace(/-/g, '/');
+  const cn = d => { const p = d.split('-'); return p[0] + '年' + Number(p[1]) + '月' + Number(p[2]) + '日'; };
+  const eight = d => d.replace(/-/g, '');
+  const ms = d => { const p = d.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12, 0, 0).getTime(); };
+
   const entries = [
-    { id: 'b1', amount: 11, date: '2026-10-18', category: 'food', note: '标准格式', createdAt: ts(2026, 10, 18) },
-    { id: 'b2', amount: 12, date: '2026/10/17', category: 'transport', note: '斜杠', createdAt: ts(2026, 10, 17) },
-    { id: 'b3', amount: 13, date: '2026年10月16日', category: 'shopping', note: '中文', createdAt: ts(2026, 10, 16) },
-    { id: 'b4', amount: 14, date: '2026-10-15 08:30', category: 'daily', note: '带时间', createdAt: ts(2026, 10, 15) },
-    { id: 'b5', amount: 15, date: '20261014', category: 'fun', note: '8位数字', createdAt: ts(2026, 10, 14) },
-    { id: 'b6', amount: 16, date: '10月13日', category: 'medical', note: '只有月日', createdAt: ts(2026, 10, 13) },
-    { id: 'b7', amount: 17, date: '', category: 'other', note: '空日期', createdAt: ts(2026, 10, 12) },
-    { id: 'b8', amount: 18, date: 'abc', category: 'other', note: '乱码日期', createdAt: ts(2026, 10, 11) },
-    { id: 'b9', amount: 19, date: '2026-02-31', category: 'other', note: '不存在的日期', createdAt: ts(2026, 10, 10) },
-    { id: 'b10', amount: 20, date: '2099-01-01', category: 'other', note: '未来日期', createdAt: ts(2026, 10, 9) },
-    { id: 'b11', amount: 21, date: '2026-10-18', category: 'food', note: '同日重复', createdAt: ts(2026, 10, 19) },
-    { id: 'b12', amount: 22, date: String(ts(2026, 10, 12)), category: 'food', note: '时间戳', createdAt: ts(2026, 10, 20) },
-    { id: 'b13', amount: 23, date: '2026-10-11', category: 'food', note: '普通', createdAt: ts(2026, 10, 21) },
-    { id: 'b14', amount: 24, date: '2026-10-19', category: 'food', note: '昨天', createdAt: ts(2026, 10, 22) }
+    { id: 'b1', amount: 11, date: N(3), category: 'food', note: '标准格式', createdAt: 1 },
+    { id: 'b2', amount: 12, date: N(1), category: 'food', note: '昨天', createdAt: 2 },
+    { id: 'b3', amount: 13, date: slash(N(2)), category: 'transport', note: '斜杠', createdAt: 3 },
+    { id: 'b4', amount: 14, date: cn(N(4)), category: 'shopping', note: '中文', createdAt: 4 },
+    { id: 'b5', amount: 15, date: N(5) + ' 08:30', category: 'daily', note: '带时间', createdAt: 5 },
+    { id: 'b6', amount: 16, date: eight(N(6)), category: 'fun', note: '8 位数字', createdAt: 6 },
+    { id: 'b7', amount: 17, date: String(ms(N(7))), category: 'medical', note: '时间戳', createdAt: 7 },
+    { id: 'b8', amount: 18, date: N(8) + ' 12:00', category: 'other', note: '带时间', createdAt: 8 },
+    { id: 'b9', amount: 19, date: slash(N(9)), category: 'other', note: '斜杠', createdAt: 9 },
+    { id: 'b10', amount: 20, date: '', category: 'other', note: '空日期', createdAt: 10 },
+    { id: 'b11', amount: 21, date: 'abc', category: 'other', note: '乱码日期', createdAt: 11 },
+    { id: 'b12', amount: 22, date: '2026-02-31', category: 'other', note: '不存在的日期', createdAt: 12 },
+    { id: 'b13', amount: 23, date: '2099-01-01', category: 'other', note: '未来日期', createdAt: 13 },
+    { id: 'b14', amount: 24, date: N(3), category: 'food', note: '同日重复', createdAt: 14 }
   ];
   await page.evaluate(d => localStorage.setItem('xiaozhangben.v1', JSON.stringify(d)),
-    { v: 3, entries: entries, checkins: ['2026-10-18'] });
+    { v: 3, entries: entries, checkins: [N(3)] });
   await page.reload();
 
   const dry = await page.evaluate(() => window.TallyCheckin.backfill({ dryRun: true }));
@@ -265,7 +281,7 @@ async function addEntry(page, amount, cat, date) {
   eq('已签到跳过 2 条', dry.existedDays, 2);
   eq('未来日期跳过 1 条', dry.futureDays, 1);
   eq('失败 3 条', dry.failed.length, 3);
-  eq('成功列表含 2026-10-17', dry.success.some(x => x.date === '2026-10-17'), true);
+  eq('成功列表含前天', dry.success.some(x => x.date === N(2)), true);
   eq('失败原因：日期缺失', dry.failed.some(x => x.reason === '日期缺失'), true);
   eq('失败原因：无法识别', dry.failed.some(x => x.reason === '无法识别的日期格式'), true);
   eq('失败原因：日期不存在', dry.failed.some(x => x.reason === '日期不存在（如 2 月 31 日）'), true);
@@ -273,7 +289,10 @@ async function addEntry(page, amount, cat, date) {
   eq('跳过原因：已签到', dry.skipped.some(x => x.reason === '该日期已签到'), true);
   eq('预演后连续 9 天', dry.after.streak, 9);
   const stillOne = await page.evaluate(() => JSON.parse(localStorage.getItem('xiaozhangben.v1')).checkins);
-  eq('预演没有写数据', stillOne, ['2026-10-18']);
+  eq('预演没有写数据', stillOne, [N(3)]);
+
+  const expectDates = [];
+  for (let i = 9; i >= 1; i--) expectDates.push(N(i));
 
   console.log('\n[18] 弹窗：预演 → 执行 → 结果汇总');
   await page.click('#btnBackfill');
@@ -291,12 +310,15 @@ async function addEntry(page, amount, cat, date) {
   eq('成功组变为"已补签"', await page.locator('#ckModalBody .ck-list li').first().textContent().then(t => t.includes('已补签')), true);
   await page.screenshot({ path: path.join(SHOT_DIR, 'backfill-report.png') });
   const afterRun = await page.evaluate(() => JSON.parse(localStorage.getItem('xiaozhangben.v1')).checkins);
-  eq('已写入 9 天签到', afterRun, ['2026-10-11', '2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15',
-    '2026-10-16', '2026-10-17', '2026-10-18', '2026-10-19']);
+  eq('已写入 9 天签到', afterRun, expectDates);
   eq('卡片累计 9 天', await page.textContent('#ckTotal'), '9');
   eq('卡片连续 9 天', await page.textContent('#checkinStreak'), '9');
 
   console.log('\n[19] 明细标注已签到');
+  await page.locator('[data-ck-close]').first().click();   // 先关掉报告弹窗
+  await page.waitForTimeout(120);
+  await page.click('.chip[data-range="all"]');   // 跨月时也能看全所有日期分组
+  await page.waitForTimeout(120);
   const marks = await page.locator('#recordList .day-head .ck-mark').count();
   eq('明细里 9 个日期打了已签到标', marks, 9);
   eq('标记文案', await page.locator('#recordList .day-head .ck-mark').first().textContent(), '已签到');
@@ -309,21 +331,70 @@ async function addEntry(page, amount, cat, date) {
   eq('签到天数不变', stillNine, 9);
 
   console.log('\n[21] 升级时自动按历史日期补签');
+  const m1 = N(30), m2 = N(31), m3 = N(32);
   await page.evaluate((list) => localStorage.setItem('xiaozhangben.v1', JSON.stringify({ v: 2, entries: list })), [
-    { id: 'm1', amount: 10, date: '2026-09-30', category: 'food', createdAt: 1 },
-    { id: 'm2', amount: 20, date: '2026/9/29', category: 'food', createdAt: 2 },
-    { id: 'm3', amount: 30, date: '2026年9月28日', category: 'food', createdAt: 3 },
+    { id: 'm1', amount: 10, date: m1, category: 'food', createdAt: 1 },
+    { id: 'm2', amount: 20, date: slash(m2), category: 'food', createdAt: 2 },
+    { id: 'm3', amount: 30, date: cn(m3), category: 'food', createdAt: 3 },
     { id: 'm4', amount: 40, date: 'oops', category: 'food', createdAt: 4 }
   ]);
   await page.reload();
   await page.waitForTimeout(900);
   const migrated2 = await page.evaluate(() => JSON.parse(localStorage.getItem('xiaozhangben.v1')));
-  eq('自动补签 3 天', migrated2.checkins, ['2026-09-28', '2026-09-29', '2026-09-30']);
+  eq('自动补签 3 天', migrated2.checkins, [m3, m2, m1]);
   eq('自动补签写回 v3', migrated2.v, 3);
   eq('提示 toast 出现', await page.locator('.toast', { hasText: '已按历史记录自动补签 3 天' }).count(), 1);
   await page.click('#btnBackfill');
   eq('升级后打开直接看结果', await page.textContent('#ckModalTitle'), '签到结果汇总');
   await page.locator('[data-ck-close]').first().click();
+
+  console.log('\n[22] 日均 = 本月支出 ÷ 本月签到天数');
+  const monthDay = (offset, day) => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - offset);
+    d.setDate(day);
+    return iso(d);
+  };
+  const moneyStr = n => '¥' + (Math.round(n * 100) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const todayDay = new Date().getDate();
+  const signedDays = Math.min(3, todayDay);          // 本月只用到不晚于今天的日期
+  const thisMonthCheckins = [];
+  for (let i = 1; i <= signedDays; i++) thisMonthCheckins.push(monthDay(0, i));
+
+  const entriesMonth = [
+    { id: 'n1', amount: 100, date: iso(new Date()), category: 'food', createdAt: 1 },
+    { id: 'n2', amount: 50, date: monthDay(0, 1), category: 'food', createdAt: 2 },
+    { id: 'n3', amount: 3.5, date: monthDay(0, 1), category: 'food', createdAt: 3 }
+  ];
+  const totalMonth = 153.5;
+
+  await page.evaluate(d => localStorage.setItem('xiaozhangben.v1', JSON.stringify(d)),
+    { v: 3, entries: entriesMonth, checkins: thisMonthCheckins });
+  await page.reload();
+  eq('笔数 3 笔', await page.textContent('#heroCount'), '3');
+  eq('日均 = 支出 ÷ 本月签到天数', await page.textContent('#heroAvg'), moneyStr(totalMonth / signedDays));
+  const avgTip = await page.getAttribute('#heroAvgCell', 'title');
+  check('提示给出算式与天数', avgTip.indexOf('÷ 本月签到 ' + signedDays + ' 天') >= 0, avgTip);
+
+  // 上个月的签到不参与本月分母
+  await page.evaluate(d => localStorage.setItem('xiaozhangben.v1', JSON.stringify(d)),
+    { v: 3, entries: entriesMonth, checkins: thisMonthCheckins.concat([monthDay(1, 5), monthDay(1, 15)]) });
+  await page.reload();
+  eq('上月签到不影响本月日均', await page.textContent('#heroAvg'), moneyStr(totalMonth / signedDays));
+
+  // 本月一天没签：不能除以 0，显示 —
+  await page.evaluate(d => localStorage.setItem('xiaozhangben.v1', JSON.stringify(d)),
+    { v: 3, entries: entriesMonth, checkins: [monthDay(1, 5), monthDay(1, 15)] });
+  await page.reload();
+  eq('本月无签到显示 —', await page.textContent('#heroAvg'), '—');
+  eq('无签到提示文案', await page.getAttribute('#heroAvgCell', 'title'), '本月还没有签到，暂时算不出日均');
+
+  // 只有签到没有支出：¥0.00
+  await page.evaluate(d => localStorage.setItem('xiaozhangben.v1', JSON.stringify(d)),
+    { v: 3, entries: [], checkins: thisMonthCheckins });
+  await page.reload();
+  eq('有签到无支出 → ¥0.00', await page.textContent('#heroAvg'), '¥0.00');
 
   await page.evaluate(() => localStorage.clear());
   await page.reload();
@@ -333,7 +404,7 @@ async function addEntry(page, amount, cat, date) {
   await page.locator('#checkinCard').screenshot({ path: path.join(SHOT_DIR, 'checkin-desktop-light.png') });
   await page.screenshot({ path: path.join(SHOT_DIR, 'page-light.png'), fullPage: true });
 
-  console.log('\n[22] 控制台错误');
+  console.log('\n[23] 控制台错误');
   eq('零 JS 报错', errors, []);
 
   await browser.close();

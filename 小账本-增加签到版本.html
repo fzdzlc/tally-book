@@ -728,6 +728,25 @@ img { display: block; max-width: 100%; }
 }
 .empty strong { display: block; color: var(--text-2); font-size: var(--fs-base); margin-bottom: 4px; font-weight: 600; }
 
+/* 明细折叠：底部「展开 / 收起」控件 */
+.list-more { margin-top: 14px; }
+.btn-more {
+  width: 100%;
+  height: 38px;
+  gap: 8px;
+  border-style: dashed;
+  background: var(--panel-soft);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.btn-more:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+.btn-more svg { transition: transform var(--dur) var(--ease); }
+.btn-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+
 /* ---------- 统计 ---------- */
 .stats-total { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
 .stats-label { width: 100%; font-size: var(--fs-xs); color: var(--muted); }
@@ -1657,6 +1676,9 @@ img { display: block; max-width: 100%; }
     editingId: null
   };
 
+  var recordsExpanded = false;        // 消费明细：默认折叠，只看最近几条
+  var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
+
   var backfillMode = 'preview';       // 补签弹窗状态：preview（预演）/ done（已出结果）
   var lastBackfillReport = null;      // 最近一次补签结果（升级时的自动补签也会记在这里）
 
@@ -2312,6 +2334,18 @@ img { display: block; max-width: 100%; }
    * 渲染：明细
    * ------------------------------------------------------------------ */
 
+  // 折叠预览：按"整天"取，凑够 LIST_PREVIEW_ROWS 条就停，避免把某天拆成两半
+  function previewGroups(groups) {
+    var out = [];
+    var count = 0;
+    for (var i = 0; i < groups.length; i++) {
+      out.push(groups[i]);
+      count += groups[i].items.length;
+      if (count >= LIST_PREVIEW_ROWS) break;
+    }
+    return out;
+  }
+
   function renderList() {
     var list = getFiltered();
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
@@ -2339,7 +2373,11 @@ img { display: block; max-width: 100%; }
       map[key].total += Number(e.amount) || 0;
     });
 
-    var html = groups.map(function (g) {
+    var preview = previewGroups(groups);
+    var hasMore = preview.length < groups.length;
+    var shown = recordsExpanded ? groups : preview;
+
+    var html = shown.map(function (g) {
       // 记录里的日期可能是历史格式（2026/10/17、2026年10月17日…），统一解析后再显示与打标
       var gDate = checkinDateOf(g.date);
       var gLabel = gDate ? dayLabel(gDate) : (g.date || '日期缺失');
@@ -2372,6 +2410,22 @@ img { display: block; max-width: 100%; }
         '<ul class="rows">' + rows + '</ul>' +
       '</div>';
     }).join('');
+
+    if (hasMore) {
+      var hiddenDays = groups.length - preview.length;
+      var hiddenRows = list.length - preview.reduce(function (n, g) { return n + g.items.length; }, 0);
+      var label = recordsExpanded
+        ? '收起，只看最近 ' + (list.length - hiddenRows) + ' 条'
+        : '展开其余 ' + hiddenDays + ' 天 · ' + hiddenRows + ' 笔';
+      html += '<div class="list-more">' +
+        '<button type="button" class="btn btn-more" data-toggle-list aria-controls="recordList" aria-expanded="' +
+          (recordsExpanded ? 'true' : 'false') + '">' +
+          '<span>' + label + '</span>' +
+          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" ' +
+            'stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+        '</button>' +
+      '</div>';
+    }
 
     el.recordList.innerHTML = html;
   }
@@ -3284,6 +3338,14 @@ img { display: block; max-width: 100%; }
 
     // ---- 明细点击编辑 ----
     el.recordList.addEventListener('click', function (e) {
+      var toggle = e.target.closest('[data-toggle-list]');
+      if (toggle) {
+        recordsExpanded = !recordsExpanded;
+        renderList();
+        var next = el.recordList.querySelector('[data-toggle-list]');
+        if (next) next.focus({ preventScroll: true });
+        return;
+      }
       var row = e.target.closest('.row');
       if (row) openEditor(row.dataset.id);
     });

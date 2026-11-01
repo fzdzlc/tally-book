@@ -33,7 +33,7 @@
   --line-strong: #d6c9b6;
   --text: #241f19;
   --text-2: #584f45;
-  --muted: #7c7062;
+  --muted: #6f6355;           /* 页面底色上 5.10:1、卡片上 5.71:1，小字也够看 */
 
   --brand: #17695f;           /* 松石绿（更深、更暖） */
   --brand-ink: #0d5349;
@@ -64,7 +64,7 @@
   --r-pill: 999px;
 
   /* ---- 字号：6 档 + 1 个流体展示数字 ---- */
-  --fs-3xs: 10px;
+  --fs-3xs: 11px;
   --fs-2xs: 11px;
   --fs-xs: 12px;
   --fs-sm: 13px;
@@ -337,7 +337,7 @@ img { display: block; max-width: 100%; }
 .hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
   align-items: end;
   gap: var(--sp-5);
   margin: var(--sp-4) 0;
@@ -379,6 +379,25 @@ img { display: block; max-width: 100%; }
   font-weight: 500;
   white-space: nowrap;
 }
+
+/* 环比上月：hero 中段的一块独立信息，左侧用细线分隔 */
+.hero-delta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-left: var(--sp-4);
+  border-left: 1px solid var(--line);
+}
+.hd-label { font-size: var(--fs-2xs); color: var(--muted); }
+.hd-value {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hd-note { font-size: var(--fs-2xs); color: var(--muted); white-space: nowrap; }
 
 .hero-metrics { display: flex; align-items: flex-end; gap: 0; }
 .hero-metrics > div {
@@ -446,15 +465,19 @@ img { display: block; max-width: 100%; }
 /* ---------- 记一笔 ---------- */
 .entry-form { display: flex; flex-direction: column; gap: var(--sp-4); }
 
-.amount-row {
+/* 金额行：左边输入（带下划线），右边直接保存，省掉底部一整行按钮 */
+.amount-row { display: flex; align-items: center; gap: 12px; padding: 0 2px; }
+.amount-field {
+  flex: 1 1 auto;
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 0 2px 10px;
+  min-width: 0;
+  padding-bottom: 10px;
   border-bottom: 2px solid var(--line);
   transition: border-color var(--dur) var(--ease);
 }
-.amount-row:focus-within { border-bottom-color: var(--brand); }
+.amount-field:focus-within { border-bottom-color: var(--brand); }
 .amount-cur { font-size: 22px; color: var(--muted); font-weight: 500; }
 .amount-row input {
   flex: 1 1 auto;
@@ -472,7 +495,7 @@ img { display: block; max-width: 100%; }
   color: var(--text);
 }
 .amount-row input::placeholder {
-  color: color-mix(in srgb, var(--muted) 45%, transparent);
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
   font-weight: 500;
 }
 
@@ -514,9 +537,10 @@ img { display: block; max-width: 100%; }
 .entry-row .field.grow { flex: 1 1 180px; }
 
 .entry-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.entry-tip { flex: 1 1 auto; font-size: var(--fs-sm); color: var(--muted); min-height: 18px; }
+.entry-tip { margin: 6px 2px 0; font-size: var(--fs-sm); color: var(--muted); }
+.entry-tip:empty { display: none; }
 .entry-tip.bad { color: var(--danger); }
-#btnSaveEntry { min-width: 112px; height: 42px; font-size: var(--fs-base); font-weight: 600; border-radius: var(--r-sm); }
+#btnSaveEntry { min-width: 104px; height: 44px; font-size: var(--fs-base); font-weight: 600; border-radius: var(--r-sm); }
 
 /* ---------- 按钮 ---------- */
 .btn {
@@ -597,6 +621,51 @@ img { display: block; max-width: 100%; }
   color: var(--on-brand);
 }
 
+/* 月份步进：取代原来的「本月」chip */
+.month-nav {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--panel);
+  transition: border-color var(--dur) var(--ease);
+}
+.month-step {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.month-step:hover:not(:disabled) { background: var(--brand-soft); color: var(--brand-ink); }
+.month-step:disabled { opacity: .3; cursor: not-allowed; }
+.month-current {
+  min-width: 84px;
+  padding: 0 4px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 切到近7天/全部时，月份控件退到"次要"状态 */
+.month-nav.is-idle { border-color: var(--line); }
+.month-nav.is-idle .month-current { color: var(--text-2); font-weight: 500; }
+.chip-now { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
+
+/* 按月份看时 31 根柱子要更细一点 */
+.bars.is-month { gap: 8px; }
+.bars.is-month .bar i { max-width: 26px; }   /* 只有 4–5 根，柱子可以粗一点 */
+
 .custom-range { display: flex; gap: 10px; flex-wrap: wrap; }
 .field-inline { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); }
 .field-inline input {
@@ -630,7 +699,7 @@ img { display: block; max-width: 100%; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: 30px;
   padding: 0 10px;
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
@@ -690,6 +759,12 @@ img { display: block; max-width: 100%; }
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
 .row + .row { box-shadow: inset 0 1px 0 var(--line); }
+@keyframes rowFlash {
+  from { background: var(--brand-soft); }
+  to { background: transparent; }
+}
+/* 刚保存的那一条闪一下，给"已入账"的确认感 */
+.row.just-added { animation: rowFlash 1.1s var(--ease); }
 .row:hover { background: var(--panel-soft); border-color: var(--line); box-shadow: none; }
 .row:hover + .row { box-shadow: none; }
 .row-dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: 0 0 auto; }
@@ -727,6 +802,7 @@ img { display: block; max-width: 100%; }
   background: var(--panel-soft);
 }
 .empty strong { display: block; color: var(--text-2); font-size: var(--fs-base); margin-bottom: 4px; font-weight: 600; }
+.empty-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
 
 /* 明细折叠：底部「展开 / 收起」控件 */
 .list-more { margin-top: 14px; }
@@ -1108,14 +1184,24 @@ img { display: block; max-width: 100%; }
   .layout { display: flex; flex-direction: column; gap: var(--sp-4); align-items: stretch; }
   .col-main, .col-side { display: contents; }
 
+  /* 手机端表单压缩后，明细紧跟表单；签到与统计排在后面 */
   .entry-card { order: 1; }
-  .checkin { order: 2; }
-  .records { order: 3; }
+  .records { order: 2; }
+  .checkin { order: 3; }
   .stats { order: 4; }
   .data-card { order: 5; }
   .help { order: 6; }
 
   .hero { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+  .hero-delta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    padding: 10px 0 0;
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
   .hero-metrics { border-top: 1px solid var(--line); padding-top: 12px; width: 100%; }
   .hero-metrics > div { flex: 1 1 0; border-left: 1px solid var(--line); text-align: left; padding: 0 12px; }
   .hero-metrics > div:first-child { padding-left: 0; }
@@ -1148,10 +1234,16 @@ img { display: block; max-width: 100%; }
   .card { padding: 14px; border-radius: var(--r-md); }
   .amount-row input { font-size: 34px; }
   .amount-cur { font-size: 19px; }
-  #btnSaveEntry { width: 100%; height: 44px; }
-  .entry-row .field { flex: 1 1 100%; }
-  .entry-actions { flex-direction: column-reverse; align-items: stretch; }
-  .entry-tip { text-align: center; min-height: 16px; }
+  #btnSaveEntry { min-width: 84px; height: 44px; padding: 0 14px; }
+
+  /* 日期与备注并排，省一行高度 */
+  .entry-row { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 8px; }
+  /* 字号 16px：iOS Safari 在 <16px 时会自动放大页面 */
+  .field input, .field select { height: 44px; font-size: 16px; }
+  .search input { height: 44px; font-size: 16px; }
+  .entry-row .field input[type="date"] { padding: 0 6px; }
+  .entry-row .field { flex: none; }
+  .entry-tip { text-align: left; }
 
   /* 筛选条改成单行横滑，避免首屏被 11 个分类占满
      min-width:0 + width:100% 必须有：否则 nowrap 的 flex 子项会按 min-content 撑破卡片 */
@@ -1166,11 +1258,20 @@ img { display: block; max-width: 100%; }
   .range-row::-webkit-scrollbar, .cat-row::-webkit-scrollbar { display: none; }
   .range-row > *, .cat-row > * { flex: 0 0 auto; }
 
-  .icon-btn.theme-btn { width: 34px; padding: 0; justify-content: center; }
+  .icon-btn.theme-btn { width: 40px; height: 40px; padding: 0; justify-content: center; }
   .theme-btn-text { display: none; }
-  .cat-pick { height: 36px; }
-  .cat-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .chip { height: 32px; }
+
+  /* 分类改 2 行（6 列）紧凑网格，替掉原来的 4 列 3 行 */
+  .cat-picker { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  .cat-pick { height: 34px; padding: 0 2px; gap: 4px; font-size: var(--fs-xs); white-space: nowrap; }
+  .cat-pick .dot { width: 6px; height: 6px; }
+
+  /* 触控区域：主筛选 44，次筛选 40 */
+  .chip { height: 44px; padding: 0 14px; }
+  .cat-chip { height: 44px; padding: 0 14px; }
+  .month-nav { height: 44px; }
+  .month-step { width: 36px; height: 36px; }
+  .btn-sm { height: 36px; }
   .row { padding: 10px 2px; }
   .record-list { gap: 16px; }
   .bars { height: 74px; }
@@ -1179,6 +1280,11 @@ img { display: block; max-width: 100%; }
   .modal-card { max-height: calc(100dvh - 24px); }
   .form-grid { grid-template-columns: 1fr 1fr; }
   .ck-report .modal-body { max-height: 70vh; }
+}
+
+@media (max-width: 360px) {
+  /* 320 这种极窄屏：6 列会把胶囊压成圆形，退回 4 列 */
+  .cat-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (max-width: 420px) {
@@ -1307,10 +1413,18 @@ img { display: block; max-width: 100%; }
   <!-- 本月概览 -->
   <section class="hero" aria-label="本月支出概览">
     <div class="hero-main">
-      <p class="hero-label">本月支出</p>
+      <p class="hero-label" id="heroLabel">本月支出</p>
       <p class="hero-amount" id="heroAmount">¥0.00</p>
       <span class="hero-chip" id="heroTopCat">还没有记录</span>
     </div>
+
+    <!-- 环比上月：填住 hero 中段，也是账本里唯一没出现过的信息 -->
+    <div class="hero-delta">
+      <span class="hd-label">较上月</span>
+      <span class="hd-value" id="heroDeltaValue">—</span>
+      <span class="hd-note" id="heroDeltaNote">上月无记录</span>
+    </div>
+
     <dl class="hero-metrics">
       <div><dt>笔数</dt><dd><span id="heroCount">0</span> 笔</dd></div>
       <div id="heroAvgCell"><dt>日均</dt><dd id="heroAvg">¥0.00</dd></div>
@@ -1330,10 +1444,14 @@ img { display: block; max-width: 100%; }
 
         <form class="entry-form" id="entryForm" novalidate autocomplete="off">
           <div class="amount-row">
-            <span class="amount-cur" aria-hidden="true">¥</span>
-            <input type="text" id="entryAmount" inputmode="decimal" autocomplete="off"
-                   placeholder="0.00" aria-label="金额" maxlength="12">
+            <div class="amount-field">
+              <span class="amount-cur" aria-hidden="true">¥</span>
+              <input type="text" id="entryAmount" inputmode="decimal" autocomplete="off"
+                     placeholder="0.00" aria-label="金额" maxlength="12">
+            </div>
+            <button type="submit" class="btn btn-primary" id="btnSaveEntry">保存</button>
           </div>
+          <p class="entry-tip" id="entryTip" role="status"></p>
 
           <div class="entry-block">
             <span class="entry-label" id="catPickerLabel">选择分类</span>
@@ -1347,13 +1465,8 @@ img { display: block; max-width: 100%; }
             </label>
             <label class="field grow">
               <span>备注（可选）</span>
-              <input type="text" id="entryNote" maxlength="40" placeholder="例：午饭、打车回家">
+              <input type="text" id="entryNote" maxlength="40" placeholder="例：午饭">
             </label>
-          </div>
-
-          <div class="entry-actions">
-            <span class="entry-tip" id="entryTip" role="status"></span>
-            <button type="submit" class="btn btn-primary" id="btnSaveEntry">保存</button>
           </div>
         </form>
       </section>
@@ -1367,7 +1480,16 @@ img { display: block; max-width: 100%; }
 
         <div class="filters">
           <div class="range-row" role="group" aria-label="时间范围">
-            <button type="button" class="chip" data-range="month">本月</button>
+            <div class="month-nav" id="monthNav" role="group" aria-label="按月份查看">
+              <button type="button" class="month-step" id="monthPrev" aria-label="上一个月" title="上一个月">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+              </button>
+              <span class="month-current" id="monthCurrent" aria-live="polite">本月</span>
+              <button type="button" class="month-step" id="monthNext" aria-label="下一个月" title="下一个月">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+            </div>
+            <button type="button" class="chip chip-now" id="monthNow" hidden>回到本月</button>
             <button type="button" class="chip" data-range="7">近7天</button>
             <button type="button" class="chip" data-range="30">近30天</button>
             <button type="button" class="chip" data-range="all">全部</button>
@@ -1390,6 +1512,35 @@ img { display: block; max-width: 100%; }
 
         <div id="recordList" class="record-list"></div>
       </section>
+      <section class="card data-card">
+        <div class="card-head"><h2>数据</h2></div>
+        <div class="data-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnExport">导出备份</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnImport">导入备份</button>
+          <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
+          <input type="file" id="importInput" accept="application/json,.json" hidden>
+        </div>
+        <p class="data-note">记录与签到保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
+      </section>
+
+      <section class="card help">
+        <details>
+          <summary>记账小提示</summary>
+          <ol>
+            <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
+            <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
+            <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
+            <li>当天记下任意一笔就算完成签到，同一天记多笔也只算一次。</li>
+            <li>顶部「日均」= 所选月份支出 ÷ 该月签到天数，算的是记账那几天的平均花销；该月没签到时显示 —。</li>
+            <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
+            <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
+            <li>记错了点明细里那一行，就能改金额、分类或日期。</li>
+            <li>数据存在本机浏览器里，换设备前记得用「导出备份」（含签到记录）。</li>
+            <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
+            <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
+          </ol>
+        </details>
+      </section>
     </div>
 
     <aside class="col-side">
@@ -1408,7 +1559,7 @@ img { display: block; max-width: 100%; }
           <ul class="legend" id="legend"></ul>
         </div>
         <div class="bar-block">
-          <h3>近 14 天</h3>
+          <h3 id="barsTitle">近 14 天</h3>
           <div class="bars" id="bars"></div>
         </div>
       </section>
@@ -1446,34 +1597,6 @@ img { display: block; max-width: 100%; }
         </div>
       </section>
 
-      <section class="card data-card">
-        <div class="card-head"><h2>数据</h2></div>
-        <div class="data-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="btnExport">导出备份</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnImport">导入备份</button>
-          <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
-          <input type="file" id="importInput" accept="application/json,.json" hidden>
-        </div>
-        <p class="data-note">记录与签到保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
-      </section>
-
-      <section class="card help">
-        <details>
-          <summary>记账小提示</summary>
-          <ol>
-            <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
-            <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
-            <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
-            <li>当天记下任意一笔就算完成签到，同一天记多笔也只算一次。</li>
-            <li>顶部「日均」= 本月支出 ÷ 本月签到天数，算的是记账那几天的平均花销；本月还没签到时显示 —。</li>
-            <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
-            <li>记错了点明细里那一行，就能改金额、分类或日期。</li>
-            <li>数据存在本机浏览器里，换设备前记得用「导出备份」（含签到记录）。</li>
-            <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
-            <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
-          </ol>
-        </details>
-      </section>
     </aside>
   </div>
 </main>
@@ -1672,10 +1795,11 @@ img { display: block; max-width: 100%; }
     entries: [],                 // 已入账记录
     checkins: [],                // 签到日期（YYYY-MM-DD），去重升序：一天最多一条
     entryCat: '',                // 记一笔表单当前选中的分类
-    filter: { range: 'month', from: '', to: '', cats: [], q: '' },
+    filter: { range: 'month', month: '', from: '', to: '', cats: [], q: '' },
     editingId: null
   };
 
+  var lastAddedId = '';               // 刚保存的记录，渲染时高亮一下
   var recordsExpanded = false;        // 消费明细：默认折叠，只看最近几条
   var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
 
@@ -1761,10 +1885,13 @@ img { display: block; max-width: 100%; }
 
   var el = {};
   function cacheDom() {
+    el.heroLabel = $('#heroLabel');
     el.heroAmount = $('#heroAmount');
     el.heroCount = $('#heroCount');
     el.heroAvg = $('#heroAvg');
     el.heroAvgCell = $('#heroAvgCell');
+    el.heroDeltaValue = $('#heroDeltaValue');
+    el.heroDeltaNote = $('#heroDeltaNote');
     el.heroMax = $('#heroMax');
     el.heroTopCat = $('#heroTopCat');
 
@@ -1778,7 +1905,13 @@ img { display: block; max-width: 100%; }
 
     el.listSummary = $('#listSummary');
     el.recordList = $('#recordList');
+    el.filters = $('.filters');
     el.catRow = $('#catRow');
+    el.monthNav = $('#monthNav');
+    el.monthPrev = $('#monthPrev');
+    el.monthNext = $('#monthNext');
+    el.monthCurrent = $('#monthCurrent');
+    el.monthNow = $('#monthNow');
     el.customRange = $('#customRange');
     el.dateFrom = $('#dateFrom');
     el.dateTo = $('#dateTo');
@@ -1790,6 +1923,7 @@ img { display: block; max-width: 100%; }
     el.donut = $('#donut');
     el.legend = $('#legend');
     el.bars = $('#bars');
+    el.barsTitle = $('#barsTitle');
 
     el.checkinCard = $('#checkinCard');
     el.checkinBadge = $('#checkinBadge');
@@ -2235,14 +2369,55 @@ img { display: block; max-width: 100%; }
    * 筛选
    * ------------------------------------------------------------------ */
 
+  /* ---- 自然月浏览 ----
+     month 存 'YYYY-MM'；空串表示"当前月"，取用时统一走 selectedMonth()。
+     范围：本月不设上界（含今天及之后录入的日期），历史月取到月末，
+     这样翻到 10 月看到的就是 10-01 ~ 10-31，不会漏掉 31 号。 */
+  function thisMonth() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  function selectedMonth() { return state.filter.month || thisMonth(); }
+
+  function shiftMonth(ym, delta) {
+    var p = String(ym || thisMonth()).split('-');
+    var d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  function monthLabel(ym) {
+    var p = String(ym || '').split('-');
+    return p.length < 2 ? '' : p[0] + '年' + Number(p[1]) + '月';
+  }
+
+  function monthBounds(ym) {
+    var m = ym || thisMonth();
+    var p = m.split('-');
+    var y = Number(p[0]), mo = Number(p[1]);
+    var last = new Date(y, mo, 0).getDate();
+    return {
+      from: y + '-' + pad2(mo) + '-01',
+      to: m === thisMonth() ? '' : y + '-' + pad2(mo) + '-' + pad2(last)
+    };
+  }
+
+  // 左箭头能退到的最早月份 = 最早一条记录所在月
+  function earliestEntryMonth() {
+    var min = '';
+    state.entries.forEach(function (e) {
+      var d = entryDate(e);
+      if (d && (!min || d < min)) min = d;
+    });
+    return min ? min.slice(0, 7) : thisMonth();
+  }
+
   function rangeBounds(range, customFrom, customTo) {
     var today = new Date();
     today.setHours(0, 0, 0, 0);
     if (range === 'all') return { from: '', to: '' };
     if (range === 'custom') return { from: customFrom || '', to: customTo || '' };
-    if (range === 'month') {
-      return { from: toISO(new Date(today.getFullYear(), today.getMonth(), 1)), to: '' };
-    }
+    if (range === 'month') return monthBounds(selectedMonth());
     var days = range === '7' ? 6 : 29;
     var start = new Date(today.getTime() - days * 86400000);
     return { from: toISO(start), to: '' };
@@ -2280,7 +2455,9 @@ img { display: block; max-width: 100%; }
    * ------------------------------------------------------------------ */
 
   function renderHero() {
-    var b = rangeBounds('month');
+    var month = selectedMonth();
+    var isCurrent = month === thisMonth();
+    var b = monthBounds(month);
     var list = state.entries.filter(function (e) {
       var d = entryDate(e);
       if (b.from && (!d || d < b.from)) return false;
@@ -2290,20 +2467,46 @@ img { display: block; max-width: 100%; }
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
     var max = list.reduce(function (s, e) { return Math.max(s, Number(e.amount) || 0); }, 0);
 
-    var signed = monthCheckinDays();
+    var signed = checkinDaysInMonth(selectedMonth());
 
+    // 环比上月：同样按自然月区间取数
+    var prevBounds = monthBounds(shiftMonth(month, -1));
+    var prevTotal = state.entries.reduce(function (sum, e) {
+      var d = entryDate(e);
+      if (!d) return sum;
+      if (prevBounds.from && d < prevBounds.from) return sum;
+      if (prevBounds.to && d > prevBounds.to) return sum;
+      return sum + (Number(e.amount) || 0);
+    }, 0);
+
+    if (el.heroLabel) {
+      el.heroLabel.textContent = isCurrent ? '本月支出' : monthLabel(month) + '支出';
+    }
     el.heroAmount.textContent = money(total);
     el.heroCount.textContent = String(list.length);
     el.heroAvg.textContent = signed.days ? money(total / signed.days) : '—';
     el.heroMax.textContent = money(max);
     if (el.heroAvgCell) {
+      var scopeText = isCurrent ? '本月' : monthLabel(month);
       el.heroAvgCell.title = signed.days
-        ? '本月支出 ' + money(total) + ' ÷ 本月签到 ' + signed.days + ' 天 = 日均 ' + money(total / signed.days)
-        : '本月还没有签到，暂时算不出日均';
+        ? scopeText + '支出 ' + money(total) + ' ÷ ' + (isCurrent ? '本月' : '该月') + '签到 ' +
+          signed.days + ' 天 = 日均 ' + money(total / signed.days)
+        : scopeText + '还没有签到，暂时算不出日均';
+    }
+
+    if (el.heroDeltaValue) {
+      if (prevTotal <= 0) {
+        el.heroDeltaValue.textContent = total > 0 ? '新增' : '—';
+        el.heroDeltaNote.textContent = '上月无记录';
+      } else {
+        var pct = Math.round(((total - prevTotal) / prevTotal) * 100);
+        el.heroDeltaValue.textContent = pct === 0 ? '持平' : (pct > 0 ? '↑ ' : '↓ ') + Math.abs(pct) + '%';
+        el.heroDeltaNote.textContent = '上月 ' + money(prevTotal);
+      }
     }
 
     if (!list.length) {
-      el.heroTopCat.textContent = '还没有本月记录';
+      el.heroTopCat.textContent = isCurrent ? '还没有本月记录' : '该月没有记录';
       return;
     }
     var byCat = {};
@@ -2348,6 +2551,8 @@ img { display: block; max-width: 100%; }
 
   function renderList() {
     var list = getFiltered();
+    // 一条记录都没有时，筛选区没有意义，先藏起来让空状态更干净
+    if (el.filters) el.filters.hidden = state.entries.length === 0;
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
 
     el.listSummary.textContent = state.entries.length
@@ -2355,9 +2560,17 @@ img { display: block; max-width: 100%; }
       : '共 0 笔';
 
     if (!list.length) {
+      var emptyTitle = state.filter.range === 'month'
+        ? monthLabel(selectedMonth()) + '没有记录'
+        : '当前筛选条件下没有记录';
       el.recordList.innerHTML = state.entries.length
-        ? '<div class="empty"><strong>当前筛选条件下没有记录</strong>换个时间范围或分类试试</div>'
-        : '<div class="empty"><strong>还没有记账</strong>在上面填金额、选分类，点「保存」就记下第一笔</div>';
+        ? '<div class="empty"><strong>' + emptyTitle + '</strong>换个时间范围或分类试试</div>'
+        : '<div class="empty"><strong>还没有记账</strong>填金额、选分类，点「保存」就记下第一笔' +
+          '<div class="empty-quick">' +
+            '<button type="button" class="chip" data-quick="12|food|午饭">午饭 ¥12</button>' +
+            '<button type="button" class="chip" data-quick="3|transport|地铁">地铁 ¥3</button>' +
+            '<button type="button" class="chip" data-quick="50|shopping|超市">超市 ¥50</button>' +
+          '</div></div>';
       return;
     }
 
@@ -2391,7 +2604,8 @@ img { display: block; max-width: 100%; }
         if (e.time) subParts.push(e.time);
         if (e.note && title !== e.note) subParts.push(e.note);
 
-        return '<li class="row" data-id="' + e.id + '" tabindex="0" role="button" aria-label="编辑 ' +
+        return '<li class="row' + (e.id === lastAddedId ? ' just-added' : '') + '" data-id="' + e.id +
+          '" tabindex="0" role="button" aria-label="编辑 ' +
           escapeHTML(title) + ' ' + money(e.amount) + '">' +
           '<span class="row-dot" style="background:' + cat.color + '" aria-hidden="true"></span>' +
           '<span class="row-main">' +
@@ -2447,6 +2661,33 @@ img { display: block; max-width: 100%; }
   }
 
   /* ------------------------------------------------------------------ *
+   * 时间范围 UI：月份步进 + 快捷范围
+   * ------------------------------------------------------------------ */
+
+  function syncRangeUI() {
+    var range = state.filter.range;
+    var month = selectedMonth();
+    var earliest = earliestEntryMonth();
+
+    $$('.chip[data-range]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-range') === range ? 'true' : 'false');
+    });
+    if (el.monthCurrent) el.monthCurrent.textContent = monthLabel(month);
+    if (el.monthNav) el.monthNav.classList.toggle('is-idle', range !== 'month');
+    // 到最早记录月 / 本月就停，别让用户翻进空白
+    if (el.monthPrev) el.monthPrev.disabled = month <= earliest;
+    if (el.monthNext) el.monthNext.disabled = month >= thisMonth();
+    if (el.monthNow) el.monthNow.hidden = month === thisMonth();
+    if (el.customRange) el.customRange.hidden = range !== 'custom';
+  }
+
+  function setMonth(ym) {
+    state.filter.month = ym;
+    state.filter.range = 'month';
+    renderAll();
+  }
+
+  /* ------------------------------------------------------------------ *
    * 渲染：统计
    * ------------------------------------------------------------------ */
 
@@ -2454,7 +2695,9 @@ img { display: block; max-width: 100%; }
     var list = getFiltered();
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
 
-    el.statsScope.textContent = RANGE_TEXT[state.filter.range] || '本月';
+    el.statsScope.textContent = state.filter.range === 'month'
+      ? monthLabel(selectedMonth())
+      : (RANGE_TEXT[state.filter.range] || '');
     el.statsTotal.textContent = money(total);
     el.statsCount.textContent = list.length + ' 笔';
 
@@ -2527,18 +2770,58 @@ img { display: block; max-width: 100%; }
   }
 
   function renderBars() {
-    var days = 14;
+    // 看月份时按周聚合（4–5 根，侧栏 330px 下才读得清）；快捷范围仍画近 14 天
+    var monthMode = state.filter.range === 'month';
     var buckets = [];
-    for (var i = days - 1; i >= 0; i--) {
-      var d = shiftDay(-i);
-      buckets.push({ iso: toISO(d), day: d.getDate(), value: 0 });
+    var i;
+
+    if (monthMode) {
+      var monthKey = selectedMonth();
+      var p = monthKey.split('-');
+      var y = Number(p[0]), mo = Number(p[1]);
+      var last = new Date(y, mo, 0).getDate();
+      var weeks = Math.ceil(last / 7);
+      for (i = 0; i < weeks; i++) {
+        var from = i * 7 + 1;
+        var to = Math.min(last, from + 6);
+        buckets.push({
+          label: from + '-' + to,
+          from: from,
+          to: to,
+          value: 0,
+          title: mo + '月' + from + (to > from ? '–' + to : '') + '日'
+        });
+      }
+      state.entries.forEach(function (e) {
+        var d = entryDate(e);
+        if (!d || d.slice(0, 7) !== monthKey) return;
+        var day = Number(d.slice(8, 10));
+        var wi = Math.min(weeks - 1, Math.floor((day - 1) / 7));
+        buckets[wi].value += Number(e.amount) || 0;
+      });
+      if (el.barsTitle) el.barsTitle.textContent = monthLabel(monthKey) + '按周支出';
+    } else {
+      for (i = 13; i >= 0; i--) {
+        var dd = shiftDay(-i);
+        buckets.push({ iso: toISO(dd), label: String(dd.getDate()), value: 0, title: toISO(dd) });
+      }
+      var idx = {};
+      buckets.forEach(function (b) { idx[b.iso] = b; });
+      state.entries.forEach(function (e) {
+        var d = entryDate(e);
+        if (idx[d]) idx[d].value += Number(e.amount) || 0;
+      });
+      if (el.barsTitle) el.barsTitle.textContent = '近 14 天';
     }
-    var idx = {};
-    buckets.forEach(function (b) { idx[b.iso] = b; });
-    state.entries.forEach(function (e) {
-      var d = entryDate(e);
-      if (idx[d]) idx[d].value += Number(e.amount) || 0;
-    });
+
+    if (el.bars) {
+      el.bars.classList.toggle('is-month', monthMode);
+      var top = buckets.reduce(function (a, b) { return b.value > a.value ? b : a; }, buckets[0]);
+      el.bars.setAttribute('role', 'img');
+      el.bars.setAttribute('aria-label', monthMode
+        ? monthLabel(selectedMonth()) + '按周支出，共 ' + buckets.length + ' 周，最高 ' + top.title + ' ' + money(top.value)
+        : '近 14 天支出，最高 ' + top.title + ' ' + money(top.value));
+    }
 
     var max = buckets.reduce(function (m, b) { return Math.max(m, b.value); }, 0);
     // 平方根比例尺：大额不会把日常小额压成一条线
@@ -2546,8 +2829,8 @@ img { display: block; max-width: 100%; }
     el.bars.innerHTML = buckets.map(function (b) {
       var h = b.value > 0 ? Math.max(7, Math.round((Math.sqrt(b.value) / scale) * 100)) : 3;
       var cls = b.value > 0 ? '' : ' zero';
-      return '<div class="bar' + cls + '" title="' + b.iso + '：' + money(b.value) + '">' +
-        '<i style="height:' + h + '%"></i><span>' + b.day + '</span></div>';
+      return '<div class="bar' + cls + '" title="' + b.title + '：' + money(b.value) + '">' +
+        '<i style="height:' + h + '%"></i><span>' + b.label + '</span></div>';
     }).join('');
   }
 
@@ -2569,6 +2852,7 @@ img { display: block; max-width: 100%; }
     safeRender('明细', renderList);
     safeRender('统计', renderStats);
     safeRender('签到', renderCheckin);
+    safeRender('时间范围', syncRangeUI);
   }
 
   /* ------------------------------------------------------------------ *
@@ -2653,9 +2937,9 @@ img { display: block; max-width: 100%; }
      日均 = 本月支出 ÷ 本月签到天数：分母是"这个月真正记过账的天数"，
      所以算出的是"记账当天的平均花销"，比除以自然日更贴近实际。
      只统计本月、且不晚于今天 的签到；本月没签到时不算（显示 —）。 */
-  function monthCheckinDays() {
+  function checkinDaysInMonth(ym) {
+    var month = ym || selectedMonth();
     var today = todayISO();
-    var month = today.slice(0, 7);
     var days = normalizeCheckins(state.checkins).filter(function (d) {
       return d.slice(0, 7) === month && d <= today;
     }).length;
@@ -3060,8 +3344,9 @@ img { display: block; max-width: 100%; }
     var dateVal = (el.entryDate && el.entryDate.value) || toISO(new Date());
     var note = (el.entryNote && el.entryNote.value || '').trim();
 
+    var newId = uid();
     state.entries.push({
-      id: uid(),
+      id: newId,
       amount: amount,
       merchant: '',                       // 兼容字段，手动记账不再使用
       date: dateVal,
@@ -3071,6 +3356,8 @@ img { display: block; max-width: 100%; }
       source: 'manual',
       createdAt: Date.now()
     });
+    lastAddedId = newId;
+    setTimeout(function () { if (lastAddedId === newId) lastAddedId = ''; }, 1200);
 
     // 入账成功即视为当日签到；同一天再记多笔，这里返回 isNew:false，不会重复计数
     var ck = recordCheckin();
@@ -3288,21 +3575,34 @@ img { display: block; max-width: 100%; }
     // ---- 筛选：时间 ----
     $$('.chip[data-range]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        state.filter.range = btn.dataset.range;
-        $$('.chip[data-range]').forEach(function (b) {
-          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
-        });
-        el.customRange.hidden = btn.dataset.range !== 'custom';
-        if (btn.dataset.range === 'custom') {
+        state.filter.range = btn.getAttribute('data-range');
+        if (btn.getAttribute('data-range') === 'custom') {
           if (!el.dateFrom.value) el.dateFrom.value = toISO(new Date(Date.now() - 30 * 86400000));
           if (!el.dateTo.value) el.dateTo.value = toISO(new Date());
           state.filter.from = el.dateFrom.value;
           state.filter.to = el.dateTo.value;
         }
+        syncRangeUI();
         renderList();
         renderStats();
+        renderHero();
       });
     });
+
+    // ---- 筛选：按月份前后翻 ----
+    if (el.monthPrev) {
+      el.monthPrev.addEventListener('click', function () { setMonth(shiftMonth(selectedMonth(), -1)); });
+    }
+    if (el.monthNext) {
+      el.monthNext.addEventListener('click', function () {
+        var next = shiftMonth(selectedMonth(), 1);
+        if (next > thisMonth()) return;
+        setMonth(next);
+      });
+    }
+    if (el.monthNow) {
+      el.monthNow.addEventListener('click', function () { setMonth(thisMonth()); });
+    }
     [el.dateFrom, el.dateTo].forEach(function (input) {
       input.addEventListener('change', function () {
         state.filter.from = el.dateFrom.value;
@@ -3330,6 +3630,14 @@ img { display: block; max-width: 100%; }
     });
 
     // ---- 搜索 ----
+    el.searchInput.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !el.searchInput.value) return;
+      e.stopPropagation();
+      el.searchInput.value = '';
+      state.filter.q = '';
+      renderList();
+      renderStats();
+    });
     el.searchInput.addEventListener('input', debounce(function () {
       state.filter.q = el.searchInput.value;
       renderList();
@@ -3338,6 +3646,20 @@ img { display: block; max-width: 100%; }
 
     // ---- 明细点击编辑 ----
     el.recordList.addEventListener('click', function (e) {
+      var quick = e.target.closest('[data-quick]');
+      if (quick) {
+        var q = quick.getAttribute('data-quick').split('|');
+        el.entryAmount.value = q[0];
+        el.entryNote.value = q[2] || '';
+        state.entryCat = q[1];
+        $$('.cat-pick', el.catPicker).forEach(function (b) {
+          b.setAttribute('aria-checked', b.getAttribute('data-cat') === q[1] ? 'true' : 'false');
+        });
+        setEntryTip('已填好，点「保存」入账');
+        el.entryAmount.focus();
+        el.entryAmount.select();
+        return;
+      }
       var toggle = e.target.closest('[data-toggle-list]');
       if (toggle) {
         recordsExpanded = !recordsExpanded;
@@ -3366,6 +3688,13 @@ img { display: block; max-width: 100%; }
       if (e.target === el.modal) closeEditor();
     });
     document.addEventListener('keydown', function (e) {
+      // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
+      if (e.key === '/' && el.modal.hidden && el.ckModal.hidden &&
+          !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+        e.preventDefault();
+        el.searchInput.focus();
+        return;
+      }
       if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
       if (e.key === 'Escape' && !el.ckModal.hidden) closeBackfill();
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
@@ -3429,8 +3758,8 @@ img { display: block; max-width: 100%; }
   }
 
   function initDefaultFilter() {
-    var btn = $('.chip[data-range="month"]');
-    if (btn) btn.setAttribute('aria-pressed', 'true');
+    state.filter.month = thisMonth();
+    syncRangeUI();
   }
 
   // 页面长时间挂着跨过零点时，签到状态要自动翻篇（后台标签页计时器会被节流，配合可见性事件兜底）
@@ -3444,6 +3773,7 @@ img { display: block; max-width: 100%; }
       seenDay = now;
       // 日期框还停在"昨天"才跟着改，用户手动选过的日期不覆盖
       if (el.entryDate && el.entryDate.value === prev) el.entryDate.value = now;
+      if (state.filter.month === prev.slice(0, 7)) state.filter.month = now.slice(0, 7);
       safeRender('签到', renderCheckin);
     }
 

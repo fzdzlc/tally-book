@@ -11,6 +11,12 @@
 - **主题**：跟随系统 / 浅色 / 深色 / 自定义配色
 - **数据**：导出 / 导入 JSON 备份
 
+## 开发
+
+- 源码：`index.html` + `assets/style.css` + `assets/app.js`
+- 构建：`node tools/build-standalone.js` → 生成 `小账本-增加签到版本.html`
+- 测试：`node test-checkin.js`、`node test-theme.js`（需 playwright-core 与本机 Edge）
+
 ## 版本记录
 
 - 第一版：手动输入消费记账

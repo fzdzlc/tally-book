@@ -1,0 +1,2166 @@
+/* ==========================================================================
+   app.js —— 小账本主逻辑（纯手动记账版）
+   结构：常量 → 工具 → 存储 → 渲染 → 记一笔 → 事件 → 初始化
+   说明：不含任何截图识别逻辑，全部数据由用户手动填写。
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ *
+   * 常量
+   * ------------------------------------------------------------------ */
+
+  var CATS = [
+    { id: 'food', name: '餐饮', color: '#c46a34' },
+    { id: 'transport', name: '交通', color: '#4a7ea8' },
+    { id: 'shopping', name: '购物', color: '#8f6aa8' },
+    { id: 'daily', name: '日用', color: '#3d9186' },
+    { id: 'fun', name: '娱乐', color: '#c2527f' },
+    { id: 'medical', name: '医疗', color: '#b0453c' },
+    { id: 'home', name: '住房', color: '#6b6aa6' },
+    { id: 'comm', name: '通讯', color: '#4590a8' },
+    { id: 'study', name: '学习', color: '#b0862f' },
+    { id: 'gift', name: '人情', color: '#9c4a6e' },
+    { id: 'other', name: '其他', color: '#95897b' }
+  ];
+  var CAT_MAP = {};
+  CATS.forEach(function (c) { CAT_MAP[c.id] = c; });
+
+  var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  var STORE_KEY = 'xiaozhangben.v1';
+  var RANGE_TEXT = { month: '本月', '7': '近 7 天', '30': '近 30 天', all: '全部', custom: '自定义范围' };
+
+  /* ------------------------------------------------------------------ *
+   * 工具函数
+   * ------------------------------------------------------------------ */
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  function toISO(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function fromISO(s) {
+    var p = String(s || '').split('-');
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+  function nowTime() {
+    var d = new Date();
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function shiftDay(n) {
+    var d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + n);
+    return d;
+  }
+
+  // ---- 纯日期运算 ----
+  // 一律按 UTC 计算：本地时间做 ±86400000 的加减，遇到夏令时会偏移一小时，
+  // 跨天判断就会错一天。签到要按"自然日"去重，必须稳。
+  function todayISO() { return toISO(new Date()); }
+  function isISODate(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    // 反向校验：2026-02-31 / 2026-13-01 这类"格式对但日子不存在"的串要挡掉
+    var p = s.split('-');
+    var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) === s;
+  }
+  function dayAdd(iso, n) {
+    var p = String(iso).split('-');
+    var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) + n * 86400000);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+  }
+  function dayDiff(fromIso, endIso) {
+    var a = String(fromIso).split('-');
+    var b = String(endIso).split('-');
+    var ua = Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2]));
+    var ub = Date.UTC(Number(b[0]), Number(b[1]) - 1, Number(b[2]));
+    return Math.round((ub - ua) / 86400000);
+  }
+
+  // ¥1,234.50 —— 手写千分位，避免不同环境输出不一致
+  function money(n) {
+    var v = Math.round((Number(n) || 0) * 100) / 100;
+    var parts = Math.abs(v).toFixed(2).split('.');
+    var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (v < 0 ? '-' : '') + '¥' + intPart + '.' + parts[1];
+  }
+  function moneyPlain(n) {
+    var v = Math.round((Number(n) || 0) * 100) / 100;
+    var parts = Math.abs(v).toFixed(2).split('.');
+    return parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + parts[1];
+  }
+
+  function escapeHTML(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function dayLabel(iso) {
+    if (!iso) return '';
+    var today = toISO(new Date());
+    var yesterday = toISO(shiftDay(-1));
+    var d = fromISO(iso);
+    var base = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WEEK[d.getDay()];
+    if (iso === today) return '今天 · ' + base;
+    if (iso === yesterday) return '昨天 · ' + base;
+    if (d.getFullYear() !== new Date().getFullYear()) return d.getFullYear() + '年' + base;
+    return base;
+  }
+
+  function debounce(fn, wait) {
+    var t = null;
+    return function () {
+      var args = arguments, self = this;
+      clearTimeout(t);
+      t = setTimeout(function () { fn.apply(self, args); }, wait);
+    };
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 存储
+   * ------------------------------------------------------------------ */
+
+  var state = {
+    entries: [],                 // 已入账记录
+    checkins: [],                // 签到日期（YYYY-MM-DD），去重升序：一天最多一条
+    entryCat: '',                // 记一笔表单当前选中的分类
+    filter: { range: 'month', month: '', from: '', to: '', cats: [], q: '' },
+    editingId: null
+  };
+
+  var lastAddedId = '';               // 刚保存的记录，渲染时高亮一下
+  var recordsExpanded = false;        // 消费明细：默认折叠，只看最近几条
+  var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
+
+  var backfillMode = 'preview';       // 补签弹窗状态：preview（预演）/ done（已出结果）
+  var lastBackfillReport = null;      // 最近一次补签结果（升级时的自动补签也会记在这里）
+
+  // 统一签到日期：只认 YYYY-MM-DD，去重后升序 —— "同一天只算一次"从数据层保证
+  function normalizeCheckins(list) {
+    var seen = {};
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (d) {
+      if (!isISODate(d) || seen[d]) return;
+      seen[d] = true;
+      out.push(d);
+    });
+    return out.sort();
+  }
+
+  function load() {
+    var migrated = false;
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (data && Array.isArray(data.entries)) {
+        // 只保留有效记录；旧版可能残留的草稿(drafts)字段直接忽略
+        state.entries = data.entries.filter(function (e) {
+          return e && typeof e === 'object' && isFinite(Number(e.amount)) && Number(e.amount) > 0;
+        });
+      }
+      if (data && Array.isArray(data.checkins)) {
+        var normalized = normalizeCheckins(data.checkins);
+        // 存的是脏数据（重复 / 非法日期 / 乱序）就顺手写回干净版本
+        if (normalized.join(',') !== data.checkins.join(',')) migrated = true;
+        state.checkins = normalized;
+      } else if (data && Array.isArray(data.entries)) {
+        // 老账本（v2 及以前）没有签到字段：按历史记录里的日期自动补签一次，
+        // 免得升级后出现"记了几个月账，签到却从今天开始"。
+        var autoReport = backfillCheckins({ dryRun: false });
+        if (autoReport.addedDays) lastBackfillReport = autoReport;
+        migrated = true;
+      }
+    } catch (e) {
+      console.warn('读取本地数据失败', e);
+      toast('读取本地数据失败，已使用空账本', 'warn');
+    }
+    if (migrated) save();
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ v: 3, entries: state.entries, checkins: state.checkins }));
+      return true;
+    } catch (e) {
+      // 空间不足：先丢最旧的截图缩略图（历史数据里可能有），再重试一次
+      var dropped = releaseThumbs();
+      if (dropped) {
+        try {
+          localStorage.setItem(STORE_KEY, JSON.stringify({ v: 3, entries: state.entries, checkins: state.checkins }));
+          toast('存储空间不足，已清理 ' + dropped + ' 条历史截图（记账记录仍在）', 'warn');
+          return true;
+        } catch (e2) { /* 仍然失败 */ }
+      }
+      toast('本地存储已满，建议先导出备份再清理旧记录', 'bad');
+      return false;
+    }
+  }
+
+  // 旧版本条目里存过截图缩略图，这里按时间从旧到新释放
+  function releaseThumbs() {
+    var withThumb = state.entries
+      .filter(function (e) { return e.thumb; })
+      .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+    var n = Math.min(withThumb.length, 30);
+    for (var i = 0; i < n; i++) withThumb[i].thumb = '';
+    return n;
+  }
+  var saveSoon = debounce(save, 300);
+
+  /* ------------------------------------------------------------------ *
+   * DOM 引用
+   * ------------------------------------------------------------------ */
+
+  var el = {};
+  function cacheDom() {
+    el.heroLabel = $('#heroLabel');
+    el.heroAmount = $('#heroAmount');
+    el.heroCount = $('#heroCount');
+    el.heroAvg = $('#heroAvg');
+    el.heroAvgCell = $('#heroAvgCell');
+    el.heroDeltaValue = $('#heroDeltaValue');
+    el.heroDeltaNote = $('#heroDeltaNote');
+    el.heroMax = $('#heroMax');
+    el.heroTopCat = $('#heroTopCat');
+
+    el.entryForm = $('#entryForm');
+    el.entryAmount = $('#entryAmount');
+    el.catPicker = $('#catPicker');
+    el.entryDate = $('#entryDate');
+    el.entryNote = $('#entryNote');
+    el.entryTip = $('#entryTip');
+    el.btnSaveEntry = $('#btnSaveEntry');
+
+    el.listSummary = $('#listSummary');
+    el.recordList = $('#recordList');
+    el.filters = $('.filters');
+    el.catRow = $('#catRow');
+    el.monthNav = $('#monthNav');
+    el.monthPrev = $('#monthPrev');
+    el.monthNext = $('#monthNext');
+    el.monthCurrent = $('#monthCurrent');
+    el.monthNow = $('#monthNow');
+    el.customRange = $('#customRange');
+    el.dateFrom = $('#dateFrom');
+    el.dateTo = $('#dateTo');
+    el.searchInput = $('#searchInput');
+
+    el.statsScope = $('#statsScope');
+    el.statsTotal = $('#statsTotal');
+    el.statsCount = $('#statsCount');
+    el.donut = $('#donut');
+    el.legend = $('#legend');
+    el.bars = $('#bars');
+    el.barsTitle = $('#barsTitle');
+
+    el.checkinCard = $('#checkinCard');
+    el.checkinBadge = $('#checkinBadge');
+    el.checkinHint = $('#checkinHint');
+    el.checkinStreak = $('#checkinStreak');
+    el.checkinGrid = $('#checkinGrid');
+    el.ckTotal = $('#ckTotal');
+    el.ckMonth = $('#ckMonth');
+    el.ckBest = $('#ckBest');
+    el.btnBackfill = $('#btnBackfill');
+    el.ckModal = $('#ckModal');
+    el.ckModalBody = $('#ckModalBody');
+    el.ckModalTitle = $('#ckModalTitle');
+    el.ckRun = $('#ckRun');
+
+    el.modal = $('#modal');
+    el.mAmount = $('#mAmount');
+    el.mNote = $('#mNote');
+    el.mDate = $('#mDate');
+    el.mTime = $('#mTime');
+    el.mCategory = $('#mCategory');
+    el.mSave = $('#mSave');
+    el.mDelete = $('#mDelete');
+
+    el.toastWrap = $('#toastWrap');
+    el.storeNote = $('#storeNote');
+
+    el.btnTheme = $('#btnTheme');
+    el.themeIcon = $('#themeIcon');
+    el.themePop = $('#themePop');
+    el.themeCustom = $('#themeCustom');
+    el.tcBrand = $('#tcBrand');
+    el.tcBg = $('#tcBg');
+    el.tcPanel = $('#tcPanel');
+    el.tcAccent = $('#tcAccent');
+    el.tcBrandHex = $('#tcBrandHex');
+    el.tcBgHex = $('#tcBgHex');
+    el.tcPanelHex = $('#tcPanelHex');
+    el.tcAccentHex = $('#tcAccentHex');
+    el.tcReset = $('#tcReset');
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Toast
+   * ------------------------------------------------------------------ */
+
+  function toast(msg, type) {
+    if (!el.toastWrap) return;
+    var node = document.createElement('div');
+    node.className = 'toast' + (type ? ' ' + type : '');
+    node.textContent = msg;
+    el.toastWrap.appendChild(node);
+    setTimeout(function () {
+      node.style.transition = 'opacity .2s, transform .2s';
+      node.style.opacity = '0';
+      node.style.transform = 'translateY(6px)';
+      setTimeout(function () { node.remove(); }, 220);
+    }, 2600);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 主题：跟随系统 / 浅色 / 深色 / 自定义
+   *   - 深浅两套令牌由 <html class="is-dark"> 控制（不再用 media query，便于手动切换）
+   *   - 自定义主题把推导后的颜色写成行内 CSS 变量，优先级高于样式表
+   *   - 自定义配色自动推导文字/线条/软色，并对文字做对比度兜底
+   *   - 主题存在独立 key，不进账本数据；「清空全部」不会重置主题
+   * ------------------------------------------------------------------ */
+
+  var THEME_KEY = 'xiaozhangben.theme.v1';
+  var THEME_DEFAULT = { brand: '#17695f', bg: '#f4efe6', panel: '#fffcf6', accent: '#a1491f' };
+  var THEME_MODES = ['auto', 'light', 'dark', 'custom'];
+  var THEME_NAME = { auto: '跟随系统', light: '浅色', dark: '深色', custom: '自定义' };
+  var THEME_COLOR_KEYS = ['brand', 'bg', 'panel', 'accent'];
+  var THEME_VARS = [
+    '--bg', '--bg-soft', '--panel', '--panel-soft', '--line', '--line-strong',
+    '--text', '--text-2', '--muted', '--brand', '--brand-ink', '--brand-soft', '--on-brand',
+    '--accent', '--accent-soft', '--danger', '--danger-soft', '--warn', '--warn-soft', '--ok', '--ok-soft'
+  ];
+  var THEME_ICON = {
+    auto: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+    light: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>',
+    dark: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>',
+    custom: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 1 9-9c0 2-1.6 3-3.4 3H16a2 2 0 0 0-.3 4c.4.5.1 2-3.7 2z"/><circle cx="8.2" cy="10.2" r=".9"/><circle cx="12" cy="7.6" r=".9"/><circle cx="15.6" cy="10.2" r=".9"/></svg>'
+  };
+
+  var themeState = { mode: 'auto', custom: null };
+
+  /* ---- 颜色工具（ES5，无依赖） ---- */
+  function hexToRgb(hex) {
+    var s = String(hex || '').trim().replace('#', '');
+    if (s.length === 3) s = s.charAt(0) + s.charAt(0) + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2);
+    if (!/^[0-9a-fA-F]{6}$/.test(s)) return null;
+    return { r: parseInt(s.slice(0, 2), 16), g: parseInt(s.slice(2, 4), 16), b: parseInt(s.slice(4, 6), 16) };
+  }
+  function rgbToHex(r, g, b) {
+    function h(n) {
+      var v = Math.max(0, Math.min(255, Math.round(n))).toString(16);
+      return v.length < 2 ? '0' + v : v;
+    }
+    return '#' + h(r) + h(g) + h(b);
+  }
+  function normHex(value, fallback) {
+    var s = String(value == null ? '' : value).trim();
+    if (!s) return fallback;
+    if (s.charAt(0) !== '#') {
+      var m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (m) return rgbToHex(Number(m[1]), Number(m[2]), Number(m[3]));
+      s = '#' + s.replace(/^#/, '');
+    }
+    var rgb = hexToRgb(s);
+    if (!rgb) return fallback;
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+  }
+  // weightA = 第一个颜色的占比
+  function mixColor(a, b, weightA) {
+    var A = hexToRgb(a), B = hexToRgb(b);
+    if (!A || !B) return a;
+    return rgbToHex(A.r * weightA + B.r * (1 - weightA),
+      A.g * weightA + B.g * (1 - weightA),
+      A.b * weightA + B.b * (1 - weightA));
+  }
+  function relLum(hex) {
+    var c = hexToRgb(hex);
+    if (!c) return 0.5;
+    function f(v) { v = v / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+  function contrastOf(a, b) {
+    var la = relLum(a), lb = relLum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+  // 对比度不够就往 ink 方向靠，最多 24 步
+  function ensureContrast(fg, bg, target, ink) {
+    var out = fg;
+    for (var i = 0; i < 24 && contrastOf(out, bg) < target; i++) out = mixColor(ink, out, 0.35);
+    return out;
+  }
+
+  // 由 4 个用户选色推导整套变量（保证文字/线条/按钮上的文字都有足够对比度）
+  function deriveCustom(input) {
+    var c = input || THEME_DEFAULT;
+    var brand = normHex(c.brand, THEME_DEFAULT.brand);
+    var bg = normHex(c.bg, THEME_DEFAULT.bg);
+    var panel = normHex(c.panel, THEME_DEFAULT.panel);
+    var accent = normHex(c.accent, THEME_DEFAULT.accent);
+
+    var dark = relLum(bg) < 0.42;
+    var inkLight = '#241f19';
+    var inkDark = '#f5efe6';
+    var text = contrastOf(inkLight, panel) >= contrastOf(inkDark, panel) ? inkLight : inkDark;
+
+    // 极端底色（中灰等）下带色调的墨色对比不够，退回纯黑/纯白取最大对比
+    if (contrastOf(text, panel) < 7) {
+      ['#000000', '#ffffff'].forEach(function (cand) {
+        if (contrastOf(cand, panel) > contrastOf(text, panel)) text = cand;
+      });
+    }
+
+    var text2 = ensureContrast(mixColor(text, panel, 0.74), panel, 7, text);
+    var muted = ensureContrast(mixColor(text, panel, 0.52), panel, 4.8, text);
+
+    var onBrand = contrastOf('#fffdf8', brand) >= contrastOf('#0b211c', brand) ? '#fffdf8' : '#0b211c';
+    // 中间调的品牌色（如亮红）用带色调的墨色只到 ~4.1，退回纯黑/纯白取最大对比
+    if (contrastOf(onBrand, brand) < 4.5) {
+      ['#000000', '#ffffff'].forEach(function (cand) {
+        if (contrastOf(cand, brand) > contrastOf(onBrand, brand)) onBrand = cand;
+      });
+    }
+    var brandInk = ensureContrast(mixColor(brand, text, 0.72), panel, 4.5, text);
+    var brandSoft = mixColor(brand, panel, dark ? 0.24 : 0.12);
+    var accentSoft = mixColor(accent, panel, dark ? 0.26 : 0.14);
+
+    var line = mixColor(text, panel, dark ? 0.16 : 0.12);
+    var lineStrong = mixColor(text, panel, dark ? 0.28 : 0.22);
+
+    var sem = dark
+      ? { danger: '#f08b7d', warn: '#dfae63', ok: '#57cfa7' }
+      : { danger: '#a83b2c', warn: '#94601b', ok: '#17735c' };
+    var softW = dark ? 0.22 : 0.13;
+
+    return {
+      dark: dark,
+      '--bg': bg,
+      '--bg-soft': mixColor(bg, panel, 0.5),
+      '--panel': panel,
+      '--panel-soft': mixColor(panel, bg, 0.5),
+      '--line': line,
+      '--line-strong': lineStrong,
+      '--text': text,
+      '--text-2': text2,
+      '--muted': muted,
+      '--brand': brand,
+      '--brand-ink': brandInk,
+      '--brand-soft': brandSoft,
+      '--on-brand': onBrand,
+      '--accent': accent,
+      '--accent-soft': accentSoft,
+      '--danger': sem.danger,
+      '--danger-soft': mixColor(sem.danger, panel, softW),
+      '--warn': sem.warn,
+      '--warn-soft': mixColor(sem.warn, panel, softW),
+      '--ok': sem.ok,
+      '--ok-soft': mixColor(sem.ok, panel, softW)
+    };
+  }
+
+  function systemDark() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
+  function updateMetaThemeColor() {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) return;
+    var bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    if (bg) meta.setAttribute('content', bg);
+  }
+
+  function applyTheme() {
+    var root = document.documentElement;
+    var mode = themeState.mode;
+    var dark = false;
+    var i;
+
+    for (i = 0; i < THEME_VARS.length; i++) root.style.removeProperty(THEME_VARS[i]);
+    root.classList.remove('is-dark');
+
+    if (mode === 'custom') {
+      var vars = deriveCustom(themeState.custom || THEME_DEFAULT);
+      dark = !!vars.dark;
+      for (var k in vars) {
+        if (k.indexOf('--') === 0) root.style.setProperty(k, vars[k]);
+      }
+    } else if (mode === 'dark') {
+      dark = true;
+    } else if (mode === 'auto') {
+      dark = systemDark();
+    }
+
+    if (dark) root.classList.add('is-dark');
+    root.setAttribute('data-theme', mode);
+    root.style.colorScheme = dark ? 'dark' : 'light';
+    updateMetaThemeColor();
+  }
+
+  function saveTheme() {
+    try {
+      var payload = { mode: themeState.mode, custom: themeState.custom };
+      if (themeState.mode === 'custom') {
+        var vars = deriveCustom(themeState.custom || THEME_DEFAULT);
+        payload.dark = !!vars.dark;
+        payload.vars = {};
+        for (var k in vars) {
+          if (k.indexOf('--') === 0) payload.vars[k] = vars[k];
+        }
+      }
+      localStorage.setItem(THEME_KEY, JSON.stringify(payload));
+    } catch (e) {
+      console.warn('主题保存失败', e);
+    }
+  }
+
+  var saveThemeSoon = debounce(saveTheme, 200);   // 拖色盘时即时生效，写本地节流
+
+  function loadTheme() {
+    try {
+      var raw = localStorage.getItem(THEME_KEY);
+      if (!raw) return;
+      var t = JSON.parse(raw);
+      if (t && THEME_MODES.indexOf(t.mode) >= 0) themeState.mode = t.mode;
+      if (t && t.custom) {
+        var custom = {};
+        THEME_COLOR_KEYS.forEach(function (key) {
+          custom[key] = normHex(t.custom[key], THEME_DEFAULT[key]);
+        });
+        themeState.custom = custom;
+      }
+    } catch (e) {
+      console.warn('主题读取失败，使用默认主题', e);
+    }
+  }
+
+  function syncThemeUI() {
+    if (!el.btnTheme) return;
+    if (el.themeIcon) el.themeIcon.innerHTML = THEME_ICON[themeState.mode] || THEME_ICON.auto;
+    el.btnTheme.setAttribute('aria-label', '主题：' + (THEME_NAME[themeState.mode] || '跟随系统') + '（点击切换）');
+
+    $$('.theme-mode', el.themePop).forEach(function (b) {
+      var on = b.getAttribute('data-mode') === themeState.mode;
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.setAttribute('tabindex', on ? '0' : '-1');   // 单选组用 roving tabindex
+    });
+    if (el.themeCustom) el.themeCustom.hidden = themeState.mode !== 'custom';
+
+    var c = themeState.custom || THEME_DEFAULT;
+    var pairs = [
+      ['brand', el.tcBrand, el.tcBrandHex],
+      ['bg', el.tcBg, el.tcBgHex],
+      ['panel', el.tcPanel, el.tcPanelHex],
+      ['accent', el.tcAccent, el.tcAccentHex]
+    ];
+    pairs.forEach(function (p) {
+      if (p[1] && String(p[1].value).toLowerCase() !== c[p[0]]) p[1].value = c[p[0]];
+      if (p[2]) p[2].textContent = String(c[p[0]] || '').toUpperCase();
+    });
+
+    var sw = $('.tm-custom', el.themePop);
+    if (sw) {
+      sw.style.setProperty('--tm-bg', c.bg);
+      sw.style.setProperty('--tm-panel', c.panel);
+      sw.style.setProperty('--tm-brand', c.brand);
+    }
+  }
+
+  function setThemeMode(mode) {
+    if (THEME_MODES.indexOf(mode) < 0) return;
+    // 第一次进入「自定义」：以当前生效颜色为起点，避免突然跳色
+    if (mode === 'custom' && !themeState.custom) {
+      var cs = getComputedStyle(document.documentElement);
+      var seed = {};
+      THEME_COLOR_KEYS.forEach(function (key) {
+        seed[key] = normHex(cs.getPropertyValue('--' + key), THEME_DEFAULT[key]);
+      });
+      themeState.custom = seed;
+    }
+    themeState.mode = mode;
+    applyTheme();
+    saveTheme();
+    syncThemeUI();
+  }
+
+  function setCustomColor(key, value) {
+    if (THEME_COLOR_KEYS.indexOf(key) < 0) return;
+    if (!themeState.custom) themeState.custom = {};
+    THEME_COLOR_KEYS.forEach(function (k) {
+      if (!themeState.custom[k]) themeState.custom[k] = THEME_DEFAULT[k];
+    });
+    themeState.custom[key] = normHex(value, THEME_DEFAULT[key]);
+    themeState.mode = 'custom';
+    applyTheme();
+    saveThemeSoon();          // 拖色盘时即时生效，但写入本地节流
+    syncThemeUI();
+  }
+
+  function resetCustom() {
+    var seed = {};
+    THEME_COLOR_KEYS.forEach(function (k) { seed[k] = THEME_DEFAULT[k]; });
+    themeState.custom = seed;
+    themeState.mode = 'custom';
+    applyTheme();
+    saveTheme();
+    syncThemeUI();
+  }
+
+  function openThemePop() {
+    if (!el.themePop) return;
+    el.themePop.hidden = false;
+    el.btnTheme.setAttribute('aria-expanded', 'true');
+    var on = $('.theme-mode[aria-checked="true"]', el.themePop);
+    if (on) on.focus();
+  }
+
+  function closeThemePop() {
+    if (!el.themePop || el.themePop.hidden) return;
+    el.themePop.hidden = true;
+    if (el.btnTheme) el.btnTheme.setAttribute('aria-expanded', 'false');
+  }
+
+  function initTheme() {
+    loadTheme();
+    applyTheme();
+    syncThemeUI();
+    if (!el.btnTheme || !el.themePop) return;
+
+    el.btnTheme.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (el.themePop.hidden) openThemePop(); else closeThemePop();
+    });
+
+    $$('.theme-mode', el.themePop).forEach(function (btn) {
+      btn.addEventListener('click', function () { setThemeMode(btn.getAttribute('data-mode')); });
+    });
+
+    // 单选组的键盘操作：方向键切换并同步焦点
+    var modesBox = $('.theme-modes', el.themePop);
+    if (modesBox) {
+      modesBox.addEventListener('keydown', function (e) {
+        if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].indexOf(e.key) < 0) return;
+        e.preventDefault();
+        var items = $$('.theme-mode', el.themePop);
+        var idx = items.indexOf(document.activeElement);
+        if (idx < 0) idx = 0;
+        var step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+        var next = items[(idx + step + items.length) % items.length];
+        if (next) {
+          setThemeMode(next.getAttribute('data-mode'));
+          next.focus();
+        }
+      });
+    }
+
+    [[el.tcBrand, 'brand'], [el.tcBg, 'bg'], [el.tcPanel, 'panel'], [el.tcAccent, 'accent']].forEach(function (pair) {
+      if (!pair[0]) return;
+      pair[0].addEventListener('input', function () { setCustomColor(pair[1], pair[0].value); });
+      pair[0].addEventListener('change', saveTheme);   // 关闭取色器时立刻落盘，避免节流窗口内刷新丢配置
+    });
+
+    if (el.tcReset) el.tcReset.addEventListener('click', resetCustom);
+
+    // 面板内的点击不冒泡到 document，否则会被"点外面关闭"误伤
+    el.themePop.addEventListener('click', function (e) { e.stopPropagation(); });
+    document.addEventListener('click', closeThemePop);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !el.themePop.hidden) {
+        closeThemePop();
+        el.btnTheme.focus();
+      }
+    });
+
+    // 跟随系统时，系统切换深浅要即时生效
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onChange = function () {
+        if (themeState.mode === 'auto') {
+          applyTheme();
+          syncThemeUI();
+        }
+      };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+
+    window.TallyTheme = {
+      get: function () { return { mode: themeState.mode, custom: themeState.custom }; },
+      set: function (mode) { setThemeMode(mode); return themeState.mode; },
+      setCustom: function (key, value) { setCustomColor(key, value); return themeState.custom; },
+      reset: resetCustom,
+      derive: function (c) { return deriveCustom(c); },
+      contrast: function (a, b) { return Math.round(contrastOf(a, b) * 100) / 100; }
+    };
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 筛选
+   * ------------------------------------------------------------------ */
+
+  /* ---- 自然月浏览 ----
+     month 存 'YYYY-MM'；空串表示"当前月"，取用时统一走 selectedMonth()。
+     范围：本月不设上界（含今天及之后录入的日期），历史月取到月末，
+     这样翻到 10 月看到的就是 10-01 ~ 10-31，不会漏掉 31 号。 */
+  function thisMonth() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  function selectedMonth() { return state.filter.month || thisMonth(); }
+
+  function shiftMonth(ym, delta) {
+    var p = String(ym || thisMonth()).split('-');
+    var d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  function monthLabel(ym) {
+    var p = String(ym || '').split('-');
+    return p.length < 2 ? '' : p[0] + '年' + Number(p[1]) + '月';
+  }
+
+  function monthBounds(ym) {
+    var m = ym || thisMonth();
+    var p = m.split('-');
+    var y = Number(p[0]), mo = Number(p[1]);
+    var last = new Date(y, mo, 0).getDate();
+    return {
+      from: y + '-' + pad2(mo) + '-01',
+      to: m === thisMonth() ? '' : y + '-' + pad2(mo) + '-' + pad2(last)
+    };
+  }
+
+  // 左箭头能退到的最早月份 = 最早一条记录所在月
+  function earliestEntryMonth() {
+    var min = '';
+    state.entries.forEach(function (e) {
+      var d = entryDate(e);
+      if (d && (!min || d < min)) min = d;
+    });
+    return min ? min.slice(0, 7) : thisMonth();
+  }
+
+  function rangeBounds(range, customFrom, customTo) {
+    var today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (range === 'all') return { from: '', to: '' };
+    if (range === 'custom') return { from: customFrom || '', to: customTo || '' };
+    if (range === 'month') return monthBounds(selectedMonth());
+    var days = range === '7' ? 6 : 29;
+    var start = new Date(today.getTime() - days * 86400000);
+    return { from: toISO(start), to: '' };
+  }
+
+  function getFiltered() {
+    var f = state.filter;
+    var b = rangeBounds(f.range, f.from, f.to);
+    var q = f.q.trim().toLowerCase();
+
+    return state.entries
+      .filter(function (e) {
+        var d = entryDate(e);
+        // 日期识别不出来的记录无法判断是否落在区间内，指定区间时先不计入（「全部」仍可见）
+        if (b.from && (!d || d < b.from)) return false;
+        if (b.to && (!d || d > b.to)) return false;
+        if (f.cats.length && f.cats.indexOf(e.category) < 0) return false;
+        if (q) {
+          var cat = CAT_MAP[e.category] || CAT_MAP.other;
+          var hay = ((e.merchant || '') + ' ' + (e.note || '') + ' ' + cat.name).toLowerCase();
+          if (hay.indexOf(q) < 0) return false;
+        }
+        return true;
+      })
+      .sort(function (a, b2) {
+        var k1 = (entryDate(b2) || '0000-00-00') + ' ' + (b2.time || '00:00');
+        var k2 = (entryDate(a) || '0000-00-00') + ' ' + (a.time || '00:00');
+        if (k1 !== k2) return k1 < k2 ? -1 : 1;
+        return (b2.createdAt || 0) - (a.createdAt || 0);
+      });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 渲染：概览
+   * ------------------------------------------------------------------ */
+
+  function renderHero() {
+    var month = selectedMonth();
+    var isCurrent = month === thisMonth();
+    var b = monthBounds(month);
+    var list = state.entries.filter(function (e) {
+      var d = entryDate(e);
+      if (b.from && (!d || d < b.from)) return false;
+      if (b.to && (!d || d > b.to)) return false;
+      return true;
+    });
+    var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+    var max = list.reduce(function (s, e) { return Math.max(s, Number(e.amount) || 0); }, 0);
+
+    var signed = checkinDaysInMonth(selectedMonth());
+
+    // 环比上月：同样按自然月区间取数
+    var prevBounds = monthBounds(shiftMonth(month, -1));
+    var prevTotal = state.entries.reduce(function (sum, e) {
+      var d = entryDate(e);
+      if (!d) return sum;
+      if (prevBounds.from && d < prevBounds.from) return sum;
+      if (prevBounds.to && d > prevBounds.to) return sum;
+      return sum + (Number(e.amount) || 0);
+    }, 0);
+
+    if (el.heroLabel) {
+      el.heroLabel.textContent = isCurrent ? '本月支出' : monthLabel(month) + '支出';
+    }
+    el.heroAmount.textContent = money(total);
+    el.heroCount.textContent = String(list.length);
+    el.heroAvg.textContent = signed.days ? money(total / signed.days) : '—';
+    el.heroMax.textContent = money(max);
+    if (el.heroAvgCell) {
+      var scopeText = isCurrent ? '本月' : monthLabel(month);
+      el.heroAvgCell.title = signed.days
+        ? scopeText + '支出 ' + money(total) + ' ÷ ' + (isCurrent ? '本月' : '该月') + '签到 ' +
+          signed.days + ' 天 = 日均 ' + money(total / signed.days)
+        : scopeText + '还没有签到，暂时算不出日均';
+    }
+
+    if (el.heroDeltaValue) {
+      if (prevTotal <= 0) {
+        el.heroDeltaValue.textContent = total > 0 ? '新增' : '—';
+        el.heroDeltaNote.textContent = '上月无记录';
+      } else {
+        var pct = Math.round(((total - prevTotal) / prevTotal) * 100);
+        el.heroDeltaValue.textContent = pct === 0 ? '持平' : (pct > 0 ? '↑ ' : '↓ ') + Math.abs(pct) + '%';
+        el.heroDeltaNote.textContent = '上月 ' + money(prevTotal);
+      }
+    }
+
+    if (!list.length) {
+      el.heroTopCat.textContent = isCurrent ? '还没有本月记录' : '该月没有记录';
+      return;
+    }
+    var byCat = {};
+    list.forEach(function (e) {
+      byCat[e.category] = (byCat[e.category] || 0) + (Number(e.amount) || 0);
+    });
+    var topId = Object.keys(byCat).sort(function (a, c) { return byCat[c] - byCat[a]; })[0];
+    var cat = CAT_MAP[topId] || CAT_MAP.other;
+    var pct = total > 0 ? Math.round((byCat[topId] / total) * 100) : 0;
+    el.heroTopCat.textContent = '花得最多：' + cat.name + ' ' + pct + '%';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 渲染：记一笔的分类选择器
+   * ------------------------------------------------------------------ */
+
+  function renderEntryCats() {
+    if (!el.catPicker) return;
+    el.catPicker.innerHTML = CATS.map(function (c) {
+      var on = state.entryCat === c.id;
+      return '<button type="button" class="cat-pick" data-cat="' + c.id + '" role="radio" ' +
+        'aria-checked="' + (on ? 'true' : 'false') + '">' +
+        '<i class="dot" style="background:' + c.color + '"></i>' + c.name + '</button>';
+    }).join('');
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 渲染：明细
+   * ------------------------------------------------------------------ */
+
+  // 折叠预览：按"整天"取，凑够 LIST_PREVIEW_ROWS 条就停，避免把某天拆成两半
+  function previewGroups(groups) {
+    var out = [];
+    var count = 0;
+    for (var i = 0; i < groups.length; i++) {
+      out.push(groups[i]);
+      count += groups[i].items.length;
+      if (count >= LIST_PREVIEW_ROWS) break;
+    }
+    return out;
+  }
+
+  function renderList() {
+    var list = getFiltered();
+    // 一条记录都没有时，筛选区没有意义，先藏起来让空状态更干净
+    if (el.filters) el.filters.hidden = state.entries.length === 0;
+    var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+
+    el.listSummary.textContent = state.entries.length
+      ? '筛选出 ' + list.length + ' 笔 · 合计 ' + money(total)
+      : '共 0 笔';
+
+    if (!list.length) {
+      var emptyTitle = state.filter.range === 'month'
+        ? monthLabel(selectedMonth()) + '没有记录'
+        : '当前筛选条件下没有记录';
+      el.recordList.innerHTML = state.entries.length
+        ? '<div class="empty"><strong>' + emptyTitle + '</strong>换个时间范围或分类试试</div>'
+        : '<div class="empty"><strong>还没有记账</strong>填金额、选分类，点「保存」就记下第一笔' +
+          '<div class="empty-quick">' +
+            '<button type="button" class="chip" data-quick="12|food|午饭">午饭 ¥12</button>' +
+            '<button type="button" class="chip" data-quick="3|transport|地铁">地铁 ¥3</button>' +
+            '<button type="button" class="chip" data-quick="50|shopping|超市">超市 ¥50</button>' +
+          '</div></div>';
+      return;
+    }
+
+    var groups = [];
+    var map = {};
+    list.forEach(function (e) {
+      var key = entryDate(e) || (e.date || '');
+      if (!map[key]) {
+        map[key] = { date: key, items: [], total: 0 };
+        groups.push(map[key]);
+      }
+      map[key].items.push(e);
+      map[key].total += Number(e.amount) || 0;
+    });
+
+    var preview = previewGroups(groups);
+    var hasMore = preview.length < groups.length;
+    var shown = recordsExpanded ? groups : preview;
+
+    var html = shown.map(function (g) {
+      // 记录里的日期可能是历史格式（2026/10/17、2026年10月17日…），统一解析后再显示与打标
+      var gDate = checkinDateOf(g.date);
+      var gLabel = gDate ? dayLabel(gDate) : (g.date || '日期缺失');
+      var rows = g.items.map(function (e) {
+        var cat = CAT_MAP[e.category] || CAT_MAP.other;
+        // 有备注/商户就拿它当标题；没有则用分类名当标题，此时副标题不重复分类
+        var ownTitle = e.merchant || e.note || '';
+        var title = ownTitle || cat.name;
+        var subParts = [];
+        if (ownTitle) subParts.push(cat.name);
+        if (e.time) subParts.push(e.time);
+        if (e.note && title !== e.note) subParts.push(e.note);
+
+        return '<li class="row' + (e.id === lastAddedId ? ' just-added' : '') + '" data-id="' + e.id +
+          '" tabindex="0" role="button" aria-label="编辑 ' +
+          escapeHTML(title) + ' ' + money(e.amount) + '">' +
+          '<span class="row-dot" style="background:' + cat.color + '" aria-hidden="true"></span>' +
+          '<span class="row-main">' +
+            '<span class="row-title">' + escapeHTML(title) + '</span>' +
+            '<span class="row-sub">' + escapeHTML(subParts.join(' · ')) + '</span>' +
+          '</span>' +
+          '<span class="row-amt"><span class="cur">¥</span>' + moneyPlain(e.amount) + '</span>' +
+        '</li>';
+      }).join('');
+
+      return '<div class="day-group">' +
+        '<div class="day-head"><span>' + escapeHTML(gLabel) +
+          (gDate && state.checkins.indexOf(gDate) >= 0 ? '<i class="ck-mark" title="该日已签到">已签到</i>' : '') +
+        '</span>' +
+        '<span class="d-total">' + money(g.total) + '</span></div>' +
+        '<ul class="rows">' + rows + '</ul>' +
+      '</div>';
+    }).join('');
+
+    if (hasMore) {
+      var hiddenDays = groups.length - preview.length;
+      var hiddenRows = list.length - preview.reduce(function (n, g) { return n + g.items.length; }, 0);
+      var label = recordsExpanded
+        ? '收起，只看最近 ' + (list.length - hiddenRows) + ' 条'
+        : '展开其余 ' + hiddenDays + ' 天 · ' + hiddenRows + ' 笔';
+      html += '<div class="list-more">' +
+        '<button type="button" class="btn btn-more" data-toggle-list aria-controls="recordList" aria-expanded="' +
+          (recordsExpanded ? 'true' : 'false') + '">' +
+          '<span>' + label + '</span>' +
+          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" ' +
+            'stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+        '</button>' +
+      '</div>';
+    }
+
+    el.recordList.innerHTML = html;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 渲染：类别筛选
+   * ------------------------------------------------------------------ */
+
+  function renderFilterCats() {
+    var cats = state.filter.cats;
+    var html = '<button type="button" class="cat-chip" data-cat="__all" aria-pressed="' +
+      (cats.length === 0 ? 'true' : 'false') + '">全部类别</button>';
+    CATS.forEach(function (c) {
+      var on = cats.indexOf(c.id) >= 0 ? 'true' : 'false';
+      html += '<button type="button" class="cat-chip" data-cat="' + c.id + '" aria-pressed="' + on + '">' +
+        '<i class="dot" style="background:' + c.color + '"></i>' + c.name + '</button>';
+    });
+    el.catRow.innerHTML = html;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 时间范围 UI：月份步进 + 快捷范围
+   * ------------------------------------------------------------------ */
+
+  function syncRangeUI() {
+    var range = state.filter.range;
+    var month = selectedMonth();
+    var earliest = earliestEntryMonth();
+
+    $$('.chip[data-range]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-range') === range ? 'true' : 'false');
+    });
+    if (el.monthCurrent) el.monthCurrent.textContent = monthLabel(month);
+    if (el.monthNav) el.monthNav.classList.toggle('is-idle', range !== 'month');
+    // 到最早记录月 / 本月就停，别让用户翻进空白
+    if (el.monthPrev) el.monthPrev.disabled = month <= earliest;
+    if (el.monthNext) el.monthNext.disabled = month >= thisMonth();
+    if (el.monthNow) el.monthNow.hidden = month === thisMonth();
+    if (el.customRange) el.customRange.hidden = range !== 'custom';
+  }
+
+  function setMonth(ym) {
+    state.filter.month = ym;
+    state.filter.range = 'month';
+    renderAll();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 渲染：统计
+   * ------------------------------------------------------------------ */
+
+  function renderStats() {
+    var list = getFiltered();
+    var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+
+    el.statsScope.textContent = state.filter.range === 'month'
+      ? monthLabel(selectedMonth())
+      : (RANGE_TEXT[state.filter.range] || '');
+    el.statsTotal.textContent = money(total);
+    el.statsCount.textContent = list.length + ' 笔';
+
+    var byCat = {};
+    list.forEach(function (e) {
+      var c = e.category || 'other';
+      byCat[c] = (byCat[c] || 0) + (Number(e.amount) || 0);
+    });
+    var items = Object.keys(byCat)
+      .map(function (id) {
+        var cat = CAT_MAP[id] || CAT_MAP.other;
+        return { id: id, name: cat.name, color: cat.color, value: byCat[id] };
+      })
+      .sort(function (a, b) { return b.value - a.value; });
+
+    if (items.length > 5) {
+      var head = items.slice(0, 4);
+      var rest = items.slice(4);
+      var restSum = rest.reduce(function (s, x) { return s + x.value; }, 0);
+      head.push({ id: 'others', name: '其他 ' + rest.length + ' 类', color: '#a2937f', value: restSum });
+      items = head;
+    }
+
+    drawDonut(items, total);
+
+    el.legend.innerHTML = items.length
+      ? items.map(function (x) {
+          var pct = total > 0 ? Math.round((x.value / total) * 100) : 0;
+          return '<li><i class="dot" style="background:' + x.color + '"></i>' +
+            '<span class="l-name">' + escapeHTML(x.name) + '</span>' +
+            '<span class="l-val">' + pct + '%</span></li>';
+        }).join('')
+      : '<li class="l-name" style="color:var(--muted)">暂无数据</li>';
+
+    renderBars();
+  }
+
+  function drawDonut(items, total) {
+    var svg = el.donut;
+    if (!svg) return;
+    var R = 54, CX = 70, CY = 70, WIDTH = 17;
+    var C = 2 * Math.PI * R;
+
+    if (!items.length || total <= 0) {
+      svg.innerHTML =
+        '<circle cx="' + CX + '" cy="' + CY + '" r="' + R + '" fill="none" stroke="var(--line)" stroke-width="' + WIDTH + '"/>' +
+        '<text class="donut-center-1" x="' + CX + '" y="' + (CY + 2) + '" text-anchor="middle">—</text>' +
+        '<text class="donut-center-2" x="' + CX + '" y="' + (CY + 17) + '" text-anchor="middle">暂无支出</text>';
+      return;
+    }
+
+    var offset = 0;
+    var segs = items.map(function (x) {
+      var len = (x.value / total) * C;
+      var seg = '<circle class="seg" cx="' + CX + '" cy="' + CY + '" r="' + R + '" fill="none" ' +
+        'stroke="' + x.color + '" stroke-width="' + WIDTH + '" ' +
+        'stroke-dasharray="' + len.toFixed(2) + ' ' + (C - len).toFixed(2) + '" ' +
+        'stroke-dashoffset="' + (-offset).toFixed(2) + '" ' +
+        'transform="rotate(-90 ' + CX + ' ' + CY + ')">' +
+        '<title>' + escapeHTML(x.name) + ' ' + money(x.value) + '</title></circle>';
+      offset += len;
+      return seg;
+    }).join('');
+
+    svg.innerHTML = segs +
+      '<text class="donut-center-1" x="' + CX + '" y="' + (CY + 1) + '" text-anchor="middle">' +
+        (items.length ? Math.round((items[0].value / total) * 100) + '%' : '0%') + '</text>' +
+      '<text class="donut-center-2" x="' + CX + '" y="' + (CY + 16) + '" text-anchor="middle">' +
+        escapeHTML(items.length ? items[0].name : '') + '</text>';
+  }
+
+  function renderBars() {
+    // 看月份时按周聚合（4–5 根，侧栏 330px 下才读得清）；快捷范围仍画近 14 天
+    var monthMode = state.filter.range === 'month';
+    var buckets = [];
+    var i;
+
+    if (monthMode) {
+      var monthKey = selectedMonth();
+      var p = monthKey.split('-');
+      var y = Number(p[0]), mo = Number(p[1]);
+      var last = new Date(y, mo, 0).getDate();
+      var weeks = Math.ceil(last / 7);
+      for (i = 0; i < weeks; i++) {
+        var from = i * 7 + 1;
+        var to = Math.min(last, from + 6);
+        buckets.push({
+          label: from + '-' + to,
+          from: from,
+          to: to,
+          value: 0,
+          title: mo + '月' + from + (to > from ? '–' + to : '') + '日'
+        });
+      }
+      state.entries.forEach(function (e) {
+        var d = entryDate(e);
+        if (!d || d.slice(0, 7) !== monthKey) return;
+        var day = Number(d.slice(8, 10));
+        var wi = Math.min(weeks - 1, Math.floor((day - 1) / 7));
+        buckets[wi].value += Number(e.amount) || 0;
+      });
+      if (el.barsTitle) el.barsTitle.textContent = monthLabel(monthKey) + '按周支出';
+    } else {
+      for (i = 13; i >= 0; i--) {
+        var dd = shiftDay(-i);
+        buckets.push({ iso: toISO(dd), label: String(dd.getDate()), value: 0, title: toISO(dd) });
+      }
+      var idx = {};
+      buckets.forEach(function (b) { idx[b.iso] = b; });
+      state.entries.forEach(function (e) {
+        var d = entryDate(e);
+        if (idx[d]) idx[d].value += Number(e.amount) || 0;
+      });
+      if (el.barsTitle) el.barsTitle.textContent = '近 14 天';
+    }
+
+    if (el.bars) {
+      el.bars.classList.toggle('is-month', monthMode);
+      var top = buckets.reduce(function (a, b) { return b.value > a.value ? b : a; }, buckets[0]);
+      el.bars.setAttribute('role', 'img');
+      el.bars.setAttribute('aria-label', monthMode
+        ? monthLabel(selectedMonth()) + '按周支出，共 ' + buckets.length + ' 周，最高 ' + top.title + ' ' + money(top.value)
+        : '近 14 天支出，最高 ' + top.title + ' ' + money(top.value));
+    }
+
+    var max = buckets.reduce(function (m, b) { return Math.max(m, b.value); }, 0);
+    // 平方根比例尺：大额不会把日常小额压成一条线
+    var scale = max > 0 ? Math.sqrt(max) : 1;
+    el.bars.innerHTML = buckets.map(function (b) {
+      var h = b.value > 0 ? Math.max(7, Math.round((Math.sqrt(b.value) / scale) * 100)) : 3;
+      var cls = b.value > 0 ? '' : ' zero';
+      return '<div class="bar' + cls + '" title="' + b.title + '：' + money(b.value) + '">' +
+        '<i style="height:' + h + '%"></i><span>' + b.label + '</span></div>';
+    }).join('');
+  }
+
+  // 单块渲染失败不应拖垮整页
+  function safeRender(label, fn) {
+    try {
+      fn();
+    } catch (e) {
+      console.error('[渲染失败] ' + label, e);
+      if (!safeRender.reported) {
+        safeRender.reported = true;
+        toast('部分内容渲染失败：' + (e && e.message ? e.message : '未知错误') + '，数据未丢失', 'bad');
+      }
+    }
+  }
+
+  function renderAll() {
+    safeRender('概览', renderHero);
+    safeRender('明细', renderList);
+    safeRender('统计', renderStats);
+    safeRender('签到', renderCheckin);
+    safeRender('时间范围', syncRangeUI);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 每日签到
+   *   规则：当天成功入账任意一条记录 → 当天签到成功
+   *   幂等：签到状态按"日期"存储，同一天反复入账/重复导入只保留一条，不重复计数
+   *   注意：签到日 = 执行入账的那一天（自然日），不是记录里填的日期；
+   *        补记昨天的账，签的仍然是今天。
+   * ------------------------------------------------------------------ */
+
+  function checkinSet() {
+    var set = {};
+    state.checkins.forEach(function (d) { set[d] = true; });
+    return set;
+  }
+
+  // 把记录里的日期（可能是历史格式）换成标准日期，识别不出来返回空串
+  function checkinDateOf(raw) {
+    var p = parseEntryDate(raw);
+    return p.ok ? p.date : '';
+  }
+
+  // 记录用于筛选/排序/分组的日期：能解析就是标准日期，识别不出来返回空串
+  function entryDate(entry) {
+    return checkinDateOf(entry && entry.date);
+  }
+
+  // 记某天签到；已存在则原样返回 isNew:false（幂等的关键）
+  function recordCheckin(dateISO) {
+    var date = isISODate(dateISO) ? dateISO : todayISO();
+    if (state.checkins.indexOf(date) >= 0) return { isNew: false, date: date };
+    state.checkins.push(date);
+    state.checkins.sort();
+    return { isNew: true, date: date };
+  }
+
+  // 仅用于入账存储失败时回滚，撤销"刚签上的今天"
+  function dropCheckin(dateISO) {
+    var i = state.checkins.indexOf(dateISO);
+    if (i >= 0) state.checkins.splice(i, 1);
+  }
+
+  function summarize(list) {
+    var dates = normalizeCheckins(list);          // 去重 + 升序，脏数据在这里兜底
+    var set = {};
+    dates.forEach(function (d) { set[d] = true; });
+
+    var today = todayISO();
+
+    // 连续天数：今天已签就从今天倒数，今天还没签就从昨天倒数（今天仍有机会补上）
+    var streak = 0;
+    var cursor = set[today] ? today : dayAdd(today, -1);
+    while (set[cursor]) {
+      streak++;
+      cursor = dayAdd(cursor, -1);
+    }
+
+    // 最长连续：日期已升序，逐对比对间隔是否为 1 天
+    var best = 0;
+    var run = 0;
+    var prev = '';
+    dates.forEach(function (d) {
+      run = (prev && dayDiff(prev, d) === 1) ? run + 1 : 1;
+      if (run > best) best = run;
+      prev = d;
+    });
+
+    var month = today.slice(0, 7);
+    return {
+      today: today,
+      checkedToday: !!set[today],
+      streak: streak,
+      best: best,
+      total: dates.length,
+      monthCount: dates.filter(function (d) { return d.slice(0, 7) === month; }).length
+    };
+  }
+
+  function checkinSummary() { return summarize(state.checkins); }
+
+  /* ---- 本月签到天数 ----
+     日均 = 本月支出 ÷ 本月签到天数：分母是"这个月真正记过账的天数"，
+     所以算出的是"记账当天的平均花销"，比除以自然日更贴近实际。
+     只统计本月、且不晚于今天 的签到；本月没签到时不算（显示 —）。 */
+  function checkinDaysInMonth(ym) {
+    var month = ym || selectedMonth();
+    var today = todayISO();
+    var days = normalizeCheckins(state.checkins).filter(function (d) {
+      return d.slice(0, 7) === month && d <= today;
+    }).length;
+    return { days: days, month: month };
+  }
+
+  function renderCheckin() {
+    if (!el.checkinGrid) return;
+    var s = checkinSummary();
+    var set = checkinSet();
+
+    el.checkinBadge.textContent = s.checkedToday ? '今日已签到' : '今日未签到';
+    el.checkinBadge.className = 'checkin-badge' + (s.checkedToday ? ' is-on' : '');
+    el.checkinHint.textContent = s.checkedToday
+      ? '今天已记过账，明天再来继续'
+      : '今天记一笔，自动完成签到';
+    el.checkinStreak.textContent = String(s.streak);
+    el.ckTotal.textContent = String(s.total);
+    el.ckMonth.textContent = String(s.monthCount);
+    el.ckBest.textContent = String(s.best);
+
+    // 近 5 周热力图：周一开头，最后一行是本周
+    var dow = (fromISO(s.today).getDay() + 6) % 7;     // 0 = 周一
+    var start = dayAdd(s.today, -dow - 28);
+
+    var html = ['一', '二', '三', '四', '五', '六', '日'].map(function (w) {
+      return '<span class="ck-dow">' + w + '</span>';
+    }).join('');
+
+    for (var i = 0; i < 35; i++) {
+      var d = dayAdd(start, i);
+      var on = !!set[d];
+      var future = d > s.today;
+      var cls = 'ck-cell' + (on ? ' is-on' : '') + (d === s.today ? ' is-today' : '') + (future ? ' is-future' : '');
+      html += '<span class="' + cls + '" title="' + d + (on ? ' 已签到' : (future ? '' : ' 未签到')) + '">' +
+        (on ? '✓' : Number(d.slice(8, 10))) + '</span>';
+    }
+    el.checkinGrid.innerHTML = html;
+  }
+
+  function flashCheckin() {
+    if (!el.checkinCard) return;
+    el.checkinCard.classList.remove('just-checked');
+    void el.checkinCard.offsetWidth;            // 强制重排，动画才能重复播放
+    el.checkinCard.classList.add('just-checked');
+    setTimeout(function () { el.checkinCard.classList.remove('just-checked'); }, 900);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 对外查询接口（浏览器控制台 / 其他脚本可直接调用）
+   *   TallyCheckin.today()              → 当日状态
+   *   TallyCheckin.isCheckedIn(date)    → 某天是否签到
+   *   TallyCheckin.history(limit)       → 历史签到日期，新 → 旧
+   *   TallyCheckin.stats()              → 连续 / 累计 / 本月 / 最长连续
+   * ------------------------------------------------------------------ */
+
+  function exposeCheckinApi() {
+    window.TallyCheckin = {
+      today: function () {
+        var s = checkinSummary();
+        return { date: s.today, checked: s.checkedToday, streak: s.streak, total: s.total };
+      },
+      // 不传参数 = 查今天；传了但不是合法日期 → false（不静默当成今天）
+      isCheckedIn: function (dateISO) {
+        if (dateISO === undefined || dateISO === null || dateISO === '') {
+          return state.checkins.indexOf(todayISO()) >= 0;
+        }
+        return isISODate(dateISO) && state.checkins.indexOf(dateISO) >= 0;
+      },
+      history: function (limit) {
+        var list = state.checkins.slice().reverse();   // 已升序，反转即新 → 旧
+        return (typeof limit === 'number' && limit > 0) ? list.slice(0, limit) : list;
+      },
+      stats: function () {
+        var s = checkinSummary();
+        return {
+          month: s.today.slice(0, 7),
+          today: s.today,
+          checkedToday: s.checkedToday,
+          streak: s.streak,
+          best: s.best,
+          total: s.total,
+          monthCount: s.monthCount
+        };
+      },
+      // 按历史记录批量补签；dryRun:true 只预演不改数据
+      backfill: function (opts) { return backfillCheckins(opts || {}); },
+      // 单独验证某条日期字符串能被识别成什么，便于排查导入数据
+      parseDate: function (raw) { return parseEntryDate(raw); }
+    };
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 历史记录补签
+   *   数据来源：本地账本 state.entries[].date（即 localStorage 里 xiaozhangben.v1 的 entries）
+   *   识别格式：YYYY-MM-DD / YYYY/M/D / YYYY.M.D / YYYY年M月D日 / 上述写法带时间
+   *             / 8 位数字 YYYYMMDD / 10 位(秒) 与 13 位(毫秒) 时间戳
+   *             / 只有月日（M月D日、M-D、M/D）→ 按"最近一次"归年
+   *   异常处理：缺失 / 无法识别 / 日期不存在 → 失败；未来日期、早于 2000 年 → 跳过或失败
+   *   幂等：同一天多条记录只成功一次，其余记为"该日期已签到"
+   * ------------------------------------------------------------------ */
+
+  function buildDate(y, mo, da) {
+    var Y = Number(y), M = Number(mo), D = Number(da);
+    if (!(Y >= 1900 && Y <= 2200)) return { ok: false, reason: 'unparsable' };
+    if (!(M >= 1 && M <= 12) || !(D >= 1 && D <= 31)) return { ok: false, reason: 'invalid' };
+    var isoStr = Y + '-' + pad2(M) + '-' + pad2(D);
+    if (!isISODate(isoStr)) return { ok: false, reason: 'invalid' };   // 挡 2 月 31 日这类
+    return { ok: true, date: isoStr };
+  }
+
+  function fromTimestamp(ms) {
+    var d = new Date(ms);
+    if (!d || isNaN(d.getTime())) return { ok: false, reason: 'unparsable' };
+    return buildDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  }
+
+  function parseEntryDate(raw) {
+    if (raw === null || raw === undefined) return { ok: false, reason: 'missing' };
+    if (typeof raw === 'number') {
+      if (!isFinite(raw)) return { ok: false, reason: 'unparsable' };
+      return fromTimestamp(Math.abs(raw) > 1e11 ? raw : raw * 1000);   // 10 位当秒，13 位当毫秒
+    }
+
+    var s = String(raw).trim();
+    if (!s) return { ok: false, reason: 'missing' };
+
+    // 纯数字：8 位按 YYYYMMDD，10 / 13 位按时间戳
+    if (/^\d{8}$/.test(s)) return buildDate(s.slice(0, 4), s.slice(4, 6), s.slice(6, 8));
+    if (/^\d{13}$/.test(s)) return fromTimestamp(Number(s));
+    if (/^\d{10}$/.test(s)) return fromTimestamp(Number(s) * 1000);
+
+    // 带年份：2026-10-20 / 2026/10/20 / 2026.10.20 / 2026年10月20日，后面跟时间也认
+    var m = s.match(/^(\d{4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?/);
+    if (m) return buildDate(m[1], m[2], m[3]);
+
+    // 只有月日：10月20日 / 10-20 / 10/20 —— 取"最近一次"，晚于今天就退一年
+    var m2 = s.match(/^(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?$/);
+    if (m2) {
+      var thisYear = todayISO().slice(0, 4);
+      var guess = buildDate(thisYear, m2[1], m2[2]);
+      if (!guess.ok) return guess;
+      if (guess.date > todayISO()) return buildDate(String(Number(thisYear) - 1), m2[1], m2[2]);
+      return guess;
+    }
+
+    return { ok: false, reason: 'unparsable' };
+  }
+
+  function backfillCheckins(opts) {
+    opts = opts || {};
+    var dryRun = !!opts.dryRun;
+    var today = todayISO();
+
+    var report = {
+      at: Date.now(),
+      dryRun: dryRun,
+      totalEntries: 0,
+      totalDates: 0,
+      success: [],
+      skipped: [],
+      failed: [],
+      addedDays: 0,
+      existedDays: 0,
+      futureDays: 0
+    };
+
+    var seen = {};
+    state.checkins.forEach(function (d) { seen[d] = true; });
+    var dateSeen = {};
+
+    // 按入账时间升序：同一天多条记录时，第一条算"成功"，其余算"该日期已签到"
+    var list = state.entries.slice().sort(function (a, b) {
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    list.forEach(function (entry) {
+      report.totalEntries++;
+      var item = {
+        id: entry.id || '',
+        raw: entry.date === undefined || entry.date === null ? '' : String(entry.date),
+        amount: Number(entry.amount) || 0,
+        category: (CAT_MAP[entry.category] || CAT_MAP.other).name,
+        note: entry.note || ''
+      };
+
+      var parsed = parseEntryDate(entry.date);
+      if (!parsed.ok) {
+        item.reason = parsed.reason === 'missing' ? '日期缺失'
+          : (parsed.reason === 'invalid' ? '日期不存在（如 2 月 31 日）' : '无法识别的日期格式');
+        report.failed.push(item);
+        return;
+      }
+
+      item.date = parsed.date;
+      if (!dateSeen[parsed.date]) {
+        dateSeen[parsed.date] = true;
+        report.totalDates++;
+      }
+
+      if (parsed.date > today) {
+        item.reason = '未来日期，不能提前签到';
+        report.futureDays++;
+        report.skipped.push(item);
+        return;
+      }
+      if (parsed.date < '2000-01-01') {
+        item.reason = '早于 2000 年，疑似异常数据';
+        report.failed.push(item);
+        return;
+      }
+      if (seen[parsed.date]) {
+        item.reason = '该日期已签到';
+        report.existedDays++;
+        report.skipped.push(item);
+        return;
+      }
+
+      seen[parsed.date] = true;
+      if (!dryRun) recordCheckin(parsed.date);
+      report.addedDays++;
+      report.success.push(item);
+    });
+
+    // 预演时按"假设已写入"算一次结果，方便看补签后的连续天数
+    var after = dryRun ? state.checkins.concat(report.success.map(function (it) { return it.date; })) : state.checkins;
+    report.after = summarize(after);
+    return report;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 补签报告
+   * ------------------------------------------------------------------ */
+
+  function stampText(ms) {
+    var d = new Date(ms || Date.now());
+    return (d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function reportGroup(title, items, hint) {
+    if (!items.length) return '';
+    // 按日期倒序展示，最多展开 20 条，避免一次塞太多 DOM
+    var sorted = items.slice().sort(function (a, b) {
+      var da = a.date || a.raw || '';
+      var db = b.date || b.raw || '';
+      return da < db ? 1 : (da > db ? -1 : 0);
+    });
+    var shown = sorted.slice(0, 20);
+    var html = '<div class="ck-group"><h3><span>' + title + '</span><em>' + items.length +
+      ' 条</em></h3><ul class="ck-list">';
+
+    shown.forEach(function (it) {
+      var left = it.date || it.raw || '（空）';
+      var right = [];
+      if (it.category) right.push(it.category);
+      right.push(money(it.amount));
+      if (it.reason) right.push(it.reason);
+      else if (hint) right.push(hint);
+      if (it.raw && it.date && it.raw !== it.date) right.push('原值 ' + it.raw);
+      var text = right.join(' · ');
+      html += '<li><span class="d">' + escapeHTML(left) + '</span>' +
+        '<span class="r" title="' + escapeHTML(text) + '">' + escapeHTML(text) + '</span></li>';
+    });
+
+    html += '</ul>';
+    if (items.length > shown.length) {
+      html += '<p class="ck-more">只展开最近 ' + shown.length + ' 条，另有 ' + (items.length - shown.length) + ' 条省略</p>';
+    }
+    return html + '</div>';
+  }
+
+  function renderBackfillReport(report, mode) {
+    var preview = mode === 'preview';
+    el.ckModalTitle.textContent = preview ? '历史记录补签 · 预演' : '签到结果汇总';
+
+    var html = '<p class="ck-src">数据来源：本地账本 <code>entries[].date</code>，共 ' + report.totalEntries +
+      ' 条消费记录、' + report.totalDates + ' 个有效日期。<br>' +
+      '识别格式：<code>YYYY-MM-DD</code>、<code>YYYY/M/D</code>、<code>YYYY年M月D日</code>、上述写法带时间、' +
+      '8 位数字、10/13 位时间戳；只写月日时按最近一次归年。</p>';
+
+    if (!report.totalEntries) {
+      html += '<div class="empty"><strong>账本里还没有记录</strong>先记几笔账，再回来补签历史日期</div>';
+      el.ckModalBody.innerHTML = html;
+      return;
+    }
+
+    html += '<div class="ck-sum">' +
+      '<div class="is-ok"><b>' + report.addedDays + '</b><span>' + (preview ? '待补签' : '补签成功') + '</span></div>' +
+      '<div class="is-skip"><b>' + report.existedDays + '</b><span>已签到跳过</span></div>' +
+      '<div class="is-skip"><b>' + report.futureDays + '</b><span>未来日期跳过</span></div>' +
+      '<div class="is-fail"><b>' + report.failed.length + '</b><span>日期异常</span></div>' +
+      '</div>';
+
+    if (!preview) html += '<p class="ck-at">执行时间：' + escapeHTML(stampText(report.at)) + '</p>';
+
+    html += reportGroup('成功', report.success, preview ? '将补签' : '已补签');
+    html += reportGroup('跳过', report.skipped);
+    html += reportGroup('失败', report.failed);
+
+    html += '<p class="ck-after">补签后：累计 <b>' + report.after.total + '</b> 天 · 连续 <b>' +
+      report.after.streak + '</b> 天 · 最长 <b>' + report.after.best + '</b> 天</p>';
+
+    el.ckModalBody.innerHTML = html;
+  }
+
+  function syncBackfillButton(report) {
+    if (backfillMode === 'done') {
+      el.ckRun.disabled = false;
+      el.ckRun.textContent = '重新扫描';
+      return;
+    }
+    el.ckRun.disabled = !report || !report.addedDays;
+    el.ckRun.textContent = (report && report.addedDays) ? '执行补签 ' + report.addedDays + ' 天' : '无需补签';
+  }
+
+  function openBackfill() {
+    // 本次会话里已经跑过（含升级时自动跑）就直接看结果，否则先预演
+    backfillMode = lastBackfillReport ? 'done' : 'preview';
+    var report = lastBackfillReport || backfillCheckins({ dryRun: true });
+    renderBackfillReport(report, backfillMode);
+    syncBackfillButton(report);
+    el.ckModal.hidden = false;
+    if (!el.ckRun.disabled) el.ckRun.focus();
+  }
+
+  function closeBackfill() {
+    el.ckModal.hidden = true;
+  }
+
+  function runBackfill() {
+    // 已出结果时按钮变成"重新扫描"，只预演不动数据
+    if (backfillMode === 'done') {
+      lastBackfillReport = null;
+      var preview = backfillCheckins({ dryRun: true });
+      backfillMode = 'preview';
+      renderBackfillReport(preview, 'preview');
+      syncBackfillButton(preview);
+      return;
+    }
+
+    var report = backfillCheckins({ dryRun: false });
+    save();
+    renderAll();
+
+    lastBackfillReport = report;
+    backfillMode = 'done';
+    renderBackfillReport(report, 'done');
+    syncBackfillButton(report);
+
+    toast('补签完成：成功 ' + report.addedDays + ' 天，跳过 ' +
+      (report.existedDays + report.futureDays) + ' 条，失败 ' + report.failed.length + ' 条');
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 记一笔
+   * ------------------------------------------------------------------ */
+
+  function setEntryTip(msg, type) {
+    if (!el.entryTip) return;
+    el.entryTip.textContent = msg || '';
+    el.entryTip.className = 'entry-tip' + (type ? ' ' + type : '');
+  }
+
+  // 只允许数字与一个小数点，最多两位小数
+  function sanitizeAmount(raw) {
+    var s = String(raw == null ? '' : raw).replace(/[^\d.]/g, '');
+    var dot = s.indexOf('.');
+    if (dot >= 0) {
+      s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '');
+      var parts = s.split('.');
+      s = parts[0] + '.' + (parts[1] || '').slice(0, 2);
+    }
+    if (s.length > 9) s = s.slice(0, 9);
+    return s;
+  }
+
+  function parseAmount(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return null;
+    var v = Number(s);
+    if (!isFinite(v) || v <= 0) return null;
+    if (v > 1000000) return null;
+    return Math.round(v * 100) / 100;
+  }
+
+  function saveEntry() {
+    var amount = parseAmount(el.entryAmount ? el.entryAmount.value : '');
+    if (amount === null) {
+      setEntryTip('请输入大于 0 的金额', 'bad');
+      if (el.entryAmount) { el.entryAmount.focus(); el.entryAmount.select(); }
+      return;
+    }
+    if (!state.entryCat) {
+      setEntryTip('请选择一个分类', 'bad');
+      if (el.catPicker) {
+        var first = el.catPicker.querySelector('.cat-pick');
+        if (first) first.focus();
+      }
+      return;
+    }
+
+    var dateVal = (el.entryDate && el.entryDate.value) || toISO(new Date());
+    var note = (el.entryNote && el.entryNote.value || '').trim();
+
+    var newId = uid();
+    state.entries.push({
+      id: newId,
+      amount: amount,
+      merchant: '',                       // 兼容字段，手动记账不再使用
+      date: dateVal,
+      time: dateVal === toISO(new Date()) ? nowTime() : '',
+      category: state.entryCat,
+      note: note,
+      source: 'manual',
+      createdAt: Date.now()
+    });
+    lastAddedId = newId;
+    setTimeout(function () { if (lastAddedId === newId) lastAddedId = ''; }, 1200);
+
+    // 入账成功即视为当日签到；同一天再记多笔，这里返回 isNew:false，不会重复计数
+    var ck = recordCheckin();
+
+    if (!save()) {
+      state.entries.pop();                // 存储失败就不要留下"幽灵记录"
+      if (ck.isNew) dropCheckin(ck.date); // 签到状态一起回滚，避免"没记上却签到了"
+      renderAll();
+      return;
+    }
+
+    renderAll();
+    setEntryTip('');
+
+    // 重置：金额与备注清空，分类和日期保留（连续记同类账更快）
+    if (el.entryAmount) el.entryAmount.value = '';
+    if (el.entryNote) el.entryNote.value = '';
+    if (el.entryAmount) el.entryAmount.focus();
+
+    toast('已记 ' + money(amount) + ' · ' + (CAT_MAP[state.entryCat] || CAT_MAP.other).name);
+    if (ck.isNew) {
+      toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
+      flashCheckin();
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 编辑弹窗
+   * ------------------------------------------------------------------ */
+
+  function catOptions(selected) {
+    return CATS.map(function (c) {
+      return '<option value="' + c.id + '"' + (c.id === selected ? ' selected' : '') + '>' + c.name + '</option>';
+    }).join('');
+  }
+
+  function openEditor(id) {
+    var entry = state.entries.filter(function (e) { return e.id === id; })[0];
+    if (!entry) return;
+    state.editingId = id;
+
+    el.mCategory.innerHTML = catOptions(entry.category);
+    el.mAmount.value = entry.amount;
+    el.mNote.value = entry.note || '';
+    el.mDate.value = entry.date || toISO(new Date());
+    el.mTime.value = entry.time || '';
+
+    el.modal.hidden = false;
+    el.mAmount.focus();
+    el.mAmount.select();
+  }
+
+  function closeEditor() {
+    el.modal.hidden = true;
+    state.editingId = null;
+  }
+
+  function saveEditor() {
+    var id = state.editingId;
+    var entry = state.entries.filter(function (e) { return e.id === id; })[0];
+    if (!entry) { closeEditor(); return; }
+
+    var amount = Number(el.mAmount.value);
+    if (!isFinite(amount) || amount <= 0) {
+      toast('请输入有效金额', 'warn');
+      el.mAmount.focus();
+      return;
+    }
+    if (!el.mDate.value) {
+      toast('请选择日期', 'warn');
+      el.mDate.focus();
+      return;
+    }
+
+    entry.amount = Math.round(amount * 100) / 100;
+    entry.note = (el.mNote.value || '').trim();
+    entry.date = el.mDate.value;
+    entry.time = el.mTime.value || '';
+    entry.category = el.mCategory.value || 'other';
+    entry.edited = true;
+
+    save();
+    closeEditor();
+    renderAll();
+    toast('已保存修改');
+  }
+
+  function deleteEntry() {
+    var id = state.editingId;
+    if (!id) return;
+    var entry = state.entries.filter(function (e) { return e.id === id; })[0];
+    if (!entry) { closeEditor(); return; }
+    var title = entry.merchant || entry.note || (CAT_MAP[entry.category] || CAT_MAP.other).name;
+    if (!window.confirm('确定删除这条记录？\n' + entry.date + ' ' + title + ' ' + money(entry.amount))) return;
+
+    state.entries = state.entries.filter(function (e) { return e.id !== id; });
+    save();
+    closeEditor();
+    renderAll();
+    toast('已删除');
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 导入 / 导出
+   * ------------------------------------------------------------------ */
+
+  function exportData() {
+    var payload = {
+      app: '小账本',
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      entries: state.entries,
+      checkins: state.checkins
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = '小账本-' + toISO(new Date()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    toast('已导出 ' + state.entries.length + ' 条记录');
+  }
+
+  function importData(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var data = JSON.parse(String(reader.result));
+        var incoming = Array.isArray(data) ? data : (data.entries || []);
+        if (!Array.isArray(incoming)) throw new Error('文件格式不正确');
+        var today = todayISO();
+        var exist = {};
+        state.entries.forEach(function (e) { exist[e.id] = true; });
+        var added = 0;
+        var touchToday = false;
+        incoming.forEach(function (e) {
+          if (!e || !e.id || exist[e.id]) return;
+          var amt = Number(e.amount);
+          if (!isFinite(amt) || amt <= 0) return;
+          var date = e.date || today;
+          state.entries.push({
+            id: e.id,
+            amount: Math.round(amt * 100) / 100,
+            merchant: e.merchant || '',
+            date: date,
+            time: e.time || '',
+            category: CAT_MAP[e.category] ? e.category : 'other',
+            note: e.note || '',
+            source: 'manual',
+            edited: !!e.edited,
+            createdAt: e.createdAt || Date.now()
+          });
+          exist[e.id] = true;
+          added++;
+          if (date === today) touchToday = true;
+        });
+
+        // 备份自带签到历史就一并合并（按日期去重，不会重复计数）
+        if (data && Array.isArray(data.checkins)) {
+          state.checkins = normalizeCheckins(state.checkins.concat(data.checkins));
+        }
+        // 导入的记录里确实有今天的账 → 今天也算签到
+        var ck = touchToday ? recordCheckin() : { isNew: false };
+
+        save();
+        renderAll();
+        toast(added ? '已导入 ' + added + ' 条记录' : '没有新增记录（可能已存在）');
+        if (ck.isNew) {
+          toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
+          flashCheckin();
+        }
+      } catch (err) {
+        toast('导入失败：' + err.message, 'bad');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 事件绑定
+   * ------------------------------------------------------------------ */
+
+  function bindEvents() {
+    // ---- 记一笔：金额输入 ----
+    el.entryAmount.addEventListener('input', function () {
+      var clean = sanitizeAmount(el.entryAmount.value);
+      if (clean !== el.entryAmount.value) el.entryAmount.value = clean;
+      setEntryTip('');
+    });
+    el.entryAmount.addEventListener('blur', function () {
+      var v = parseAmount(el.entryAmount.value);
+      if (v !== null) el.entryAmount.value = v.toFixed(2);
+    });
+
+    // ---- 记一笔：分类选择 ----
+    el.catPicker.addEventListener('click', function (e) {
+      var btn = e.target.closest('.cat-pick');
+      if (!btn) return;
+      state.entryCat = btn.dataset.cat;
+      $$('.cat-pick', el.catPicker).forEach(function (b) {
+        b.setAttribute('aria-checked', b === btn ? 'true' : 'false');
+      });
+      setEntryTip('');
+    });
+
+    // ---- 记一笔：提交（回车同样触发）----
+    el.entryForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      saveEntry();
+    });
+
+    // ---- 筛选：时间 ----
+    $$('.chip[data-range]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.filter.range = btn.getAttribute('data-range');
+        if (btn.getAttribute('data-range') === 'custom') {
+          if (!el.dateFrom.value) el.dateFrom.value = toISO(new Date(Date.now() - 30 * 86400000));
+          if (!el.dateTo.value) el.dateTo.value = toISO(new Date());
+          state.filter.from = el.dateFrom.value;
+          state.filter.to = el.dateTo.value;
+        }
+        syncRangeUI();
+        renderList();
+        renderStats();
+        renderHero();
+      });
+    });
+
+    // ---- 筛选：按月份前后翻 ----
+    if (el.monthPrev) {
+      el.monthPrev.addEventListener('click', function () { setMonth(shiftMonth(selectedMonth(), -1)); });
+    }
+    if (el.monthNext) {
+      el.monthNext.addEventListener('click', function () {
+        var next = shiftMonth(selectedMonth(), 1);
+        if (next > thisMonth()) return;
+        setMonth(next);
+      });
+    }
+    if (el.monthNow) {
+      el.monthNow.addEventListener('click', function () { setMonth(thisMonth()); });
+    }
+    [el.dateFrom, el.dateTo].forEach(function (input) {
+      input.addEventListener('change', function () {
+        state.filter.from = el.dateFrom.value;
+        state.filter.to = el.dateTo.value;
+        renderList();
+        renderStats();
+      });
+    });
+
+    // ---- 筛选：类别 ----
+    el.catRow.addEventListener('click', function (e) {
+      var btn = e.target.closest('.cat-chip');
+      if (!btn) return;
+      var cat = btn.dataset.cat;
+      if (cat === '__all') {
+        state.filter.cats = [];
+      } else {
+        var i = state.filter.cats.indexOf(cat);
+        if (i >= 0) state.filter.cats.splice(i, 1);
+        else state.filter.cats.push(cat);
+      }
+      renderFilterCats();
+      renderList();
+      renderStats();
+    });
+
+    // ---- 搜索 ----
+    el.searchInput.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !el.searchInput.value) return;
+      e.stopPropagation();
+      el.searchInput.value = '';
+      state.filter.q = '';
+      renderList();
+      renderStats();
+    });
+    el.searchInput.addEventListener('input', debounce(function () {
+      state.filter.q = el.searchInput.value;
+      renderList();
+      renderStats();
+    }, 180));
+
+    // ---- 明细点击编辑 ----
+    el.recordList.addEventListener('click', function (e) {
+      var quick = e.target.closest('[data-quick]');
+      if (quick) {
+        var q = quick.getAttribute('data-quick').split('|');
+        el.entryAmount.value = q[0];
+        el.entryNote.value = q[2] || '';
+        state.entryCat = q[1];
+        $$('.cat-pick', el.catPicker).forEach(function (b) {
+          b.setAttribute('aria-checked', b.getAttribute('data-cat') === q[1] ? 'true' : 'false');
+        });
+        setEntryTip('已填好，点「保存」入账');
+        el.entryAmount.focus();
+        el.entryAmount.select();
+        return;
+      }
+      var toggle = e.target.closest('[data-toggle-list]');
+      if (toggle) {
+        recordsExpanded = !recordsExpanded;
+        renderList();
+        var next = el.recordList.querySelector('[data-toggle-list]');
+        if (next) next.focus({ preventScroll: true });
+        return;
+      }
+      var row = e.target.closest('.row');
+      if (row) openEditor(row.dataset.id);
+    });
+    el.recordList.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      var row = e.target.closest('.row');
+      if (row) {
+        e.preventDefault();
+        openEditor(row.dataset.id);
+      }
+    });
+
+    // ---- 弹窗 ----
+    $$('[data-close]', el.modal).forEach(function (b) {
+      b.addEventListener('click', closeEditor);
+    });
+    el.modal.addEventListener('click', function (e) {
+      if (e.target === el.modal) closeEditor();
+    });
+    document.addEventListener('keydown', function (e) {
+      // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
+      if (e.key === '/' && el.modal.hidden && el.ckModal.hidden &&
+          !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+        e.preventDefault();
+        el.searchInput.focus();
+        return;
+      }
+      if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
+      if (e.key === 'Escape' && !el.ckModal.hidden) closeBackfill();
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
+    });
+    el.mSave.addEventListener('click', saveEditor);
+    el.mDelete.addEventListener('click', deleteEntry);
+
+    // ---- 数据 ----
+    $('#btnExport').addEventListener('click', exportData);
+    $('#btnImport').addEventListener('click', function () {
+      $('#importInput').click();
+    });
+    $('#importInput').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (f) importData(f);
+      e.target.value = '';
+    });
+    $('#btnClear').addEventListener('click', function () {
+      if (!state.entries.length && !state.checkins.length) {
+        toast('账本已经是空的了');
+        return;
+      }
+      var ok = window.confirm('确定清空全部 ' + state.entries.length + ' 条记录和 ' +
+        state.checkins.length + ' 天签到记录？\n此操作不可恢复，建议先导出备份。');
+      if (!ok) return;
+      state.entries = [];
+      state.checkins = [];
+      save();
+      renderAll();
+      toast('已清空账本与签到记录');
+    });
+
+    // ---- 历史记录补签 ----
+    el.btnBackfill.addEventListener('click', openBackfill);
+    el.ckRun.addEventListener('click', runBackfill);
+    $$('[data-ck-close]', el.ckModal).forEach(function (b) {
+      b.addEventListener('click', closeBackfill);
+    });
+    el.ckModal.addEventListener('click', function (e) {
+      if (e.target === el.ckModal) closeBackfill();
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 初始化
+   * ------------------------------------------------------------------ */
+
+  function installErrorReporting() {
+    var shown = 0;
+    window.addEventListener('error', function (e) {
+      var msg = (e && e.message) || '';
+      if (!msg || msg === 'Script error.') return;
+      console.error('[未捕获异常]', e.error || e);
+      if (shown >= 2) return;
+      shown++;
+      toast('页面脚本出错：' + msg, 'bad');
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      console.error('[未处理的 Promise 异常]', e.reason);
+    });
+  }
+
+  function initDefaultFilter() {
+    state.filter.month = thisMonth();
+    syncRangeUI();
+  }
+
+  // 页面长时间挂着跨过零点时，签到状态要自动翻篇（后台标签页计时器会被节流，配合可见性事件兜底）
+  function watchDayRollover() {
+    var seenDay = todayISO();
+
+    function tick() {
+      var now = todayISO();
+      if (now === seenDay) return;
+      var prev = seenDay;
+      seenDay = now;
+      // 日期框还停在"昨天"才跟着改，用户手动选过的日期不覆盖
+      if (el.entryDate && el.entryDate.value === prev) el.entryDate.value = now;
+      if (state.filter.month === prev.slice(0, 7)) state.filter.month = now.slice(0, 7);
+      safeRender('签到', renderCheckin);
+    }
+
+    setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) tick();
+    });
+  }
+
+  function init() {
+    cacheDom();
+    initTheme();
+    installErrorReporting();
+    load();
+
+    try {
+      bindEvents();
+      initDefaultFilter();
+      renderFilterCats();
+      renderEntryCats();
+    } catch (e) {
+      console.error('[初始化失败]', e);
+      toast('页面初始化异常：' + (e && e.message ? e.message : '未知错误'), 'bad');
+    }
+
+    if (el.entryDate) el.entryDate.value = todayISO();
+    renderAll();
+    exposeCheckinApi();
+    watchDayRollover();
+
+    // 升级时按历史记录自动补签过就提示一下（明细见「历史补签」）
+    if (lastBackfillReport) {
+      setTimeout(function () {
+        toast('已按历史记录自动补签 ' + lastBackfillReport.addedDays + ' 天');
+      }, 600);
+    }
+
+    if (el.entryAmount) el.entryAmount.focus();
+
+    // 存储不可用时提示（隐私模式等）
+    try {
+      localStorage.setItem('__t', '1');
+      localStorage.removeItem('__t');
+    } catch (e) {
+      el.storeNote.textContent = '当前浏览器不允许本地存储，刷新后数据会丢失';
+      el.storeNote.style.color = 'var(--danger)';
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

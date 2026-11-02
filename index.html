@@ -36,6 +36,36 @@
 </head>
 <body>
 
+<!-- 背景景片：缓坡沙丘 + 云层，只有品牌色与点缀色两族颜色。
+     形态尺寸远大于界面，玻璃面板模糊它时才有可见的"景深差"。
+     填充色由 style.css 里的 .scn-* 规则控制，跟随主题与自定义配色 -->
+<svg class="bg-scene" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0" class="scn-sky-a"/>
+      <stop offset="0.55" class="scn-sky-b"/>
+      <stop offset="1" class="scn-sky-c"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1440" height="900" fill="url(#skyGrad)"/>
+  <ellipse class="scn-glow" cx="1140" cy="80" rx="400" ry="260"/>
+  <ellipse class="scn-cloud" cx="230" cy="120" rx="540" ry="120"/>
+  <path class="scn-dune-a" d="M0,330 C280,262 520,372 800,332 C1080,292 1260,368 1440,326 L1440,900 L0,900 Z"/>
+  <path class="scn-dune-b" d="M0,498 C300,436 560,540 860,498 C1120,462 1300,532 1440,492 L1440,900 L0,900 Z"/>
+  <path class="scn-dune-c" d="M0,652 C340,600 620,690 920,650 C1180,616 1340,676 1440,644 L1440,900 L0,900 Z"/>
+  <path class="scn-dune-d" d="M0,780 C380,742 700,812 1020,776 C1240,752 1360,802 1440,780 L1440,900 L0,900 Z"/>
+</svg>
+
+<!-- 液态玻璃的轮廓折射：低频湍流生成缓坡状扰动，再轻微位移背景。
+     挂在 backdrop-filter 上，只扭曲玻璃"背后的景象"，不影响文字 -->
+<svg class="lg-defs" aria-hidden="true" focusable="false" width="0" height="0">
+  <filter id="lgRefract" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.009 0.013" numOctaves="2" seed="11" result="noise"/>
+    <feGaussianBlur in="noise" stdDeviation="5" result="wave"/>
+    <feDisplacementMap in="SourceGraphic" in2="wave" scale="17" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
 <header class="topbar">
   <div class="wrap topbar-inner">
     <div class="brand">

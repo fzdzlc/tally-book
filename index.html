@@ -56,15 +56,6 @@
   <path class="scn-dune-d" d="M0,780 C380,742 700,812 1020,776 C1240,752 1360,802 1440,780 L1440,900 L0,900 Z"/>
 </svg>
 
-<!-- 液态玻璃的轮廓折射：低频湍流生成缓坡状扰动，再轻微位移背景。
-     挂在 backdrop-filter 上，只扭曲玻璃"背后的景象"，不影响文字 -->
-<svg class="lg-defs" aria-hidden="true" focusable="false" width="0" height="0">
-  <filter id="lgRefract" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
-    <feTurbulence type="fractalNoise" baseFrequency="0.009 0.013" numOctaves="2" seed="11" result="noise"/>
-    <feGaussianBlur in="noise" stdDeviation="5" result="wave"/>
-    <feDisplacementMap in="SourceGraphic" in2="wave" scale="17" xChannelSelector="R" yChannelSelector="G"/>
-  </filter>
-</svg>
 
 <header class="topbar">
   <div class="wrap topbar-inner">

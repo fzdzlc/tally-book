@@ -78,17 +78,20 @@
     return Math.round((ub - ua) / 86400000);
   }
 
+  // 千分位正则只建一次（金额格式化在每次渲染里要跑几十次）
+  var THOUSANDS_RE = /\B(?=(\d{3})+(?!\d))/g;
+
   // ¥1,234.50 —— 手写千分位，避免不同环境输出不一致
   function money(n) {
     var v = Math.round((Number(n) || 0) * 100) / 100;
     var parts = Math.abs(v).toFixed(2).split('.');
-    var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    var intPart = parts[0].replace(THOUSANDS_RE, ',');
     return (v < 0 ? '-' : '') + '¥' + intPart + '.' + parts[1];
   }
   function moneyPlain(n) {
     var v = Math.round((Number(n) || 0) * 100) / 100;
     var parts = Math.abs(v).toFixed(2).split('.');
-    return parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + parts[1];
+    return parts[0].replace(THOUSANDS_RE, ',') + '.' + parts[1];
   }
 
   function escapeHTML(s) {
@@ -777,12 +780,15 @@
         }
         return true;
       })
-      .sort(function (a, b2) {
-        var k1 = (entryDate(b2) || '0000-00-00') + ' ' + (b2.time || '00:00');
-        var k2 = (entryDate(a) || '0000-00-00') + ' ' + (a.time || '00:00');
-        if (k1 !== k2) return k1 < k2 ? -1 : 1;
-        return (b2.createdAt || 0) - (a.createdAt || 0);
-      });
+      .map(function (e) {
+        // 每条只算一次排序键，避免 O(n log n) 次日期解析
+        return { e: e, k: (entryDate(e) || '0000-00-00') + ' ' + (e.time || '00:00') };
+      })
+      .sort(function (x, y) {
+        if (x.k !== y.k) return x.k < y.k ? -1 : 1;
+        return (y.e.createdAt || 0) - (x.e.createdAt || 0);
+      })
+      .map(function (x) { return x.e; });
   }
 
   /* ------------------------------------------------------------------ *
@@ -884,8 +890,8 @@
     return out;
   }
 
-  function renderList() {
-    var list = getFiltered();
+  function renderList(listArg) {
+    var list = listArg || getFiltered();
     // 一条记录都没有时，筛选区没有意义，先藏起来让空状态更干净
     if (el.filters) el.filters.hidden = state.entries.length === 0;
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
@@ -1026,8 +1032,8 @@
    * 渲染：统计
    * ------------------------------------------------------------------ */
 
-  function renderStats() {
-    var list = getFiltered();
+  function renderStats(listArg) {
+    var list = listArg || getFiltered();
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
 
     el.statsScope.textContent = state.filter.range === 'month'
@@ -1183,11 +1189,19 @@
   }
 
   function renderAll() {
+    var list = getFiltered();   // 明细与统计共用一份结果，省掉一次 filter + sort
     safeRender('概览', renderHero);
-    safeRender('明细', renderList);
-    safeRender('统计', renderStats);
+    safeRender('明细', function () { renderList(list); });
+    safeRender('统计', function () { renderStats(list); });
     safeRender('签到', renderCheckin);
     safeRender('时间范围', syncRangeUI);
+  }
+
+  // 只刷新"受筛选影响"的两块（筛选条、搜索、月份切换都会走这里）
+  function renderFiltered() {
+    var list = getFiltered();
+    renderList(list);
+    renderStats(list);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1211,8 +1225,21 @@
   }
 
   // 记录用于筛选/排序/分组的日期：能解析就是标准日期，识别不出来返回空串
+  // 解析支持多种历史格式、成本不低；一次渲染里同一记录会被问很多次，这里按对象缓存。
+  // 用 raw 值校验：记录被就地改过日期时缓存自动失效；WeakMap 不写回数据，不影响导出
+  var entryDateCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
   function entryDate(entry) {
-    return checkinDateOf(entry && entry.date);
+    if (!entry) return '';
+    var raw = entry.date;
+    if (entryDateCache) {
+      var hit = entryDateCache.get(entry);
+      if (hit && hit.raw === raw) return hit.date;
+      var parsed = checkinDateOf(raw);
+      entryDateCache.set(entry, { raw: raw, date: parsed });
+      return parsed;
+    }
+    return checkinDateOf(raw);
   }
 
   // 记某天签到；已存在则原样返回 isNew:false（幂等的关键）
@@ -1918,8 +1945,7 @@
           state.filter.to = el.dateTo.value;
         }
         syncRangeUI();
-        renderList();
-        renderStats();
+        renderFiltered();
         renderHero();
       });
     });
@@ -1942,8 +1968,7 @@
       input.addEventListener('change', function () {
         state.filter.from = el.dateFrom.value;
         state.filter.to = el.dateTo.value;
-        renderList();
-        renderStats();
+        renderFiltered();
       });
     });
 
@@ -1960,8 +1985,7 @@
         else state.filter.cats.push(cat);
       }
       renderFilterCats();
-      renderList();
-      renderStats();
+      renderFiltered();
     });
 
     // ---- 搜索 ----
@@ -1970,13 +1994,11 @@
       e.stopPropagation();
       el.searchInput.value = '';
       state.filter.q = '';
-      renderList();
-      renderStats();
+      renderFiltered();
     });
     el.searchInput.addEventListener('input', debounce(function () {
       state.filter.q = el.searchInput.value;
-      renderList();
-      renderStats();
+      renderFiltered();
     }, 180));
 
     // ---- 明细点击编辑 ----

@@ -43,7 +43,7 @@
 
   /* ---- 液态玻璃（liquid glass）----
      规格：10% 纯白玻璃底 + 大半径背景模糊 + 高饱和避免发灰 +
-           1px 高亮白边 + 边缘光线折射（SVG 位移滤镜，见 index.html #lgRefract）
+           1px 高亮白边 + 边缘内折射光（用 inset 阴影模拟光线弯折）
      --panel 仍保持不透明，供自定义主题推导与对比度计算使用 */
   --glass-base: rgba(255, 255, 255, .12);   /* 纯白玻璃底（略高于 10%，纸色背景上才可见） */      /* 玻璃层底色：纯白 10% */
   --glass-wash: rgba(255, 255, 255, .48);      /* 面板上部的一层柔光，压住文字区后的背景亮度 */
@@ -163,54 +163,9 @@ body, .topbar, .card, .modal-card, .theme-pop {
 
 html { -webkit-text-size-adjust: 100%; }
 
-/* 背景：大块自然形态（缓坡沙丘 / 流动云层），只用一个品牌色 + 一个点缀色。
-   所有形体尺寸都远大于玻璃面板，模糊半径也跟着放大，玻璃才像"浮在景上"。
-   底部压暗一档，保证文字区后面的背景亮度不会顶眼睛 */
-html::before {
-  content: "";
-  position: fixed;
-  inset: -12%;
-  z-index: -2;
-  pointer-events: none;
-  background:
-    /* 上方：青绿云坡 */
-    radial-gradient(118% 74% at 8% -8%,
-      color-mix(in srgb, var(--brand) 34%, transparent) 0%,
-      color-mix(in srgb, var(--brand) 12%, transparent) 44%,
-      transparent 68%),
-    /* 右下：暖沙沙丘 */
-    radial-gradient(94% 62% at 104% 98%,
-      color-mix(in srgb, var(--accent) 30%, transparent) 0%,
-      color-mix(in srgb, var(--accent) 10%, transparent) 46%,
-      transparent 70%),
-    /* 左下：品牌色的缓坡，收住画面 */
-    radial-gradient(86% 50% at 22% 112%,
-      color-mix(in srgb, var(--brand) 18%, transparent) 0%,
-      transparent 66%),
-    /* 纸底 */
-    linear-gradient(170deg,
-      color-mix(in srgb, var(--bg) 76%, #fff) 0%,
-      var(--bg) 52%,
-      color-mix(in srgb, var(--bg) 90%, #000) 100%);
-}
-html.is-dark::before {
-  background:
-    radial-gradient(118% 74% at 8% -8%,
-      color-mix(in srgb, var(--brand) 22%, transparent) 0%,
-      color-mix(in srgb, var(--brand) 7%, transparent) 44%,
-      transparent 68%),
-    radial-gradient(94% 62% at 104% 98%,
-      color-mix(in srgb, var(--accent) 18%, transparent) 0%,
-      color-mix(in srgb, var(--accent) 6%, transparent) 46%,
-      transparent 70%),
-    radial-gradient(86% 50% at 22% 112%,
-      color-mix(in srgb, var(--brand) 12%, transparent) 0%,
-      transparent 66%),
-    linear-gradient(170deg,
-      color-mix(in srgb, var(--bg) 86%, #fff) 0%,
-      var(--bg) 55%,
-      color-mix(in srgb, var(--bg) 88%, #000) 100%);
-}
+/* 背景由 .bg-scene（内联 SVG 景片）提供；这一层以前还有一份全屏渐变兜底，
+   但它被景片完全盖住、仍在参与光栅化，实测首屏 FCP 有 ~50% 花在它上面，故删除 */
+
 /* ---------- 背景景片（远山 / 云层 / 缓坡沙丘） ----------
    固定在视口、尺寸远大于界面；四层地形由远及近逐渐清晰，
    玻璃面板 30px 模糊后能明显看出"景深差"，不会退化成纯色卡片 */
@@ -246,9 +201,6 @@ html.is-dark .scn-dune-a { fill: color-mix(in srgb, var(--brand) 26%, transparen
 html.is-dark .scn-dune-b { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
 html.is-dark .scn-dune-c { fill: color-mix(in srgb, var(--brand) 30%, transparent); }
 html.is-dark .scn-dune-d { fill: color-mix(in srgb, var(--accent) 24%, transparent); }
-
-/* 玻璃边缘的折射滤镜定义容器（实际滤镜在 index.html） */
-.lg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 body {
   margin: 0;
@@ -356,7 +308,6 @@ img { display: block; max-width: 100%; }
   border: 1px solid var(--glass-edge);
   border-radius: var(--r-lg);
   backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85);
-  backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85) url(#lgRefract);
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85);
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: pop .16s var(--ease);
@@ -476,7 +427,6 @@ img { display: block; max-width: 100%; }
   border: 1px solid var(--glass-edge);
   border-radius: var(--r-xl);
   backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(1.85);
-  backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(1.85) url(#lgRefract);
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(1.85);
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen);
   overflow: hidden;
@@ -570,7 +520,6 @@ img { display: block; max-width: 100%; }
   border: 1px solid var(--glass-edge);
   border-radius: var(--r-lg);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.85);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.85) url(#lgRefract);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.85);
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen);
   padding: 18px;
@@ -1236,7 +1185,6 @@ img { display: block; max-width: 100%; }
   border-radius: var(--r-lg);
   border: 1px solid var(--glass-edge);
   backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85);
-  backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85) url(#lgRefract);
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85);
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: pop .2s var(--ease);

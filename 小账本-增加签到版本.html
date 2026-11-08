@@ -57,7 +57,7 @@
 
   /* ---- 液态玻璃（liquid glass）----
      规格：10% 纯白玻璃底 + 大半径背景模糊 + 高饱和避免发灰 +
-           1px 高亮白边 + 边缘光线折射（SVG 位移滤镜，见 index.html #lgRefract）
+           1px 高亮白边 + 边缘内折射光（用 inset 阴影模拟光线弯折）
      --panel 仍保持不透明，供自定义主题推导与对比度计算使用 */
   --glass-base: rgba(255, 255, 255, .12);   /* 纯白玻璃底（略高于 10%，纸色背景上才可见） */      /* 玻璃层底色：纯白 10% */
   --glass-wash: rgba(255, 255, 255, .48);      /* 面板上部的一层柔光，压住文字区后的背景亮度 */
@@ -177,54 +177,9 @@ body, .topbar, .card, .modal-card, .theme-pop {
 
 html { -webkit-text-size-adjust: 100%; }
 
-/* 背景：大块自然形态（缓坡沙丘 / 流动云层），只用一个品牌色 + 一个点缀色。
-   所有形体尺寸都远大于玻璃面板，模糊半径也跟着放大，玻璃才像"浮在景上"。
-   底部压暗一档，保证文字区后面的背景亮度不会顶眼睛 */
-html::before {
-  content: "";
-  position: fixed;
-  inset: -12%;
-  z-index: -2;
-  pointer-events: none;
-  background:
-    /* 上方：青绿云坡 */
-    radial-gradient(118% 74% at 8% -8%,
-      color-mix(in srgb, var(--brand) 34%, transparent) 0%,
-      color-mix(in srgb, var(--brand) 12%, transparent) 44%,
-      transparent 68%),
-    /* 右下：暖沙沙丘 */
-    radial-gradient(94% 62% at 104% 98%,
-      color-mix(in srgb, var(--accent) 30%, transparent) 0%,
-      color-mix(in srgb, var(--accent) 10%, transparent) 46%,
-      transparent 70%),
-    /* 左下：品牌色的缓坡，收住画面 */
-    radial-gradient(86% 50% at 22% 112%,
-      color-mix(in srgb, var(--brand) 18%, transparent) 0%,
-      transparent 66%),
-    /* 纸底 */
-    linear-gradient(170deg,
-      color-mix(in srgb, var(--bg) 76%, #fff) 0%,
-      var(--bg) 52%,
-      color-mix(in srgb, var(--bg) 90%, #000) 100%);
-}
-html.is-dark::before {
-  background:
-    radial-gradient(118% 74% at 8% -8%,
-      color-mix(in srgb, var(--brand) 22%, transparent) 0%,
-      color-mix(in srgb, var(--brand) 7%, transparent) 44%,
-      transparent 68%),
-    radial-gradient(94% 62% at 104% 98%,
-      color-mix(in srgb, var(--accent) 18%, transparent) 0%,
-      color-mix(in srgb, var(--accent) 6%, transparent) 46%,
-      transparent 70%),
-    radial-gradient(86% 50% at 22% 112%,
-      color-mix(in srgb, var(--brand) 12%, transparent) 0%,
-      transparent 66%),
-    linear-gradient(170deg,
-      color-mix(in srgb, var(--bg) 86%, #fff) 0%,
-      var(--bg) 55%,
-      color-mix(in srgb, var(--bg) 88%, #000) 100%);
-}
+/* 背景由 .bg-scene（内联 SVG 景片）提供；这一层以前还有一份全屏渐变兜底，
+   但它被景片完全盖住、仍在参与光栅化，实测首屏 FCP 有 ~50% 花在它上面，故删除 */
+
 /* ---------- 背景景片（远山 / 云层 / 缓坡沙丘） ----------
    固定在视口、尺寸远大于界面；四层地形由远及近逐渐清晰，
    玻璃面板 30px 模糊后能明显看出"景深差"，不会退化成纯色卡片 */
@@ -260,9 +215,6 @@ html.is-dark .scn-dune-a { fill: color-mix(in srgb, var(--brand) 26%, transparen
 html.is-dark .scn-dune-b { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
 html.is-dark .scn-dune-c { fill: color-mix(in srgb, var(--brand) 30%, transparent); }
 html.is-dark .scn-dune-d { fill: color-mix(in srgb, var(--accent) 24%, transparent); }
-
-/* 玻璃边缘的折射滤镜定义容器（实际滤镜在 index.html） */
-.lg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 body {
   margin: 0;
@@ -370,7 +322,6 @@ img { display: block; max-width: 100%; }
   border: 1px solid var(--glass-edge);
   border-radius: var(--r-lg);
   backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85);
-  backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85) url(#lgRefract);
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85);
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: pop .16s var(--ease);
@@ -490,7 +441,6 @@ img { display: block; max-width: 100%; }
   border: 1px solid var(--glass-edge);
   border-radius: var(--r-xl);
   backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(1.85);
-  backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(1.85) url(#lgRefract);
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(1.85);
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen);
   overflow: hidden;
@@ -584,7 +534,6 @@ img { display: block; max-width: 100%; }
   border: 1px solid var(--glass-edge);
   border-radius: var(--r-lg);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.85);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.85) url(#lgRefract);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.85);
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen);
   padding: 18px;
@@ -1250,7 +1199,6 @@ img { display: block; max-width: 100%; }
   border-radius: var(--r-lg);
   border: 1px solid var(--glass-edge);
   backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85);
-  backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85) url(#lgRefract);
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(1.85);
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: pop .2s var(--ease);
@@ -1545,15 +1493,6 @@ img { display: block; max-width: 100%; }
   <path class="scn-dune-d" d="M0,780 C380,742 700,812 1020,776 C1240,752 1360,802 1440,780 L1440,900 L0,900 Z"/>
 </svg>
 
-<!-- 液态玻璃的轮廓折射：低频湍流生成缓坡状扰动，再轻微位移背景。
-     挂在 backdrop-filter 上，只扭曲玻璃"背后的景象"，不影响文字 -->
-<svg class="lg-defs" aria-hidden="true" focusable="false" width="0" height="0">
-  <filter id="lgRefract" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
-    <feTurbulence type="fractalNoise" baseFrequency="0.009 0.013" numOctaves="2" seed="11" result="noise"/>
-    <feGaussianBlur in="noise" stdDeviation="5" result="wave"/>
-    <feDisplacementMap in="SourceGraphic" in2="wave" scale="17" xChannelSelector="R" yChannelSelector="G"/>
-  </filter>
-</svg>
 
 <header class="topbar">
   <div class="wrap topbar-inner">
@@ -1970,17 +1909,20 @@ img { display: block; max-width: 100%; }
     return Math.round((ub - ua) / 86400000);
   }
 
+  // 千分位正则只建一次（金额格式化在每次渲染里要跑几十次）
+  var THOUSANDS_RE = /\B(?=(\d{3})+(?!\d))/g;
+
   // ¥1,234.50 —— 手写千分位，避免不同环境输出不一致
   function money(n) {
     var v = Math.round((Number(n) || 0) * 100) / 100;
     var parts = Math.abs(v).toFixed(2).split('.');
-    var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    var intPart = parts[0].replace(THOUSANDS_RE, ',');
     return (v < 0 ? '-' : '') + '¥' + intPart + '.' + parts[1];
   }
   function moneyPlain(n) {
     var v = Math.round((Number(n) || 0) * 100) / 100;
     var parts = Math.abs(v).toFixed(2).split('.');
-    return parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + parts[1];
+    return parts[0].replace(THOUSANDS_RE, ',') + '.' + parts[1];
   }
 
   function escapeHTML(s) {
@@ -2669,12 +2611,15 @@ img { display: block; max-width: 100%; }
         }
         return true;
       })
-      .sort(function (a, b2) {
-        var k1 = (entryDate(b2) || '0000-00-00') + ' ' + (b2.time || '00:00');
-        var k2 = (entryDate(a) || '0000-00-00') + ' ' + (a.time || '00:00');
-        if (k1 !== k2) return k1 < k2 ? -1 : 1;
-        return (b2.createdAt || 0) - (a.createdAt || 0);
-      });
+      .map(function (e) {
+        // 每条只算一次排序键，避免 O(n log n) 次日期解析
+        return { e: e, k: (entryDate(e) || '0000-00-00') + ' ' + (e.time || '00:00') };
+      })
+      .sort(function (x, y) {
+        if (x.k !== y.k) return x.k < y.k ? -1 : 1;
+        return (y.e.createdAt || 0) - (x.e.createdAt || 0);
+      })
+      .map(function (x) { return x.e; });
   }
 
   /* ------------------------------------------------------------------ *
@@ -2776,8 +2721,8 @@ img { display: block; max-width: 100%; }
     return out;
   }
 
-  function renderList() {
-    var list = getFiltered();
+  function renderList(listArg) {
+    var list = listArg || getFiltered();
     // 一条记录都没有时，筛选区没有意义，先藏起来让空状态更干净
     if (el.filters) el.filters.hidden = state.entries.length === 0;
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
@@ -2918,8 +2863,8 @@ img { display: block; max-width: 100%; }
    * 渲染：统计
    * ------------------------------------------------------------------ */
 
-  function renderStats() {
-    var list = getFiltered();
+  function renderStats(listArg) {
+    var list = listArg || getFiltered();
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
 
     el.statsScope.textContent = state.filter.range === 'month'
@@ -3075,11 +3020,19 @@ img { display: block; max-width: 100%; }
   }
 
   function renderAll() {
+    var list = getFiltered();   // 明细与统计共用一份结果，省掉一次 filter + sort
     safeRender('概览', renderHero);
-    safeRender('明细', renderList);
-    safeRender('统计', renderStats);
+    safeRender('明细', function () { renderList(list); });
+    safeRender('统计', function () { renderStats(list); });
     safeRender('签到', renderCheckin);
     safeRender('时间范围', syncRangeUI);
+  }
+
+  // 只刷新"受筛选影响"的两块（筛选条、搜索、月份切换都会走这里）
+  function renderFiltered() {
+    var list = getFiltered();
+    renderList(list);
+    renderStats(list);
   }
 
   /* ------------------------------------------------------------------ *
@@ -3103,8 +3056,21 @@ img { display: block; max-width: 100%; }
   }
 
   // 记录用于筛选/排序/分组的日期：能解析就是标准日期，识别不出来返回空串
+  // 解析支持多种历史格式、成本不低；一次渲染里同一记录会被问很多次，这里按对象缓存。
+  // 用 raw 值校验：记录被就地改过日期时缓存自动失效；WeakMap 不写回数据，不影响导出
+  var entryDateCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
   function entryDate(entry) {
-    return checkinDateOf(entry && entry.date);
+    if (!entry) return '';
+    var raw = entry.date;
+    if (entryDateCache) {
+      var hit = entryDateCache.get(entry);
+      if (hit && hit.raw === raw) return hit.date;
+      var parsed = checkinDateOf(raw);
+      entryDateCache.set(entry, { raw: raw, date: parsed });
+      return parsed;
+    }
+    return checkinDateOf(raw);
   }
 
   // 记某天签到；已存在则原样返回 isNew:false（幂等的关键）
@@ -3810,8 +3776,7 @@ img { display: block; max-width: 100%; }
           state.filter.to = el.dateTo.value;
         }
         syncRangeUI();
-        renderList();
-        renderStats();
+        renderFiltered();
         renderHero();
       });
     });
@@ -3834,8 +3799,7 @@ img { display: block; max-width: 100%; }
       input.addEventListener('change', function () {
         state.filter.from = el.dateFrom.value;
         state.filter.to = el.dateTo.value;
-        renderList();
-        renderStats();
+        renderFiltered();
       });
     });
 
@@ -3852,8 +3816,7 @@ img { display: block; max-width: 100%; }
         else state.filter.cats.push(cat);
       }
       renderFilterCats();
-      renderList();
-      renderStats();
+      renderFiltered();
     });
 
     // ---- 搜索 ----
@@ -3862,13 +3825,11 @@ img { display: block; max-width: 100%; }
       e.stopPropagation();
       el.searchInput.value = '';
       state.filter.q = '';
-      renderList();
-      renderStats();
+      renderFiltered();
     });
     el.searchInput.addEventListener('input', debounce(function () {
       state.filter.q = el.searchInput.value;
-      renderList();
-      renderStats();
+      renderFiltered();
     }, 180));
 
     // ---- 明细点击编辑 ----

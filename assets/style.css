@@ -1244,6 +1244,16 @@ img { display: block; max-width: 100%; }
 .field input:focus, .field select:focus { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px var(--brand-soft); }
 .field input[type="number"] { font-variant-numeric: tabular-nums; }
 
+/* 原生下拉弹层（<select> 展开的列表）由浏览器绘制，不继承页面 CSS 变量。
+   深色主题下会出现"白底 + 浅色字"→ 选项像消失（只看到一片空白）。
+   这里给 option 显式实色底与字色，并让控件按主题声明 color-scheme 双保险 */
+.field select { color-scheme: inherit; }
+html.is-dark .field select { color-scheme: dark; }
+.field select option {
+  background-color: var(--panel-solid);
+  color: var(--text);
+}
+
 /* ---------- Toast ---------- */
 .toast-wrap {
   position: fixed;

@@ -243,6 +243,7 @@
 
     el.listSummary = $('#listSummary');
     el.recordList = $('#recordList');
+    el.listMore = $('#listMore');
     el.filters = $('.filters');
     el.catRow = $('#catRow');
     el.monthNav = $('#monthNav');
@@ -785,7 +786,8 @@
         return { e: e, k: (entryDate(e) || '0000-00-00') + ' ' + (e.time || '00:00') };
       })
       .sort(function (x, y) {
-        if (x.k !== y.k) return x.k < y.k ? -1 : 1;
+        // 倒序：最新的日期/时间排在前面（同一天内也是越晚越靠前）
+        if (x.k !== y.k) return x.k < y.k ? 1 : -1;
         return (y.e.createdAt || 0) - (x.e.createdAt || 0);
       })
       .map(function (x) { return x.e; });
@@ -904,6 +906,7 @@
       var emptyTitle = state.filter.range === 'month'
         ? monthLabel(selectedMonth()) + '没有记录'
         : '当前筛选条件下没有记录';
+      if (el.listMore) { el.listMore.hidden = true; el.listMore.innerHTML = ''; }
       el.recordList.innerHTML = state.entries.length
         ? '<div class="empty"><strong>' + emptyTitle + '</strong>换个时间范围或分类试试</div>'
         : '<div class="empty"><strong>还没有记账</strong>填金额、选分类，点「保存」就记下第一笔' +
@@ -966,23 +969,29 @@
       '</div>';
     }).join('');
 
-    if (hasMore) {
-      var hiddenDays = groups.length - preview.length;
-      var hiddenRows = list.length - preview.reduce(function (n, g) { return n + g.items.length; }, 0);
-      var label = recordsExpanded
-        ? '收起，只看最近 ' + (list.length - hiddenRows) + ' 条'
-        : '展开其余 ' + hiddenDays + ' 天 · ' + hiddenRows + ' 笔';
-      html += '<div class="list-more">' +
-        '<button type="button" class="btn btn-more" data-toggle-list aria-controls="recordList" aria-expanded="' +
-          (recordsExpanded ? 'true' : 'false') + '">' +
-          '<span>' + label + '</span>' +
-          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" ' +
-            'stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
-        '</button>' +
-      '</div>';
-    }
-
     el.recordList.innerHTML = html;
+
+    // 展开/收起按钮放在滚动容器之外：桌面端明细限高时它始终固定可见
+    if (el.listMore) {
+      if (hasMore) {
+        var hiddenDays = groups.length - preview.length;
+        var hiddenRows = list.length - preview.reduce(function (n, g) { return n + g.items.length; }, 0);
+        var label = recordsExpanded
+          ? '收起，只看最近 ' + (list.length - hiddenRows) + ' 条'
+          : '展开其余 ' + hiddenDays + ' 天 · ' + hiddenRows + ' 笔';
+        el.listMore.innerHTML =
+          '<button type="button" class="btn btn-more" data-toggle-list aria-controls="recordList" aria-expanded="' +
+            (recordsExpanded ? 'true' : 'false') + '">' +
+            '<span>' + label + '</span>' +
+            '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" ' +
+              'stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+          '</button>';
+        el.listMore.hidden = false;
+      } else {
+        el.listMore.innerHTML = '';
+        el.listMore.hidden = true;
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -2017,17 +2026,19 @@
         el.entryAmount.select();
         return;
       }
-      var toggle = e.target.closest('[data-toggle-list]');
-      if (toggle) {
-        recordsExpanded = !recordsExpanded;
-        renderList();
-        var next = el.recordList.querySelector('[data-toggle-list]');
-        if (next) next.focus({ preventScroll: true });
-        return;
-      }
       var row = e.target.closest('.row');
       if (row) openEditor(row.dataset.id);
     });
+    if (el.listMore) {
+      el.listMore.addEventListener('click', function (e) {
+        var toggle = e.target.closest('[data-toggle-list]');
+        if (!toggle) return;
+        recordsExpanded = !recordsExpanded;
+        renderList();
+        var next = el.listMore.querySelector('[data-toggle-list]');
+        if (next) next.focus({ preventScroll: true });
+      });
+    }
     el.recordList.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       var row = e.target.closest('.row');

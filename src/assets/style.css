@@ -210,7 +210,7 @@ body {
   font-size: var(--fs-base);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  padding-bottom: calc(var(--sp-6) + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom));   /* 底部留白收紧到 16px，避免滚动到底时出现大片空区 */
 }
 
 h1, h2, h3, p, ul, ol, dl, dd, dt { margin: 0; }
@@ -915,6 +915,33 @@ img { display: block; max-width: 100%; }
 }
 .btn-more svg { transition: transform var(--dur) var(--ease); }
 .btn-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* 桌面端：明细列表限高、内部滚动，让左右两栏在页面底部齐平，
+   避免滚到底时右侧出现一大片空白（上限 = 右栏高度 − 记一笔卡片 − 间距） */
+@media (min-width: 981px) {
+  .records {
+    display: flex;
+    flex-direction: column;
+    max-height: 856px;
+  }
+  .records .record-list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+    /* 底部渐隐，提示"下面还有内容"，避免看起来像被硬切 */
+    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 calc(100% - 20px), transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0, #000 calc(100% - 20px), transparent 100%);
+  }
+  .records .record-list::-webkit-scrollbar { width: 8px; }
+  .records .record-list::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: var(--r-pill);
+  }
+  .records .list-more { flex: 0 0 auto; }
+}
 
 /* ---------- 统计 ---------- */
 .stats-total { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }

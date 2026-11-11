@@ -1,7 +1,7 @@
 /* ==========================================================================
-   构建单文件版：把 index.html + assets/* 合并成一个自包含的 HTML
+   构建单文件版：把 src/index.html + src/assets/* 合并成一个自包含的 HTML
    用法：node tools/build-standalone.js
-   产物：小账本-增加签到版本.html（可直接单独复制到任意位置，双击即用）
+   产物：dist/小账本-增加签到版本.html（可直接单独复制到任意位置，双击即用）
    ========================================================================== */
 'use strict';
 
@@ -9,10 +9,12 @@ var fs = require('fs');
 var path = require('path');
 
 var ROOT = path.resolve(__dirname, '..');
+var SRC = path.join(ROOT, 'src');     // 源码：index.html + assets/
+var DIST = path.join(ROOT, 'dist');   // 产物：单文件 HTML
 var OUT_NAME = '小账本-增加签到版本.html';
 
 function read(rel) {
-  return fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  return fs.readFileSync(path.join(SRC, rel), 'utf8');
 }
 
 function escapeForInlineScript(code) {
@@ -66,7 +68,8 @@ if (leftovers.length) {
   throw new Error('仍存在 assets 外链引用，构建失败：' + leftovers.length + ' 处');
 }
 
-var outPath = path.join(ROOT, OUT_NAME);
+if (!fs.existsSync(DIST)) fs.mkdirSync(DIST, { recursive: true });
+var outPath = path.join(DIST, OUT_NAME);
 fs.writeFileSync(outPath, html, 'utf8');
 
 report.forEach(function (r) { console.log('  ✓ ' + r); });

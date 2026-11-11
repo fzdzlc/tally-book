@@ -4,8 +4,8 @@ const { chromium } = require('playwright-core');
 const { pathToFileURL } = require('url');
 const path = require('path');
 
-const APP = pathToFileURL(path.join(__dirname, '小账本-增加签到版本.html')).href;
-const OUT = path.join(__dirname, 'shots') + path.sep;
+const APP = pathToFileURL(path.join(__dirname, '..', 'dist', '小账本-增加签到版本.html')).href;
+const OUT = path.join(__dirname, '..', 'shots') + path.sep;
 
 const pad2 = n => (n < 10 ? '0' + n : '' + n);
 const iso = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());

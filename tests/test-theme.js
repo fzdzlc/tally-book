@@ -7,8 +7,8 @@ const path = require('path');
 const fs = require('fs');
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const APP = pathToFileURL(path.join(__dirname, '小账本-增加签到版本.html')).href;
-const SHOT_DIR = path.join(__dirname, 'shots');
+const APP = pathToFileURL(path.join(__dirname, '..', 'dist', '小账本-增加签到版本.html')).href;
+const SHOT_DIR = path.join(__dirname, '..', 'shots');
 const KEY = 'xiaozhangben.theme.v1';
 
 let pass = 0, fail = 0;

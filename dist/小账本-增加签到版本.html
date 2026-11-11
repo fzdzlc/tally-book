@@ -224,7 +224,7 @@ body {
   font-size: var(--fs-base);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  padding-bottom: calc(var(--sp-6) + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom));   /* 底部留白收紧到 16px，避免滚动到底时出现大片空区 */
 }
 
 h1, h2, h3, p, ul, ol, dl, dd, dt { margin: 0; }
@@ -929,6 +929,33 @@ img { display: block; max-width: 100%; }
 }
 .btn-more svg { transition: transform var(--dur) var(--ease); }
 .btn-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* 桌面端：明细列表限高、内部滚动，让左右两栏在页面底部齐平，
+   避免滚到底时右侧出现一大片空白（上限 = 右栏高度 − 记一笔卡片 − 间距） */
+@media (min-width: 981px) {
+  .records {
+    display: flex;
+    flex-direction: column;
+    max-height: 856px;
+  }
+  .records .record-list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+    /* 底部渐隐，提示"下面还有内容"，避免看起来像被硬切 */
+    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 calc(100% - 20px), transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0, #000 calc(100% - 20px), transparent 100%);
+  }
+  .records .record-list::-webkit-scrollbar { width: 8px; }
+  .records .record-list::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: var(--r-pill);
+  }
+  .records .list-more { flex: 0 0 auto; }
+}
 
 /* ---------- 统计 ---------- */
 .stats-total { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
@@ -1687,35 +1714,7 @@ html.is-dark .field select { color-scheme: dark; }
         </div>
 
         <div id="recordList" class="record-list"></div>
-      </section>
-      <section class="card data-card">
-        <div class="card-head"><h2>数据</h2></div>
-        <div class="data-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="btnExport">导出备份</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnImport">导入备份</button>
-          <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
-          <input type="file" id="importInput" accept="application/json,.json" hidden>
-        </div>
-        <p class="data-note">记录与签到保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
-      </section>
-
-      <section class="card help">
-        <details>
-          <summary>记账小提示</summary>
-          <ol>
-            <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
-            <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
-            <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
-            <li>当天记下任意一笔就算完成签到，同一天记多笔也只算一次。</li>
-            <li>顶部「日均」= 所选月份支出 ÷ 该月签到天数，算的是记账那几天的平均花销；该月没签到时显示 —。</li>
-            <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
-            <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
-            <li>记错了点明细里那一行，就能改金额、分类或日期。</li>
-            <li>数据存在本机浏览器里，换设备前记得用「导出备份」（含签到记录）。</li>
-            <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
-            <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
-          </ol>
-        </details>
+        <div class="list-more" id="listMore" hidden></div>
       </section>
     </div>
 
@@ -1773,6 +1772,35 @@ html.is-dark .field select { color-scheme: dark; }
         </div>
       </section>
 
+      <section class="card data-card">
+        <div class="card-head"><h2>数据</h2></div>
+        <div class="data-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnExport">导出备份</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnImport">导入备份</button>
+          <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
+          <input type="file" id="importInput" accept="application/json,.json" hidden>
+        </div>
+        <p class="data-note">记录与签到保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
+      </section>
+
+      <section class="card help">
+        <details>
+          <summary>记账小提示</summary>
+          <ol>
+            <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
+            <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
+            <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
+            <li>当天记下任意一笔就算完成签到，同一天记多笔也只算一次。</li>
+            <li>顶部「日均」= 所选月份支出 ÷ 该月签到天数，算的是记账那几天的平均花销；该月没签到时显示 —。</li>
+            <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
+            <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
+            <li>记错了点明细里那一行，就能改金额、分类或日期。</li>
+            <li>数据存在本机浏览器里，换设备前记得用「导出备份」（含签到记录）。</li>
+            <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
+            <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
+          </ol>
+        </details>
+      </section>
     </aside>
   </div>
 </main>
@@ -2084,6 +2112,7 @@ html.is-dark .field select { color-scheme: dark; }
 
     el.listSummary = $('#listSummary');
     el.recordList = $('#recordList');
+    el.listMore = $('#listMore');
     el.filters = $('.filters');
     el.catRow = $('#catRow');
     el.monthNav = $('#monthNav');
@@ -2626,7 +2655,8 @@ html.is-dark .field select { color-scheme: dark; }
         return { e: e, k: (entryDate(e) || '0000-00-00') + ' ' + (e.time || '00:00') };
       })
       .sort(function (x, y) {
-        if (x.k !== y.k) return x.k < y.k ? -1 : 1;
+        // 倒序：最新的日期/时间排在前面（同一天内也是越晚越靠前）
+        if (x.k !== y.k) return x.k < y.k ? 1 : -1;
         return (y.e.createdAt || 0) - (x.e.createdAt || 0);
       })
       .map(function (x) { return x.e; });
@@ -2745,6 +2775,7 @@ html.is-dark .field select { color-scheme: dark; }
       var emptyTitle = state.filter.range === 'month'
         ? monthLabel(selectedMonth()) + '没有记录'
         : '当前筛选条件下没有记录';
+      if (el.listMore) { el.listMore.hidden = true; el.listMore.innerHTML = ''; }
       el.recordList.innerHTML = state.entries.length
         ? '<div class="empty"><strong>' + emptyTitle + '</strong>换个时间范围或分类试试</div>'
         : '<div class="empty"><strong>还没有记账</strong>填金额、选分类，点「保存」就记下第一笔' +
@@ -2807,23 +2838,29 @@ html.is-dark .field select { color-scheme: dark; }
       '</div>';
     }).join('');
 
-    if (hasMore) {
-      var hiddenDays = groups.length - preview.length;
-      var hiddenRows = list.length - preview.reduce(function (n, g) { return n + g.items.length; }, 0);
-      var label = recordsExpanded
-        ? '收起，只看最近 ' + (list.length - hiddenRows) + ' 条'
-        : '展开其余 ' + hiddenDays + ' 天 · ' + hiddenRows + ' 笔';
-      html += '<div class="list-more">' +
-        '<button type="button" class="btn btn-more" data-toggle-list aria-controls="recordList" aria-expanded="' +
-          (recordsExpanded ? 'true' : 'false') + '">' +
-          '<span>' + label + '</span>' +
-          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" ' +
-            'stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
-        '</button>' +
-      '</div>';
-    }
-
     el.recordList.innerHTML = html;
+
+    // 展开/收起按钮放在滚动容器之外：桌面端明细限高时它始终固定可见
+    if (el.listMore) {
+      if (hasMore) {
+        var hiddenDays = groups.length - preview.length;
+        var hiddenRows = list.length - preview.reduce(function (n, g) { return n + g.items.length; }, 0);
+        var label = recordsExpanded
+          ? '收起，只看最近 ' + (list.length - hiddenRows) + ' 条'
+          : '展开其余 ' + hiddenDays + ' 天 · ' + hiddenRows + ' 笔';
+        el.listMore.innerHTML =
+          '<button type="button" class="btn btn-more" data-toggle-list aria-controls="recordList" aria-expanded="' +
+            (recordsExpanded ? 'true' : 'false') + '">' +
+            '<span>' + label + '</span>' +
+            '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" ' +
+              'stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+          '</button>';
+        el.listMore.hidden = false;
+      } else {
+        el.listMore.innerHTML = '';
+        el.listMore.hidden = true;
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -3858,17 +3895,19 @@ html.is-dark .field select { color-scheme: dark; }
         el.entryAmount.select();
         return;
       }
-      var toggle = e.target.closest('[data-toggle-list]');
-      if (toggle) {
-        recordsExpanded = !recordsExpanded;
-        renderList();
-        var next = el.recordList.querySelector('[data-toggle-list]');
-        if (next) next.focus({ preventScroll: true });
-        return;
-      }
       var row = e.target.closest('.row');
       if (row) openEditor(row.dataset.id);
     });
+    if (el.listMore) {
+      el.listMore.addEventListener('click', function (e) {
+        var toggle = e.target.closest('[data-toggle-list]');
+        if (!toggle) return;
+        recordsExpanded = !recordsExpanded;
+        renderList();
+        var next = el.listMore.querySelector('[data-toggle-list]');
+        if (next) next.focus({ preventScroll: true });
+      });
+    }
     el.recordList.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       var row = e.target.closest('.row');

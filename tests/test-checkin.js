@@ -9,8 +9,8 @@ const os = require('os');
 const path = require('path');
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const APP = pathToFileURL(path.join(__dirname, '小账本-增加签到版本.html')).href;
-const SHOT_DIR = path.join(__dirname, 'shots');
+const APP = pathToFileURL(path.join(__dirname, '..', 'dist', '小账本-增加签到版本.html')).href;
+const SHOT_DIR = path.join(__dirname, '..', 'shots');
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -557,7 +557,30 @@ async function addEntry(page, amount, cat, date) {
   await page.locator('#checkinCard').screenshot({ path: path.join(SHOT_DIR, 'checkin-desktop-light.png') });
   await page.screenshot({ path: path.join(SHOT_DIR, 'page-light.png'), fullPage: true });
 
-  console.log('\n[26] 控制台错误');
+  console.log('\n[26] 日期与时间排序（最新在前）');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.evaluate((list) => localStorage.setItem('xiaozhangben.v1', JSON.stringify({ v: 3, entries: list, checkins: [] })), [
+    { id: 'so1', amount: 10, date: dayAdd(-1), time: '09:00', category: 'food', note: '', createdAt: 1 },
+    { id: 'so2', amount: 20, date: dayAdd(-1), time: '21:00', category: 'food', note: '', createdAt: 2 },
+    { id: 'so3', amount: 30, date: dayAdd(0), time: '08:00', category: 'food', note: '', createdAt: 3 },
+    { id: 'so4', amount: 40, date: dayAdd(0), time: '22:00', category: 'food', note: '', createdAt: 4 }
+  ]);
+  await page.reload();
+  await page.click('.chip[data-range="all"]');
+  await page.waitForTimeout(200);
+
+  const dayGroups = await page.evaluate(() => Array.from(document.querySelectorAll('.day-group')).map((g) => ({
+    total: g.querySelector('.d-total').textContent.trim(),
+    times: Array.from(g.querySelectorAll('.row-sub')).map((x) => x.textContent.trim())
+  })));
+  eq('两天各成一组', dayGroups.length, 2);
+  eq('今天排在前面（30+40）', dayGroups[0] && dayGroups[0].total, '¥70.00');
+  eq('昨天排在后面（10+20）', dayGroups[1] && dayGroups[1].total, '¥30.00');
+  eq('同一天内时间倒序', dayGroups[0] && dayGroups[0].times, ['22:00', '08:00']);
+  eq('前一天时间也倒序', dayGroups[1] && dayGroups[1].times, ['21:00', '09:00']);
+
+  console.log('\n[27] 控制台错误');
   eq('零 JS 报错', errors, []);
 
   await browser.close();

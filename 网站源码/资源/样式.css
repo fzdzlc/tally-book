@@ -1308,6 +1308,24 @@ html.is-dark .field select { color-scheme: dark; }
 }
 .toast.warn { background: #6f4512; }
 .toast.bad { background: #7d2b20; }
+.toast.has-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+.toast-action {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 255, 255, .42);
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, .12);
+  color: #fffaf2;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.toast-action:hover { background: rgba(255, 255, 255, .2); }
 @keyframes toastIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }

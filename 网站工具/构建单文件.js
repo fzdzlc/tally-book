@@ -1,7 +1,7 @@
 /* ==========================================================================
-   构建单文件版：把 src/index.html + src/assets/* 合并成一个自包含的 HTML
-   用法：node tools/build-standalone.js
-   产物：dist/小账本-增加签到版本.html（可直接单独复制到任意位置，双击即用）
+   构建单文件版：把 网站源码/页面.html + 网站源码/资源/* 合并成一个自包含的 HTML
+   用法：node 网站工具/构建单文件.js
+   产物：网站成品/小账本.html（可直接单独复制到任意位置，双击即用）
    ========================================================================== */
 'use strict';
 
@@ -9,9 +9,9 @@ var fs = require('fs');
 var path = require('path');
 
 var ROOT = path.resolve(__dirname, '..');
-var SRC = path.join(ROOT, 'src');     // 源码：index.html + assets/
-var DIST = path.join(ROOT, 'dist');   // 产物：单文件 HTML
-var OUT_NAME = '小账本-增加签到版本.html';
+var SRC = path.join(ROOT, '网站源码');     // 源码：页面.html + 资源/
+var DIST = path.join(ROOT, '网站成品');   // 产物：单文件 HTML
+var OUT_NAME = '小账本.html';
 
 function read(rel) {
   return fs.readFileSync(path.join(SRC, rel), 'utf8');
@@ -22,22 +22,22 @@ function escapeForInlineScript(code) {
   return code.replace(/<\/script/gi, '<\\/script');
 }
 
-var html = read('index.html');
-var css = read('assets/style.css');
-var appJs = read('assets/app.js');
+var html = read('页面.html');
+var css = read('资源/样式.css');
+var appJs = read('资源/脚本.js');
 
 var report = [];
 
 // 1) 内联样式表
-var linkRe = /<link rel="stylesheet" href="assets\/style\.css">/;
-if (!linkRe.test(html)) throw new Error('未找到样式表引用，index.html 结构可能已变更');
+var linkRe = /<link rel="stylesheet" href="资源\/样式\.css">/;
+if (!linkRe.test(html)) throw new Error('未找到样式表引用，页面.html 结构可能已变更');
 html = html.replace(linkRe, function () {
-  report.push('style.css  → 内联 <style>');
-  return '<style>\n/* ---- assets/style.css ---- */\n' + css + '\n</style>';
+  report.push('资源/样式.css  → 内联 <style>');
+  return '<style>\n/* ---- 资源/样式.css ---- */\n' + css + '\n</style>';
 });
 
 // 2) 内联脚本
-['assets/app.js'].forEach(function (file) {
+['资源/脚本.js'].forEach(function (file) {
   var code = appJs;
   var re = new RegExp('<script src="' + file.replace(/[./]/g, '\\$&') + '"></script>');
   if (!re.test(html)) throw new Error('未找到脚本引用：' + file);
@@ -58,14 +58,14 @@ if (guardRe.test(html)) {
 
 // 4) 顶部加生成说明
 html = html.replace('<!DOCTYPE html>',
-  '<!DOCTYPE html>\n<!-- 单文件版：由 tools/build-standalone.js 自动生成，请勿直接编辑。\n' +
-  '     源文件：index.html + assets/style.css + assets/app.js\n' +
-  '     重新构建：node tools/build-standalone.js -->');
+  '<!DOCTYPE html>\n<!-- 单文件版：由 网站工具/构建单文件.js 自动生成，请勿直接编辑。\n' +
+  '     源文件：网站源码/页面.html + 网站源码/资源/样式.css + 网站源码/资源/脚本.js\n' +
+  '     重新构建：node 网站工具/构建单文件.js -->');
 
 // 5) 产物自检
-var leftovers = html.match(/="assets\//g) || [];
+var leftovers = html.match(/="(?:assets|资源)\//g) || [];
 if (leftovers.length) {
-  throw new Error('仍存在 assets 外链引用，构建失败：' + leftovers.length + ' 处');
+  throw new Error('仍存在资源外链引用，构建失败：' + leftovers.length + ' 处');
 }
 
 if (!fs.existsSync(DIST)) fs.mkdirSync(DIST, { recursive: true });

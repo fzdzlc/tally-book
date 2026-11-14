@@ -7,7 +7,7 @@
 <title>小账本 · 手动记账</title>
 <meta name="description" content="手动记录每日花销：填写金额、选择分类即可入账，支持按日期与类别筛选、消费统计汇总、每日签到与条目修正。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="资源/样式.css">
 <script>
 /* 主题预置：在首屏绘制前套用已保存的主题，避免刷新时闪一下默认色。
    逻辑与 app.js 里的 theme 模块保持一致；这里只做"读并落地"，不做颜色推导。 */
@@ -156,7 +156,7 @@
 
     <dl class="hero-metrics">
       <div><dt>笔数</dt><dd><span id="heroCount">0</span> 笔</dd></div>
-      <div id="heroAvgCell"><dt>日均</dt><dd id="heroAvg">¥0.00</dd></div>
+      <div id="heroAvgCell"><dt>记账日均</dt><dd id="heroAvg">¥0.00</dd></div>
       <div><dt>最大单笔</dt><dd id="heroMax">¥0.00</dd></div>
     </dl>
   </section>
@@ -260,7 +260,7 @@
           <ul class="legend" id="legend"></ul>
         </div>
         <div class="bar-block">
-          <h3 id="barsTitle">近 14 天</h3>
+          <h3 id="barsTitle">本月趋势</h3>
           <div class="bars" id="bars"></div>
         </div>
       </section>
@@ -317,7 +317,7 @@
             <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
             <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
             <li>当天记下任意一笔就算完成签到，同一天记多笔也只算一次。</li>
-            <li>顶部「日均」= 所选月份支出 ÷ 该月签到天数，算的是记账那几天的平均花销；该月没签到时显示 —。</li>
+            <li>顶部「记账日均」= 所选月份支出 ÷ 该月实际有消费记录的天数；该月没有消费记录时显示 —。</li>
             <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
             <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
             <li>记错了点明细里那一行，就能改金额、分类或日期。</li>
@@ -391,11 +391,11 @@
 
 <noscript><p class="wrap">此页面需要启用 JavaScript 才能使用。</p></noscript>
 
-<script src="assets/app.js"></script>
+<script src="资源/脚本.js"></script>
 <script id="asset-guard">
 /* 资源自检
-   本页依赖同目录下的 assets/style.css 与 assets/app.js。
-   如果 index.html 被单独复制/拖到别处（assets 没跟过来），页面会退化成没有样式的纯文本，
+   本页依赖同目录下的 资源/样式.css 与 资源/脚本.js。
+   如果 页面.html 被单独复制/拖到别处（资源文件夹没跟过来），页面会退化成没有样式的纯文本，
    很容易被误认为"文件坏了"或"数据丢了"。这里直接说明原因。
    注意：打包单文件版时这段会被构建脚本整段移除（单文件内联后不存在资源缺失）。 */
 (function () {
@@ -406,8 +406,8 @@
     if (cssOk && jsOk) return;
 
     var missing = [];
-    if (!cssOk) missing.push('assets/style.css');
-    if (!jsOk) missing.push('assets/app.js');
+    if (!cssOk) missing.push('资源/样式.css');
+    if (!jsOk) missing.push('资源/脚本.js');
 
     var here = decodeURIComponent(location.pathname).replace(/^\//, '').replace(/[^/\\]*$/, '');
     var box = document.createElement('div');

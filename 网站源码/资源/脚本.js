@@ -309,18 +309,40 @@
    * Toast
    * ------------------------------------------------------------------ */
 
-  function toast(msg, type) {
-    if (!el.toastWrap) return;
+  function toast(msg, type, action) {
+    if (!el.toastWrap) return null;
     var node = document.createElement('div');
+    var closed = false;
+
     node.className = 'toast' + (type ? ' ' + type : '');
     node.textContent = msg;
-    el.toastWrap.appendChild(node);
-    setTimeout(function () {
+
+    function close() {
+      if (closed) return;
+      closed = true;
       node.style.transition = 'opacity .2s, transform .2s';
       node.style.opacity = '0';
       node.style.transform = 'translateY(6px)';
       setTimeout(function () { node.remove(); }, 220);
-    }, 2600);
+    }
+
+    // 删除等操作给一个短暂的反悔窗口：toast 里带一个可点击的按钮
+    if (action && action.label) {
+      node.classList.add('has-action');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action';
+      btn.textContent = action.label;
+      btn.addEventListener('click', function () {
+        close();
+        if (typeof action.onClick === 'function') action.onClick();
+      });
+      node.appendChild(btn);
+    }
+
+    el.toastWrap.appendChild(node);
+    setTimeout(close, action && action.label ? 6000 : 2600);
+    return node;
   }
 
   /* ------------------------------------------------------------------ *
@@ -810,7 +832,9 @@
     var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
     var max = list.reduce(function (s, e) { return Math.max(s, Number(e.amount) || 0); }, 0);
 
-    var signed = checkinDaysInMonth(selectedMonth());
+    // 日均按"实际有消费记录的自然日"算，而不是签到天数：
+    // 删除记录、导入不带签到历史的备份后，两套数据可能不同步。
+    var spentDays = entryDaysInMonth(selectedMonth());
 
     // 环比上月：同样按自然月区间取数
     var prevBounds = monthBounds(shiftMonth(month, -1));
@@ -827,14 +851,14 @@
     }
     el.heroAmount.textContent = money(total);
     el.heroCount.textContent = String(list.length);
-    el.heroAvg.textContent = signed.days ? money(total / signed.days) : '—';
+    el.heroAvg.textContent = spentDays.days ? money(total / spentDays.days) : '—';
     el.heroMax.textContent = money(max);
     if (el.heroAvgCell) {
       var scopeText = isCurrent ? '本月' : monthLabel(month);
-      el.heroAvgCell.title = signed.days
-        ? scopeText + '支出 ' + money(total) + ' ÷ ' + (isCurrent ? '本月' : '该月') + '签到 ' +
-          signed.days + ' 天 = 日均 ' + money(total / signed.days)
-        : scopeText + '还没有签到，暂时算不出日均';
+      el.heroAvgCell.title = spentDays.days
+        ? scopeText + '支出 ' + money(total) + ' ÷ ' + (isCurrent ? '本月' : '该月') + '记账 ' +
+          spentDays.days + ' 天 = 记账日均 ' + money(total / spentDays.days)
+        : scopeText + '还没有消费记录，暂时算不出记账日均';
     }
 
     if (el.heroDeltaValue) {
@@ -1082,7 +1106,7 @@
         }).join('')
       : '<li class="l-name" style="color:var(--muted)">暂无数据</li>';
 
-    renderBars();
+    renderBars(list);
   }
 
   function drawDonut(items, total) {
@@ -1119,67 +1143,197 @@
         escapeHTML(items.length ? items[0].name : '') + '</text>';
   }
 
-  function renderBars() {
-    // 看月份时按周聚合（4–5 根，侧栏 330px 下才读得清）；快捷范围仍画近 14 天
-    var monthMode = state.filter.range === 'month';
-    var buckets = [];
-    var i;
+  function dayShort(iso) {
+    var p = String(iso).split('-');
+    return Number(p[1]) + '/' + Number(p[2]);
+  }
 
-    if (monthMode) {
+  function dayFull(iso) {
+    var p = String(iso).split('-');
+    return Number(p[1]) + '月' + Number(p[2]) + '日';
+  }
+
+  function barBucket(label, from, to, title) {
+    return { label: label, from: from, to: to, title: title, value: 0 };
+  }
+
+  function renderBars(listArg) {
+    // 趋势图必须和当前筛选共用同一份数据，否则会出现"环形图变了、柱子没变"。
+    // 分桶跟随范围：按月=周，近7天=日，近30天=5天一组，自定义/全部自动选日/周/月。
+    var list = listArg || getFiltered();
+    var range = state.filter.range;
+    var buckets = [];
+    var title = '';
+    var i, from, to;
+
+    function addDaily(startIso, days) {
+      for (var k = 0; k < days; k++) {
+        var iso = dayAdd(startIso, k);
+        buckets.push(barBucket(dayShort(iso), iso, iso, dayFull(iso)));
+      }
+    }
+
+    function addWeekly(startIso, endIso) {
+      var cursor = startIso;
+      while (cursor <= endIso) {
+        var last = dayAdd(cursor, 6);
+        if (last > endIso) last = endIso;
+        buckets.push(barBucket(
+          dayShort(cursor),
+          cursor,
+          last,
+          dayFull(cursor) + '–' + dayFull(last)
+        ));
+        cursor = dayAdd(last, 1);
+      }
+    }
+
+    function addMonthly(startYm, endYm) {
+      var cursor = startYm;
+      while (cursor <= endYm) {
+        var p = cursor.split('-');
+        var y = Number(p[0]), mo = Number(p[1]);
+        var lastDay = new Date(y, mo, 0).getDate();
+        buckets.push(barBucket(
+          String(mo),
+          cursor + '-01',
+          cursor + '-' + pad2(lastDay),
+          y + '年' + mo + '月'
+        ));
+        cursor = shiftMonth(cursor, 1);
+      }
+    }
+
+    function addQuarterly(startYm, endYm) {
+      var startQ = Number(startYm.slice(0, 4)) * 4 + Math.floor((Number(startYm.slice(5, 7)) - 1) / 3);
+      var endQ = Number(endYm.slice(0, 4)) * 4 + Math.floor((Number(endYm.slice(5, 7)) - 1) / 3);
+      for (var q = startQ; q <= endQ; q++) {
+        var y = Math.floor(q / 4);
+        var qi = q % 4;
+        var m0 = qi * 3 + 1;
+        var lastDay = new Date(y, m0 + 2, 0).getDate();
+        buckets.push(barBucket(
+          'Q' + (qi + 1),
+          y + '-' + pad2(m0) + '-01',
+          y + '-' + pad2(m0 + 2) + '-' + pad2(lastDay),
+          y + '年第' + (qi + 1) + '季度'
+        ));
+      }
+    }
+
+    function addYearly(startYm, endYm) {
+      for (var y = Number(startYm.slice(0, 4)); y <= Number(endYm.slice(0, 4)); y++) {
+        buckets.push(barBucket(String(y), y + '-01-01', y + '-12-31', y + '年'));
+      }
+    }
+
+    if (range === 'month') {
       var monthKey = selectedMonth();
       var p = monthKey.split('-');
       var y = Number(p[0]), mo = Number(p[1]);
       var last = new Date(y, mo, 0).getDate();
       var weeks = Math.ceil(last / 7);
       for (i = 0; i < weeks; i++) {
-        var from = i * 7 + 1;
-        var to = Math.min(last, from + 6);
-        buckets.push({
-          label: from + '-' + to,
-          from: from,
-          to: to,
-          value: 0,
-          title: mo + '月' + from + (to > from ? '–' + to : '') + '日'
-        });
+        var fromDay = i * 7 + 1;
+        var toDay = Math.min(last, fromDay + 6);
+        buckets.push(barBucket(
+          fromDay + '-' + toDay,
+          monthKey + '-' + pad2(fromDay),
+          monthKey + '-' + pad2(toDay),
+          y + '年' + mo + '月' + fromDay + (toDay > fromDay ? '–' + toDay : '') + '日'
+        ));
       }
-      state.entries.forEach(function (e) {
-        var d = entryDate(e);
-        if (!d || d.slice(0, 7) !== monthKey) return;
-        var day = Number(d.slice(8, 10));
-        var wi = Math.min(weeks - 1, Math.floor((day - 1) / 7));
-        buckets[wi].value += Number(e.amount) || 0;
-      });
-      if (el.barsTitle) el.barsTitle.textContent = monthLabel(monthKey) + '按周支出';
+      title = monthLabel(monthKey) + '按周支出';
+    } else if (range === '7') {
+      addDaily(dayAdd(todayISO(), -6), 7);
+      title = '近 7 天按日支出';
+    } else if (range === '30') {
+      var start30 = dayAdd(todayISO(), -29);
+      for (i = 0; i < 6; i++) {
+        from = dayAdd(start30, i * 5);
+        to = dayAdd(from, 4);
+        buckets.push(barBucket(dayShort(from), from, to, dayFull(from) + '–' + dayFull(to)));
+      }
+      title = '近 30 天支出（5 天一组）';
+    } else if (range === 'custom') {
+      from = state.filter.from;
+      to = state.filter.to;
+      if (!isISODate(from) || !isISODate(to) || from > to) {
+        from = dayAdd(todayISO(), -13);
+        to = todayISO();
+      }
+      var span = dayDiff(from, to) + 1;
+      if (span <= 14) {
+        addDaily(from, span);
+        title = '自定义范围按日支出';
+      } else if (span <= 90) {
+        addWeekly(from, to);
+        title = '自定义范围按周支出';
+      } else {
+        addMonthly(from.slice(0, 7), to.slice(0, 7));
+        title = '自定义范围按月支出';
+      }
     } else {
-      for (i = 13; i >= 0; i--) {
-        var dd = shiftDay(-i);
-        buckets.push({ iso: toISO(dd), label: String(dd.getDate()), value: 0, title: toISO(dd) });
-      }
-      var idx = {};
-      buckets.forEach(function (b) { idx[b.iso] = b; });
+      // 「全部」用账本的时间跨度做横轴；筛选没命中记录时也保留原来的轴，避免图表突然消失
+      var min = '', max = '';
       state.entries.forEach(function (e) {
         var d = entryDate(e);
-        if (idx[d]) idx[d].value += Number(e.amount) || 0;
+        if (!d) return;
+        if (!min || d < min) min = d;
+        if (!max || d > max) max = d;
       });
-      if (el.barsTitle) el.barsTitle.textContent = '近 14 天';
+      if (!min) {
+        min = todayISO().slice(0, 7) + '-01';
+        max = todayISO();
+      }
+      var startYm = min.slice(0, 7);
+      var endYm = max.slice(0, 7);
+      var monthSpan = (Number(endYm.slice(0, 4)) - Number(startYm.slice(0, 4))) * 12 +
+        (Number(endYm.slice(5, 7)) - Number(startYm.slice(5, 7))) + 1;
+      if (monthSpan <= 18) {
+        addMonthly(startYm, endYm);
+        title = '全部记录按月支出';
+      } else if (monthSpan <= 48) {
+        addQuarterly(startYm, endYm);
+        title = '全部记录按季度支出';
+      } else {
+        addYearly(startYm, endYm);
+        title = '全部记录按年支出';
+      }
     }
 
+    if (state.filter.cats.length || state.filter.q.trim()) title += ' · 已筛选';
+
+    list.forEach(function (e) {
+      var d = entryDate(e);
+      if (!d) return;
+      for (var k = 0; k < buckets.length; k++) {
+        if (d >= buckets[k].from && d <= buckets[k].to) {
+          buckets[k].value += Number(e.amount) || 0;
+          break;
+        }
+      }
+    });
+
+    if (!buckets.length) buckets.push(barBucket('—', todayISO(), todayISO(), '暂无记录'));
+
+    var top = buckets.reduce(function (a, b) { return b.value > a.value ? b : a; }, buckets[0]);
+    if (el.barsTitle) el.barsTitle.textContent = title;
     if (el.bars) {
-      el.bars.classList.toggle('is-month', monthMode);
-      var top = buckets.reduce(function (a, b) { return b.value > a.value ? b : a; }, buckets[0]);
+      el.bars.classList.toggle('is-month', buckets.length <= 6);
       el.bars.setAttribute('role', 'img');
-      el.bars.setAttribute('aria-label', monthMode
-        ? monthLabel(selectedMonth()) + '按周支出，共 ' + buckets.length + ' 周，最高 ' + top.title + ' ' + money(top.value)
-        : '近 14 天支出，最高 ' + top.title + ' ' + money(top.value));
+      el.bars.setAttribute('aria-label',
+        title + '，共 ' + buckets.length + ' 组，最高 ' + top.title + ' ' + money(top.value));
     }
 
-    var max = buckets.reduce(function (m, b) { return Math.max(m, b.value); }, 0);
+    var maxValue = buckets.reduce(function (m, b) { return Math.max(m, b.value); }, 0);
     // 平方根比例尺：大额不会把日常小额压成一条线
-    var scale = max > 0 ? Math.sqrt(max) : 1;
+    var scale = maxValue > 0 ? Math.sqrt(maxValue) : 1;
     el.bars.innerHTML = buckets.map(function (b) {
       var h = b.value > 0 ? Math.max(7, Math.round((Math.sqrt(b.value) / scale) * 100)) : 3;
       var cls = b.value > 0 ? '' : ' zero';
-      return '<div class="bar' + cls + '" title="' + b.title + '：' + money(b.value) + '">' +
+      return '<div class="bar' + cls + '" data-value="' + b.value.toFixed(2) +
+        '" title="' + b.title + '：' + money(b.value) + '">' +
         '<i style="height:' + h + '%"></i><span>' + b.label + '</span></div>';
     }).join('');
   }
@@ -1304,16 +1458,20 @@
 
   function checkinSummary() { return summarize(state.checkins); }
 
-  /* ---- 本月签到天数 ----
-     日均 = 本月支出 ÷ 本月签到天数：分母是"这个月真正记过账的天数"，
-     所以算出的是"记账当天的平均花销"，比除以自然日更贴近实际。
-     只统计本月、且不晚于今天 的签到；本月没签到时不算（显示 —）。 */
-  function checkinDaysInMonth(ym) {
+  /* ---- 本月实际记账天数 ----
+     日均 = 本月支出 ÷ 本月有消费记录的自然日数。
+     直接数 entries 里的日期，不依赖签到数据；这样删除记录或导入
+     不带签到历史的备份后，日均仍然和账目保持一致。 */
+  function entryDaysInMonth(ym) {
     var month = ym || selectedMonth();
-    var today = todayISO();
-    var days = normalizeCheckins(state.checkins).filter(function (d) {
-      return d.slice(0, 7) === month && d <= today;
-    }).length;
+    var seen = {};
+    var days = 0;
+    state.entries.forEach(function (e) {
+      var d = entryDate(e);
+      if (!d || d.slice(0, 7) !== month || seen[d]) return;
+      seen[d] = true;
+      days++;
+    });
     return { days: days, month: month };
   }
 
@@ -1824,11 +1982,34 @@
     var title = entry.merchant || entry.note || (CAT_MAP[entry.category] || CAT_MAP.other).name;
     if (!window.confirm('确定删除这条记录？\n' + entry.date + ' ' + title + ' ' + money(entry.amount))) return;
 
+    var snapshot = JSON.parse(JSON.stringify(entry));
     state.entries = state.entries.filter(function (e) { return e.id !== id; });
-    save();
+    if (!save()) {
+      state.entries.push(snapshot);
+      renderAll();
+      return;
+    }
     closeEditor();
     renderAll();
-    toast('已删除');
+    toast('已删除 ' + money(snapshot.amount), '', {
+      label: '撤销',
+      onClick: function () {
+        // 撤销前再查一次 id，避免等待期间又导入/新建了同 id 的记录
+        var exists = state.entries.some(function (e) { return e.id === snapshot.id; });
+        if (exists) {
+          toast('这条记录已经存在，无法撤销', 'warn');
+          return;
+        }
+        state.entries.push(snapshot);
+        if (!save()) {
+          state.entries.pop();
+          toast('撤销失败：本地存储不可用', 'bad');
+          return;
+        }
+        renderAll();
+        toast('已撤销删除');
+      }
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -1860,45 +2041,99 @@
     reader.onload = function () {
       try {
         var data = JSON.parse(String(reader.result));
-        var incoming = Array.isArray(data) ? data : (data.entries || []);
-        if (!Array.isArray(incoming)) throw new Error('文件格式不正确');
+        if (!data || typeof data !== 'object') throw new Error('文件格式不正确');
+        var incoming = Array.isArray(data) ? data : data.entries;
+        if (!Array.isArray(incoming)) throw new Error('文件里没有 entries 数组');
         var today = todayISO();
         var exist = {};
-        state.entries.forEach(function (e) { exist[e.id] = true; });
-        var added = 0;
-        var touchToday = false;
+        state.entries.forEach(function (e) {
+          if (e && e.id !== undefined && e.id !== null) exist[String(e.id)] = true;
+        });
+        var beforeEntries = state.entries.slice();
+        var beforeCheckins = state.checkins.slice();
+        var report = { added: 0, duplicate: 0, invalid: 0, repaired: 0, touchToday: false };
+
         incoming.forEach(function (e) {
-          if (!e || !e.id || exist[e.id]) return;
+          if (!e || typeof e !== 'object') {
+            report.invalid++;
+            return;
+          }
+          var id = e.id === undefined || e.id === null ? '' : String(e.id).trim();
+          if (!id) {
+            report.invalid++;
+            return;
+          }
+          if (exist[id]) {
+            report.duplicate++;
+            return;
+          }
           var amt = Number(e.amount);
-          if (!isFinite(amt) || amt <= 0) return;
-          var date = e.date || today;
+          if (!isFinite(amt) || amt <= 0) {
+            report.invalid++;
+            return;
+          }
+
+          // 日期统一转成 YYYY-MM-DD；缺日期按今天导入，无法识别的日期直接拒绝。
+          var parsed = parseEntryDate(e.date);
+          var date = '';
+          if (parsed.ok) {
+            date = parsed.date;
+            if (String(e.date == null ? '' : e.date).trim() !== date) report.repaired++;
+          } else if (parsed.reason === 'missing') {
+            date = today;
+            report.repaired++;
+          } else {
+            report.invalid++;
+            return;
+          }
+
+          var time = String(e.time == null ? '' : e.time).trim();
+          if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
+          var created = Number(e.createdAt);
+          if (!isFinite(created) || created <= 0) created = Date.now();
+
           state.entries.push({
-            id: e.id,
+            id: id,
             amount: Math.round(amt * 100) / 100,
-            merchant: e.merchant || '',
+            merchant: String(e.merchant == null ? '' : e.merchant).trim(),
             date: date,
-            time: e.time || '',
+            time: time,
             category: CAT_MAP[e.category] ? e.category : 'other',
-            note: e.note || '',
+            note: String(e.note == null ? '' : e.note).trim(),
             source: 'manual',
             edited: !!e.edited,
-            createdAt: e.createdAt || Date.now()
+            createdAt: created
           });
-          exist[e.id] = true;
-          added++;
-          if (date === today) touchToday = true;
+          exist[id] = true;
+          report.added++;
+          if (date === today) report.touchToday = true;
         });
 
         // 备份自带签到历史就一并合并（按日期去重，不会重复计数）
+        var mergedCheckins = 0;
         if (data && Array.isArray(data.checkins)) {
+          var beforeCheckinCount = state.checkins.length;
           state.checkins = normalizeCheckins(state.checkins.concat(data.checkins));
+          mergedCheckins = state.checkins.length - beforeCheckinCount;
         }
         // 导入的记录里确实有今天的账 → 今天也算签到
-        var ck = touchToday ? recordCheckin() : { isNew: false };
+        var ck = report.touchToday ? recordCheckin() : { isNew: false };
 
-        save();
+        if ((report.added || mergedCheckins || ck.isNew) && !save()) {
+          state.entries = beforeEntries;
+          state.checkins = beforeCheckins;
+          renderAll();
+          return;
+        }
         renderAll();
-        toast(added ? '已导入 ' + added + ' 条记录' : '没有新增记录（可能已存在）');
+
+        var msg = report.added ? '已导入 ' + report.added + ' 条记录' : '没有新增记录';
+        var extra = [];
+        if (report.duplicate) extra.push('跳过 ' + report.duplicate + ' 条重复');
+        if (report.invalid) extra.push('跳过 ' + report.invalid + ' 条异常');
+        if (report.repaired) extra.push('修正 ' + report.repaired + ' 条日期');
+        if (mergedCheckins) extra.push('合并 ' + mergedCheckins + ' 天签到');
+        toast(msg + (extra.length ? ' · ' + extra.join(' · ') : ''), report.invalid ? 'warn' : '');
         if (ck.isNew) {
           toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
           flashCheckin();

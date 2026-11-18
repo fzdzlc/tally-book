@@ -168,7 +168,7 @@
       <section class="card entry-card" aria-labelledby="entryTitle">
         <div class="card-head">
           <h2 id="entryTitle">记一笔</h2>
-          <p class="card-sub">填金额、选分类，即可入账</p>
+          <p class="card-sub">填金额、选分类，即可入账 · 金额支持加减</p>
         </div>
 
         <form class="entry-form" id="entryForm" novalidate autocomplete="off">
@@ -176,7 +176,8 @@
             <div class="amount-field">
               <span class="amount-cur" aria-hidden="true">¥</span>
               <input type="text" id="entryAmount" inputmode="decimal" autocomplete="off"
-                     placeholder="0.00" aria-label="金额" maxlength="12">
+                     placeholder="0.00" aria-label="金额，支持加减算式" maxlength="40">
+              <span class="amount-eq" id="amountEq" hidden></span>
             </div>
             <button type="submit" class="btn btn-primary" id="btnSaveEntry">保存</button>
           </div>
@@ -314,6 +315,7 @@
           <summary>记账小提示</summary>
           <ol>
             <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
+            <li>金额可以直接算加减，例如输入 <code>12+8-3</code>，输入框右侧会显示结果，失焦或保存时自动结算。</li>
             <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
             <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
             <li>当天记下任意一笔就算完成签到，同一天记多笔也只算一次。</li>

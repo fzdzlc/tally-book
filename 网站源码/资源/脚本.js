@@ -235,6 +235,7 @@
 
     el.entryForm = $('#entryForm');
     el.entryAmount = $('#entryAmount');
+    el.amountEq = $('#amountEq');
     el.catPicker = $('#catPicker');
     el.entryDate = $('#entryDate');
     el.entryNote = $('#entryNote');
@@ -1832,35 +1833,119 @@
     el.entryTip.className = 'entry-tip' + (type ? ' ' + type : '');
   }
 
-  // 只允许数字与一个小数点，最多两位小数
-  function sanitizeAmount(raw) {
-    var s = String(raw == null ? '' : raw).replace(/[^\d.]/g, '');
-    var dot = s.indexOf('.');
-    if (dot >= 0) {
-      s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '');
-      var parts = s.split('.');
-      s = parts[0] + '.' + (parts[1] || '').slice(0, 2);
-    }
-    if (s.length > 9) s = s.slice(0, 9);
-    return s;
+  // 中文输入法容易打出全角数字与符号，先统一成半角
+  function normalizeAmountText(raw) {
+    return String(raw == null ? '' : raw)
+      .replace(/[０-９]/g, function (ch) {
+        return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+      })
+      .replace(/＋/g, '+')
+      .replace(/[－−]/g, '-')
+      .replace(/[．。]/g, '.');
   }
 
-  function parseAmount(raw) {
-    var s = String(raw || '').trim();
-    if (!s) return null;
-    var v = Number(s);
-    if (!isFinite(v) || v <= 0) return null;
-    if (v > 1000000) return null;
-    return Math.round(v * 100) / 100;
+  // 金额允许用加减号连成算式（如 12+8-3）。这里只做语法解析，
+  // 用"分"累加，避免 0.1+0.2 这类浮点误差；范围是否有效由调用方判断。
+  function calcAmount(raw) {
+    var s = normalizeAmountText(raw).trim();
+    if (!s) return { ok: false, reason: 'empty' };
+    if (!/^\d+(?:\.\d{0,2})?(?:[+-]\d+(?:\.\d{0,2})?)*$/.test(s)) {
+      return { ok: false, reason: 'syntax' };
+    }
+
+    var tokens = s.split(/([+-])/);
+    var cents = 0;
+    var sign = 1;
+    for (var i = 0; i < tokens.length; i++) {
+      if (i % 2 === 1) {
+        sign = tokens[i] === '-' ? -1 : 1;
+      } else {
+        cents += sign * Math.round(Number(tokens[i]) * 100);
+      }
+    }
+    return { ok: true, value: cents / 100, hasOp: tokens.length > 1 };
+  }
+
+  // 只允许数字、加减号和每个数一个小数点；每个数最多两位小数、七位整数
+  function sanitizeAmount(raw) {
+    var s = normalizeAmountText(raw).replace(/[^\d.+-]/g, '');
+    var out = '';
+    var num = '';
+    var hasDot = false;
+    var decimals = 0;
+    var intDigits = 0;
+
+    function flush() {
+      if (num === '.') num = '0.';
+      out += num;
+      num = '';
+      hasDot = false;
+      decimals = 0;
+      intDigits = 0;
+    }
+
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === '+' || ch === '-') {
+        if (!num) {
+          // 开头符号丢弃；连续符号时以后一个为准
+          if (out) out = out.slice(0, -1) + ch;
+          continue;
+        }
+        flush();
+        out += ch;
+        continue;
+      }
+      if (ch === '.') {
+        if (hasDot) continue;
+        hasDot = true;
+        num += ch;
+        continue;
+      }
+      if (hasDot) {
+        if (decimals >= 2) continue;
+        decimals++;
+      } else {
+        if (intDigits >= 7) continue;
+        intDigits++;
+      }
+      num += ch;
+    }
+    flush();
+    if (out.length > 40) out = out.slice(0, 40);
+    return out;
+  }
+
+  // 算式有结果时在金额右侧给一个即时预览；普通数字不显示，保持界面安静
+  function updateAmountPreview() {
+    if (!el.amountEq) return;
+    var r = calcAmount(el.entryAmount ? el.entryAmount.value : '');
+    if (!r.ok || !r.hasOp) {
+      el.amountEq.hidden = true;
+      el.amountEq.textContent = '';
+      el.amountEq.classList.remove('is-bad');
+      return;
+    }
+    el.amountEq.textContent = '= ' + money(r.value);
+    el.amountEq.classList.toggle('is-bad', !(r.value > 0 && r.value <= 1000000));
+    el.amountEq.hidden = false;
   }
 
   function saveEntry() {
-    var amount = parseAmount(el.entryAmount ? el.entryAmount.value : '');
-    if (amount === null) {
-      setEntryTip('请输入大于 0 的金额', 'bad');
+    var check = calcAmount(el.entryAmount ? el.entryAmount.value : '');
+    if (!check.ok) {
+      setEntryTip(check.reason === 'empty'
+        ? '请输入金额，或输入如 12+8-3 的算式'
+        : '算式不完整：加减号两侧都要有数字', 'bad');
       if (el.entryAmount) { el.entryAmount.focus(); el.entryAmount.select(); }
       return;
     }
+    if (!(check.value > 0 && check.value <= 1000000)) {
+      setEntryTip('算式结果需要大于 0 且不超过 ¥1,000,000', 'bad');
+      if (el.entryAmount) { el.entryAmount.focus(); el.entryAmount.select(); }
+      return;
+    }
+    var amount = Math.round(check.value * 100) / 100;
     if (!state.entryCat) {
       setEntryTip('请选择一个分类', 'bad');
       if (el.catPicker) {
@@ -1903,6 +1988,7 @@
 
     // 重置：金额与备注清空，分类和日期保留（连续记同类账更快）
     if (el.entryAmount) el.entryAmount.value = '';
+    updateAmountPreview();
     if (el.entryNote) el.entryNote.value = '';
     if (el.entryAmount) el.entryAmount.focus();
 
@@ -2155,10 +2241,22 @@
       var clean = sanitizeAmount(el.entryAmount.value);
       if (clean !== el.entryAmount.value) el.entryAmount.value = clean;
       setEntryTip('');
+      updateAmountPreview();
     });
     el.entryAmount.addEventListener('blur', function () {
-      var v = parseAmount(el.entryAmount.value);
-      if (v !== null) el.entryAmount.value = v.toFixed(2);
+      var raw = el.entryAmount.value;
+      var r = calcAmount(raw);
+      if (r.ok) {
+        if (r.value > 0 && r.value <= 1000000) {
+          el.entryAmount.value = r.value.toFixed(2);
+          setEntryTip('');
+        } else {
+          setEntryTip('算式结果需要大于 0 且不超过 ¥1,000,000', 'bad');
+        }
+      } else if (raw && r.reason === 'syntax' && /[+-]/.test(raw)) {
+        setEntryTip('算式不完整：加减号两侧都要有数字', 'bad');
+      }
+      updateAmountPreview();
     });
 
     // ---- 记一笔：分类选择 ----
@@ -2251,6 +2349,7 @@
       if (quick) {
         var q = quick.getAttribute('data-quick').split('|');
         el.entryAmount.value = q[0];
+        updateAmountPreview();
         el.entryNote.value = q[2] || '';
         state.entryCat = q[1];
         $$('.cat-pick', el.catPicker).forEach(function (b) {

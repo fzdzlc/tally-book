@@ -591,6 +591,18 @@ img { display: block; max-width: 100%; }
   color: color-mix(in srgb, var(--muted) 65%, transparent);
   font-weight: 500;
 }
+/* 算式结果：贴着金额右侧，只有输入加减号时才出现，避免平时占位 */
+.amount-eq {
+  flex: 0 0 auto;
+  align-self: center;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--brand-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: .9;
+}
+.amount-eq.is-bad { color: var(--danger); }
 
 .entry-block { display: flex; flex-direction: column; gap: 9px; }
 .entry-label { font-size: var(--fs-xs); color: var(--muted); }
@@ -1420,6 +1432,7 @@ html.is-dark .field select { color-scheme: dark; }
   .card { padding: 14px; border-radius: var(--r-md); }
   .amount-row input { font-size: 34px; }
   .amount-cur { font-size: 19px; }
+  .amount-eq { font-size: var(--fs-xs); }
   #btnSaveEntry { min-width: 84px; height: 44px; padding: 0 14px; }
 
   /* 日期与备注并排，省一行高度 */

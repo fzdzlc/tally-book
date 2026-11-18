@@ -2343,6 +2343,24 @@
       renderFiltered();
     }, 180));
 
+    // ---- 明细列表：滚到边界后把同一段滚轮手势交给整页 ----
+    el.recordList.addEventListener('wheel', function (e) {
+      if (!e.deltaY) return;
+      var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? window.innerHeight : 1);
+      var delta = e.deltaY * unit;
+      var max = Math.max(0, el.recordList.scrollHeight - el.recordList.clientHeight);
+      var next = el.recordList.scrollTop + delta;
+      if (next < 0) {
+        e.preventDefault();
+        el.recordList.scrollTop = 0;
+        window.scrollBy(0, next);
+      } else if (next > max) {
+        e.preventDefault();
+        el.recordList.scrollTop = max;
+        window.scrollBy(0, next - max);
+      }
+    }, { passive: false });
+
     // ---- 明细点击编辑 ----
     el.recordList.addEventListener('click', function (e) {
       var quick = e.target.closest('[data-quick]');

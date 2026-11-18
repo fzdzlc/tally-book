@@ -939,7 +939,6 @@ img { display: block; max-width: 100%; }
   .records .record-list {
     min-height: 0;
     overflow-y: auto;
-    overscroll-behavior: contain;
     padding-right: 4px;
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;

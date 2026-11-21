@@ -189,10 +189,13 @@
           </div>
 
           <div class="entry-row">
-            <label class="field">
-              <span>日期</span>
-              <input type="date" id="entryDate">
-            </label>
+            <div class="field">
+              <label for="entryDate">日期</label>
+              <span class="date-wrap">
+                <input type="date" id="entryDate" aria-haspopup="dialog" aria-expanded="false">
+                <button type="button" class="date-trigger" tabindex="-1" aria-hidden="true"></button>
+              </span>
+            </div>
             <label class="field grow">
               <span>备注（可选）</span>
               <input type="text" id="entryNote" maxlength="40" placeholder="例：午饭">
@@ -226,8 +229,18 @@
             <button type="button" class="chip" data-range="custom">自定义</button>
           </div>
           <div class="custom-range" id="customRange" hidden>
-            <label class="field-inline"><span>从</span><input type="date" id="dateFrom"></label>
-            <label class="field-inline"><span>到</span><input type="date" id="dateTo"></label>
+            <span class="field-inline"><label for="dateFrom">从</label>
+              <span class="date-wrap">
+                <input type="date" id="dateFrom" aria-haspopup="dialog" aria-expanded="false">
+                <button type="button" class="date-trigger" tabindex="-1" aria-hidden="true"></button>
+              </span>
+            </span>
+            <span class="field-inline"><label for="dateTo">到</label>
+              <span class="date-wrap">
+                <input type="date" id="dateTo" aria-haspopup="dialog" aria-expanded="false">
+                <button type="button" class="date-trigger" tabindex="-1" aria-hidden="true"></button>
+              </span>
+            </span>
           </div>
           <div class="search-row">
             <div class="search">
@@ -350,18 +363,36 @@
           <span>备注</span>
           <input type="text" id="mNote" maxlength="60" placeholder="选填，如：午饭">
         </label>
-        <label class="field">
-          <span>日期</span>
-          <input type="date" id="mDate">
-        </label>
-        <label class="field">
-          <span>时间</span>
-          <input type="time" id="mTime">
-        </label>
-        <label class="field">
-          <span>分类</span>
-          <select id="mCategory"></select>
-        </label>
+        <div class="field">
+          <label for="mDate">日期</label>
+          <span class="date-wrap">
+            <input type="date" id="mDate" aria-haspopup="dialog" aria-expanded="false">
+            <button type="button" class="date-trigger" tabindex="-1" aria-hidden="true"></button>
+          </span>
+        </div>
+        <div class="field">
+          <label for="mTime">时间</label>
+          <span class="time-wrap">
+            <input type="time" id="mTime" aria-haspopup="dialog" aria-expanded="false" aria-controls="timePop">
+            <button type="button" class="time-trigger" tabindex="-1" aria-hidden="true"></button>
+          </span>
+        </div>
+        <div class="field">
+          <label for="mCategoryTrigger" id="mCategoryFieldLabel">分类</label>
+          <div class="select-wrap">
+            <select id="mCategory" class="select-native" tabindex="-1" aria-hidden="true"></select>
+            <button type="button" class="select-trigger" id="mCategoryTrigger"
+                    aria-haspopup="listbox" aria-expanded="false" aria-controls="categoryPop"
+                    aria-labelledby="mCategoryFieldLabel mCategoryValue">
+              <span class="select-dot" id="mCategoryDot" aria-hidden="true"></span>
+              <span class="select-value" id="mCategoryValue">选择分类</span>
+              <svg class="select-chev" viewBox="0 0 24 24" width="15" height="15" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
     <div class="modal-foot">

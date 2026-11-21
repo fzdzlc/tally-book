@@ -285,6 +285,9 @@
     el.mDate = $('#mDate');
     el.mTime = $('#mTime');
     el.mCategory = $('#mCategory');
+    el.mCategoryTrigger = $('#mCategoryTrigger');
+    el.mCategoryValue = $('#mCategoryValue');
+    el.mCategoryDot = $('#mCategoryDot');
     el.mSave = $('#mSave');
     el.mDelete = $('#mDelete');
 
@@ -725,6 +728,961 @@
       derive: function (c) { return deriveCustom(c); },
       contrast: function (a, b) { return Math.round(contrastOf(a, b) * 100) / 100; }
     };
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 日期选择器：自绘玻璃日历
+   *   - 输入框仍是 type=date，原生输入与表单取值不变
+   *   - 透明触发层挡住浏览器原生弹层，统一走这里的日历
+   *   - 选中后派发 input/change，日期筛选等既有逻辑无需改动
+   * ------------------------------------------------------------------ */
+
+  var DATE_ICON_PREV = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
+  var DATE_ICON_NEXT = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  var DATE_WEEK = ['一', '二', '三', '四', '五', '六', '日'];
+
+  var datePicker = {
+    pop: null,
+    grid: null,
+    title: null,
+    input: null,
+    wrap: null,
+    view: null,
+    focusIso: '',
+    isOpen: false
+  };
+
+  function daysInMonth(year, month) {
+    return new Date(year, month + 1, 0).getDate();
+  }
+
+  function dateAriaLabel(iso) {
+    var d = fromISO(iso);
+    return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WEEK[d.getDay()] +
+      (iso === todayISO() ? '，今天' : '');
+  }
+
+  function buildDatePop() {
+    if (datePicker.pop) return;
+
+    var pop = document.createElement('div');
+    pop.className = 'date-pop';
+    pop.id = 'datePop';
+    pop.hidden = true;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', '选择日期');
+    pop.innerHTML =
+      '<div class="date-pop-head">' +
+        '<button type="button" class="date-nav" data-nav="-1" aria-label="上一个月">' + DATE_ICON_PREV + '</button>' +
+        '<span class="date-pop-title" aria-live="polite"></span>' +
+        '<button type="button" class="date-nav" data-nav="1" aria-label="下一个月">' + DATE_ICON_NEXT + '</button>' +
+      '</div>' +
+      '<div class="date-week" aria-hidden="true">' +
+        DATE_WEEK.map(function (w) { return '<span>' + w + '</span>'; }).join('') +
+      '</div>' +
+      '<div class="date-grid" role="group" aria-label="日期"></div>' +
+      '<div class="date-pop-foot">' +
+        '<button type="button" class="date-link is-clear" data-act="clear">清除</button>' +
+        '<button type="button" class="date-link" data-act="today">今天</button>' +
+      '</div>';
+
+    document.body.appendChild(pop);
+    datePicker.pop = pop;
+    datePicker.grid = $('.date-grid', pop);
+    datePicker.title = $('.date-pop-title', pop);
+
+    pop.addEventListener('click', onDatePopClick);
+    pop.addEventListener('keydown', onDatePopKeydown);
+  }
+
+  function renderDatePop() {
+    if (!datePicker.pop || !datePicker.input) return;
+
+    var view = datePicker.view || new Date();
+    var year = view.getFullYear();
+    var month = view.getMonth();
+    var selected = isISODate(datePicker.input.value) ? datePicker.input.value : '';
+    var today = todayISO();
+    var focusIso = datePicker.focusIso;
+    var focusDate = focusIso ? fromISO(focusIso) : null;
+
+    if (!focusDate || focusDate.getFullYear() !== year || focusDate.getMonth() !== month) {
+      var focusDay = focusDate ? Math.min(focusDate.getDate(), daysInMonth(year, month)) : 1;
+      focusIso = toISO(new Date(year, month, focusDay));
+      datePicker.focusIso = focusIso;
+    }
+
+    datePicker.title.textContent = year + '年' + (month + 1) + '月';
+
+    var first = new Date(year, month, 1);
+    var offset = (first.getDay() + 6) % 7;             // 周一为第一列
+    var start = new Date(year, month, 1 - offset);
+    var html = '';
+
+    for (var i = 0; i < 42; i++) {
+      var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      var iso = toISO(d);
+      var cls = 'date-cell' +
+        (d.getMonth() !== month ? ' is-out' : '') +
+        (iso === today ? ' is-today' : '');
+      html += '<button type="button" class="' + cls + '" data-date="' + iso + '"' +
+        ' tabindex="' + (iso === focusIso ? '0' : '-1') + '"' +
+        ' aria-pressed="' + (iso === selected ? 'true' : 'false') + '"' +
+        (iso === today ? ' aria-current="date"' : '') +
+        ' aria-label="' + dateAriaLabel(iso) + '">' + d.getDate() + '</button>';
+    }
+
+    datePicker.grid.innerHTML = html;
+  }
+
+  function positionDatePop() {
+    if (!datePicker.pop || !datePicker.input) return;
+
+    var rect = datePicker.input.getBoundingClientRect();
+    var vw = window.innerWidth || document.documentElement.clientWidth;
+    var vh = window.innerHeight || document.documentElement.clientHeight;
+    var popW = datePicker.pop.offsetWidth || 316;
+    var popH = datePicker.pop.offsetHeight || 360;
+    var gap = 8;
+    var edge = 12;
+    var edgeY = 8;
+    var left = Math.max(edge, Math.min(rect.left, vw - popW - edge));
+    var top = rect.bottom + gap;
+
+    if (top + popH > vh - edgeY) {
+      var above = rect.top - popH - gap;
+      top = above >= edgeY ? above : Math.max(edgeY, Math.round((vh - popH) / 2));
+    }
+
+    datePicker.pop.style.left = Math.round(left) + 'px';
+    datePicker.pop.style.top = Math.round(top) + 'px';
+  }
+
+  function focusDateCell(iso) {
+    var cell = datePicker.grid && datePicker.grid.querySelector('[data-date="' + iso + '"]');
+    if (!cell) return;
+    cell.focus({ preventScroll: true });
+  }
+
+  function moveDateFocus(iso) {
+    if (!isISODate(iso)) return;
+    var d = fromISO(iso);
+    var view = datePicker.view;
+    if (!view || d.getFullYear() !== view.getFullYear() || d.getMonth() !== view.getMonth()) {
+      datePicker.view = new Date(d.getFullYear(), d.getMonth(), 1);
+    }
+    datePicker.focusIso = iso;
+    renderDatePop();
+    focusDateCell(iso);
+  }
+
+  function shiftDateMonth(delta) {
+    var view = datePicker.view || new Date();
+    var next = new Date(view.getFullYear(), view.getMonth() + delta, 1);
+    var focus = datePicker.focusIso ? fromISO(datePicker.focusIso) : next;
+    var day = Math.min(focus.getDate(), daysInMonth(next.getFullYear(), next.getMonth()));
+    datePicker.view = next;
+    datePicker.focusIso = toISO(new Date(next.getFullYear(), next.getMonth(), day));
+    renderDatePop();
+  }
+
+  function openDatePicker(input) {
+    if (!input) return;
+    closeCategoryPop(false);
+    closeTimePop(false);
+    buildDatePop();
+    if (datePicker.isOpen && datePicker.input !== input) closeDatePicker(false);
+
+    var value = input.value;
+    var base = isISODate(value) ? fromISO(value) : new Date();
+
+    datePicker.input = input;
+    datePicker.wrap = input.closest('.date-wrap');
+    datePicker.view = new Date(base.getFullYear(), base.getMonth(), 1);
+    datePicker.focusIso = isISODate(value) ? value : todayISO();
+    datePicker.isOpen = true;
+
+    input.setAttribute('aria-expanded', 'true');
+    if (datePicker.wrap) datePicker.wrap.classList.add('is-open');
+    datePicker.pop.hidden = false;
+    renderDatePop();
+    positionDatePop();
+    focusDateCell(datePicker.focusIso);
+  }
+
+  function closeDatePicker(restoreFocus) {
+    if (!datePicker.isOpen || !datePicker.pop) return;
+
+    var input = datePicker.input;
+    var wrap = datePicker.wrap;
+    datePicker.isOpen = false;
+    datePicker.pop.hidden = true;
+    datePicker.input = null;
+    datePicker.wrap = null;
+
+    if (input) input.setAttribute('aria-expanded', 'false');
+    if (wrap) wrap.classList.remove('is-open');
+    if (restoreFocus && input) input.focus({ preventScroll: true });
+  }
+
+  function commitDate(iso) {
+    var input = datePicker.input;
+    if (!input) return;
+
+    closeDatePicker(false);
+    input.value = iso || '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus({ preventScroll: true });
+  }
+
+  function onDatePopClick(e) {
+    var btn = e.target.closest('button');
+    if (!btn || !datePicker.pop.contains(btn)) return;
+
+    var nav = btn.getAttribute('data-nav');
+    if (nav) {
+      shiftDateMonth(Number(nav));
+      return;
+    }
+
+    var act = btn.getAttribute('data-act');
+    if (act === 'clear') { commitDate(''); return; }
+    if (act === 'today') { commitDate(todayISO()); return; }
+
+    var cell = btn.closest('.date-cell');
+    if (cell) commitDate(cell.getAttribute('data-date'));
+  }
+
+  function onDatePopKeydown(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeDatePicker(true);
+      return;
+    }
+
+    var cell = e.target.closest('.date-cell');
+    if (!cell) return;
+
+    var iso = cell.getAttribute('data-date');
+    var d = fromISO(iso);
+    var offset = (d.getDay() + 6) % 7;                 // 周一为 0
+    var delta = 0;
+
+    if (e.key === 'ArrowLeft') delta = -1;
+    else if (e.key === 'ArrowRight') delta = 1;
+    else if (e.key === 'ArrowUp') delta = -7;
+    else if (e.key === 'ArrowDown') delta = 7;
+    else if (e.key === 'Home') delta = -offset;
+    else if (e.key === 'End') delta = 6 - offset;
+    else if (e.key === 'PageUp' || e.key === 'PageDown') {
+      e.preventDefault();
+      var monthDelta = e.key === 'PageUp' ? -1 : 1;
+      var target = new Date(d.getFullYear(), d.getMonth() + monthDelta, 1);
+      var day = Math.min(d.getDate(), daysInMonth(target.getFullYear(), target.getMonth()));
+      moveDateFocus(toISO(new Date(target.getFullYear(), target.getMonth(), day)));
+      return;
+    } else {
+      return;
+    }
+
+    e.preventDefault();
+    moveDateFocus(dayAdd(iso, delta));
+  }
+
+  function initDatePicker() {
+    buildDatePop();
+
+    $$('.date-wrap').forEach(function (wrap) {
+      var input = $('input[type="date"]', wrap);
+      var trigger = $('.date-trigger', wrap);
+      if (!input || !trigger) return;
+
+      trigger.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (datePicker.isOpen && datePicker.input === input) {
+          closeDatePicker(true);
+          return;
+        }
+        openDatePicker(input);
+      });
+
+      // 兼容直接点到输入框（例如触发层被浏览器忽略时）
+      input.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (datePicker.isOpen && datePicker.input === input) {
+          closeDatePicker(true);
+          return;
+        }
+        openDatePicker(input);
+      });
+
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'F4') {
+          e.preventDefault();
+          openDatePicker(input);
+        } else if (e.key === 'Escape' && datePicker.isOpen && datePicker.input === input) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeDatePicker(true);
+        }
+      });
+    });
+
+    // 点日期文字同样打开日历，避免浏览器在部分环境下走原生弹层
+    $$('label[for]').forEach(function (label) {
+      var input = document.getElementById(label.getAttribute('for'));
+      if (!input || input.type !== 'date') return;
+      label.addEventListener('click', function (e) {
+        e.preventDefault();
+        openDatePicker(input);
+      });
+    });
+
+    document.addEventListener('pointerdown', function (e) {
+      if (!datePicker.isOpen) return;
+      if (datePicker.pop.contains(e.target)) return;
+      if (datePicker.input === e.target) return;
+      if (datePicker.wrap && datePicker.wrap.contains(e.target)) return;
+      closeDatePicker(false);
+    });
+
+    document.addEventListener('focusin', function (e) {
+      if (!datePicker.isOpen) return;
+      if (datePicker.pop.contains(e.target)) return;
+      if (datePicker.input === e.target) return;
+      if (datePicker.wrap && datePicker.wrap.contains(e.target)) return;
+      closeDatePicker(false);
+    });
+
+    window.addEventListener('scroll', function (e) {
+      if (!datePicker.isOpen) return;
+      if (datePicker.pop.contains(e.target)) return;   // 日历内部滚动不关闭
+      closeDatePicker(false);
+    }, true);
+    window.addEventListener('resize', function () {
+      if (datePicker.isOpen) closeDatePicker(false);
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 分类下拉：原生 select 只做数据源，界面用自绘玻璃列表
+   * ------------------------------------------------------------------ */
+
+  var categoryPicker = {
+    pop: null,
+    trigger: null,
+    wrap: null,
+    isOpen: false
+  };
+
+  function syncCategoryDisplay() {
+    if (!el.mCategory || !el.mCategoryTrigger) return;
+    var opt = el.mCategory.options[el.mCategory.selectedIndex];
+    var name = opt ? opt.text : '选择分类';
+    var cat = CAT_MAP[el.mCategory.value];
+
+    if (el.mCategoryValue) el.mCategoryValue.textContent = name;
+    if (el.mCategoryDot) {
+      el.mCategoryDot.style.backgroundColor = cat ? cat.color : 'var(--muted)';
+    }
+  }
+
+  function buildCategoryPop() {
+    if (categoryPicker.pop) return;
+
+    var pop = document.createElement('div');
+    pop.className = 'select-pop';
+    pop.id = 'categoryPop';
+    pop.hidden = true;
+    pop.setAttribute('role', 'listbox');
+    pop.setAttribute('aria-label', '选择分类');
+    pop.innerHTML = CATS.map(function (c) {
+      return '<button type="button" class="select-option" role="option" data-cat="' + c.id + '"' +
+        ' aria-selected="false" tabindex="-1">' +
+        '<span class="dot" style="background:' + c.color + '"></span>' +
+        '<span>' + escapeHTML(c.name) + '</span>' +
+        '<svg class="select-check" viewBox="0 0 24 24" width="14" height="14" fill="none" ' +
+        'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="m5 12 4 4 10-10"/></svg>' +
+        '</button>';
+    }).join('');
+
+    document.body.appendChild(pop);
+    categoryPicker.pop = pop;
+    pop.addEventListener('click', onCategoryPopClick);
+    pop.addEventListener('keydown', onCategoryPopKeydown);
+  }
+
+  function renderCategoryOptions() {
+    if (!categoryPicker.pop || !el.mCategory) return;
+    var selected = el.mCategory.value;
+    var options = $$('.select-option', categoryPicker.pop);
+    var hasFocus = false;
+
+    options.forEach(function (btn) {
+      var on = btn.getAttribute('data-cat') === selected;
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+      if (on) hasFocus = true;
+    });
+    if (!hasFocus && options[0]) options[0].tabIndex = 0;
+  }
+
+  function positionCategoryPop() {
+    if (!categoryPicker.pop || !categoryPicker.trigger) return;
+
+    var rect = categoryPicker.trigger.getBoundingClientRect();
+    var vw = window.innerWidth || document.documentElement.clientWidth;
+    var vh = window.innerHeight || document.documentElement.clientHeight;
+    var width = Math.max(220, Math.round(rect.width));
+    width = Math.min(width, vw - 24);
+    categoryPicker.pop.style.width = width + 'px';
+
+    categoryPicker.pop.style.maxHeight = '';
+    var popH = categoryPicker.pop.offsetHeight || 300;
+    var gap = 4;
+    var edge = 12;
+    var edgeY = 6;
+    var left = Math.max(edge, Math.min(rect.left, vw - width - edge));
+    var spaceBelow = vh - edgeY - (rect.bottom + gap);
+    var spaceAbove = rect.top - gap - edgeY;
+    var useBelow = spaceBelow >= Math.min(popH, 240) || spaceBelow >= spaceAbove;
+    var maxH = Math.min(popH, Math.max(useBelow ? spaceBelow : spaceAbove, 140));
+    var top = useBelow ? rect.bottom + gap : rect.top - maxH - gap;
+
+    // 裁切时按整行收口，避免最后一行只露出半截
+    if (maxH < popH) {
+      var firstOpt = categoryPicker.pop.querySelector('.select-option');
+      var rowH = firstOpt ? firstOpt.offsetHeight : 0;
+      if (rowH > 0) {
+        var chromeH = 12;                                  // 上下 5px 内边距 + 1px 边框
+        var rows = Math.max(2, Math.floor((maxH - chromeH) / rowH));
+        var snapped = rows * rowH + chromeH;
+        if (snapped >= 100 && snapped <= maxH) maxH = snapped;
+      }
+    }
+
+    top = Math.max(edgeY, Math.min(top, vh - edgeY - maxH));
+
+    categoryPicker.pop.style.left = Math.round(left) + 'px';
+    categoryPicker.pop.style.top = Math.round(top) + 'px';
+    categoryPicker.pop.style.maxHeight = Math.round(maxH) + 'px';
+  }
+
+  function focusCategoryOption(cat) {
+    if (!categoryPicker.pop) return;
+    var btn = categoryPicker.pop.querySelector('[data-cat="' + cat + '"]');
+    if (!btn) btn = categoryPicker.pop.querySelector('.select-option');
+    if (btn) {
+      btn.focus({ preventScroll: true });
+      btn.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function openCategoryPop() {
+    if (!el.mCategory || !el.mCategoryTrigger) return;
+    closeDatePicker(false);
+    closeTimePop(false);
+    buildCategoryPop();
+
+    categoryPicker.trigger = el.mCategoryTrigger;
+    categoryPicker.wrap = el.mCategoryTrigger.closest('.select-wrap');
+    categoryPicker.isOpen = true;
+
+    el.mCategoryTrigger.setAttribute('aria-expanded', 'true');
+    categoryPicker.pop.hidden = false;
+    renderCategoryOptions();
+    positionCategoryPop();
+    focusCategoryOption(el.mCategory.value);
+  }
+
+  function closeCategoryPop(restoreFocus) {
+    if (!categoryPicker.isOpen || !categoryPicker.pop) return;
+
+    var trigger = categoryPicker.trigger;
+    categoryPicker.isOpen = false;
+    categoryPicker.pop.hidden = true;
+    categoryPicker.trigger = null;
+    categoryPicker.wrap = null;
+
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+    }
+  }
+
+  function chooseCategory(cat) {
+    if (!el.mCategory) return;
+    closeCategoryPop(true);
+    el.mCategory.value = cat;
+    syncCategoryDisplay();
+    el.mCategory.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function moveCategoryFocus(delta) {
+    if (!categoryPicker.pop) return;
+    var options = $$('.select-option', categoryPicker.pop);
+    if (!options.length) return;
+
+    var idx = options.indexOf(document.activeElement);
+    if (idx < 0) idx = options.indexOf(categoryPicker.pop.querySelector('[aria-selected="true"]'));
+    if (idx < 0) idx = 0;
+    var next = options[(idx + delta + options.length) % options.length];
+    options.forEach(function (btn) { btn.tabIndex = -1; });
+    next.tabIndex = 0;
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'nearest' });
+  }
+
+  function focusCategoryNeighbor(backward) {
+    var trigger = categoryPicker.trigger || el.mCategoryTrigger;
+    var root = (!el.modal.hidden) ? el.modal : document;
+    var nodes = $$('button, input, select, textarea, a[href], [tabindex]', root).filter(function (node) {
+      return node.tabIndex >= 0 && !node.disabled && node.offsetParent !== null;
+    });
+    var idx = nodes.indexOf(trigger);
+    var next = idx >= 0 ? nodes[idx + (backward ? -1 : 1)] : null;
+    if (!next) next = backward ? nodes[nodes.length - 1] : nodes[0];
+
+    closeCategoryPop(false);
+    if (next) next.focus({ preventScroll: true });
+    else if (trigger) trigger.focus({ preventScroll: true });
+  }
+
+  function onCategoryPopClick(e) {
+    var btn = e.target.closest('.select-option');
+    if (!btn || !categoryPicker.pop.contains(btn)) return;
+    chooseCategory(btn.getAttribute('data-cat'));
+  }
+
+  function onCategoryPopKeydown(e) {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      focusCategoryNeighbor(e.shiftKey);
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCategoryPop(true);
+      return;
+    }
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveCategoryFocus(e.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      var options = $$('.select-option', categoryPicker.pop);
+      if (options.length) {
+        options.forEach(function (btn) { btn.tabIndex = -1; });
+        var target = e.key === 'Home' ? options[0] : options[options.length - 1];
+        target.tabIndex = 0;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+
+  function initCategoryPicker() {
+    buildCategoryPop();
+    syncCategoryDisplay();
+    if (!el.mCategoryTrigger) return;
+
+    el.mCategoryTrigger.addEventListener('click', function () {
+      if (categoryPicker.isOpen) closeCategoryPop(true);
+      else openCategoryPop();
+    });
+
+    el.mCategoryTrigger.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (categoryPicker.isOpen) closeCategoryPop(true);
+        else openCategoryPop();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (categoryPicker.isOpen) moveCategoryFocus(e.key === 'ArrowDown' ? 1 : -1);
+        else openCategoryPop();
+      } else if (e.key === 'Escape' && categoryPicker.isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeCategoryPop(true);
+      }
+    });
+
+    document.addEventListener('pointerdown', function (e) {
+      if (!categoryPicker.isOpen) return;
+      if (categoryPicker.pop.contains(e.target)) return;
+      if (categoryPicker.trigger === e.target) return;
+      if (categoryPicker.wrap && categoryPicker.wrap.contains(e.target)) return;
+      closeCategoryPop(false);
+    });
+
+    document.addEventListener('focusin', function (e) {
+      if (!categoryPicker.isOpen) return;
+      if (categoryPicker.pop.contains(e.target)) return;
+      if (categoryPicker.trigger === e.target) return;
+      if (categoryPicker.wrap && categoryPicker.wrap.contains(e.target)) return;
+      closeCategoryPop(false);
+    });
+
+    window.addEventListener('scroll', function (e) {
+      if (!categoryPicker.isOpen) return;
+      if (categoryPicker.pop.contains(e.target)) return;
+      closeCategoryPop(false);
+    }, true);
+    window.addEventListener('resize', function () {
+      if (categoryPicker.isOpen) closeCategoryPop(false);
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 时间选择器：玻璃双列（时 / 分），保留 time 输入作为数据源
+   * ------------------------------------------------------------------ */
+
+  var timePicker = {
+    pop: null,
+    input: null,
+    wrap: null,
+    isOpen: false,
+    hour: 0,
+    minute: 0,
+    focusUnit: 'hour'
+  };
+
+  function parseTimeValue(value) {
+    var m = /^(\d{1,2}):(\d{1,2})/.exec(String(value || ''));
+    if (!m) return null;
+    var hour = Number(m[1]);
+    var minute = Number(m[2]);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return { hour: hour, minute: minute };
+  }
+
+  function timeText(hour, minute) {
+    return pad2(hour) + ':' + pad2(minute);
+  }
+
+  function buildTimePop() {
+    if (timePicker.pop) return;
+
+    function cells(unit, count) {
+      var html = '';
+      for (var i = 0; i < count; i++) {
+        html += '<button type="button" class="time-cell" role="option" data-unit="' + unit +
+          '" data-value="' + i + '" aria-selected="false" tabindex="-1">' + pad2(i) + '</button>';
+      }
+      return html;
+    }
+
+    var pop = document.createElement('div');
+    pop.className = 'time-pop';
+    pop.id = 'timePop';
+    pop.hidden = true;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', '选择时间');
+    pop.innerHTML =
+      '<div class="time-pop-head">' +
+        '<span class="time-pop-title">选择时间</span>' +
+        '<strong class="time-pop-preview" aria-live="polite"></strong>' +
+      '</div>' +
+      '<div class="time-col-head" aria-hidden="true"><span>时</span><span>分</span></div>' +
+      '<div class="time-cols">' +
+        '<div class="time-col" data-unit="hour" role="listbox" aria-label="小时">' + cells('hour', 24) + '</div>' +
+        '<div class="time-col" data-unit="minute" role="listbox" aria-label="分钟">' + cells('minute', 60) + '</div>' +
+      '</div>' +
+      '<div class="time-pop-foot">' +
+        '<button type="button" class="date-link is-clear" data-act="clear">清除</button>' +
+        '<div class="time-foot-actions">' +
+          '<button type="button" class="date-link" data-act="now">现在</button>' +
+          '<button type="button" class="btn btn-sm btn-primary" data-act="done">完成</button>' +
+        '</div>' +
+      '</div>';
+
+    document.body.appendChild(pop);
+    timePicker.pop = pop;
+    pop.addEventListener('click', onTimePopClick);
+    pop.addEventListener('keydown', onTimePopKeydown);
+  }
+
+  function renderTimeSelection() {
+    if (!timePicker.pop) return;
+    var preview = $('.time-pop-preview', timePicker.pop);
+    if (preview) preview.textContent = timeText(timePicker.hour, timePicker.minute);
+
+    $$('.time-cell', timePicker.pop).forEach(function (btn) {
+      var unit = btn.getAttribute('data-unit');
+      var value = Number(btn.getAttribute('data-value'));
+      var on = value === (unit === 'hour' ? timePicker.hour : timePicker.minute);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = (unit === timePicker.focusUnit && on) ? 0 : -1;
+    });
+  }
+
+  function scrollTimeColumn(unit, value) {
+    if (!timePicker.pop) return;
+    var col = timePicker.pop.querySelector('.time-col[data-unit="' + unit + '"]');
+    var cell = col && col.querySelector('[data-value="' + value + '"]');
+    if (!col || !cell) return;
+    var top = cell.getBoundingClientRect().top - col.getBoundingClientRect().top + col.scrollTop;
+    col.scrollTop = Math.max(0, top - (col.clientHeight - cell.offsetHeight) / 2);
+  }
+
+  function focusTimeCell(unit, value) {
+    if (!timePicker.pop) return;
+    timePicker.focusUnit = unit;
+    renderTimeSelection();
+    var col = timePicker.pop.querySelector('.time-col[data-unit="' + unit + '"]');
+    var cell = col && col.querySelector('[data-value="' + value + '"]');
+    if (!cell) return;
+    cell.focus({ preventScroll: true });
+    scrollTimeColumn(unit, value);
+  }
+
+  function applyTimePart(unit, value) {
+    var hour = timePicker.hour;
+    var minute = timePicker.minute;
+    if (unit === 'hour') hour = value;
+    else minute = value;
+
+    timePicker.hour = hour;
+    timePicker.minute = minute;
+    var input = timePicker.input;
+    var text = timeText(hour, minute);
+    if (input && input.value !== text) {
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    focusTimeCell(unit, value);
+  }
+
+  function positionTimePop() {
+    if (!timePicker.pop || !timePicker.input) return;
+
+    var rect = timePicker.input.getBoundingClientRect();
+    var vw = window.innerWidth || document.documentElement.clientWidth;
+    var vh = window.innerHeight || document.documentElement.clientHeight;
+    var popW = timePicker.pop.offsetWidth || 224;
+    var popH = timePicker.pop.offsetHeight || 360;
+    var gap = 8;
+    var edge = 12;
+    var edgeY = 8;
+    var left = Math.max(edge, Math.min(rect.left, vw - popW - edge));
+    var top = rect.bottom + gap;
+
+    if (top + popH > vh - edgeY) {
+      var above = rect.top - popH - gap;
+      top = above >= edgeY ? above : Math.max(edgeY, Math.round((vh - popH) / 2));
+    }
+
+    timePicker.pop.style.left = Math.round(left) + 'px';
+    timePicker.pop.style.top = Math.round(top) + 'px';
+  }
+
+  function openTimePicker(input) {
+    if (!input) return;
+    closeDatePicker(false);
+    closeCategoryPop(false);
+    buildTimePop();
+
+    var parts = parseTimeValue(input.value);
+    if (!parts) {
+      var now = new Date();
+      parts = { hour: now.getHours(), minute: now.getMinutes() };
+    }
+
+    timePicker.input = input;
+    timePicker.wrap = input.closest('.time-wrap');
+    timePicker.hour = parts.hour;
+    timePicker.minute = parts.minute;
+    timePicker.focusUnit = 'hour';
+    timePicker.isOpen = true;
+
+    input.setAttribute('aria-expanded', 'true');
+    if (timePicker.wrap) timePicker.wrap.classList.add('is-open');
+    timePicker.pop.hidden = false;
+    renderTimeSelection();
+    positionTimePop();
+    focusTimeCell('hour', parts.hour);
+    scrollTimeColumn('minute', parts.minute);
+  }
+
+  function closeTimePop(restoreFocus) {
+    if (!timePicker.isOpen || !timePicker.pop) return;
+
+    var input = timePicker.input;
+    var wrap = timePicker.wrap;
+    timePicker.isOpen = false;
+    timePicker.pop.hidden = true;
+    timePicker.input = null;
+    timePicker.wrap = null;
+
+    if (input) input.setAttribute('aria-expanded', 'false');
+    if (wrap) wrap.classList.remove('is-open');
+    if (restoreFocus && input) input.focus({ preventScroll: true });
+  }
+
+  function commitTime(text) {
+    var input = timePicker.input;
+    if (!input) return;
+    closeTimePop(false);
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus({ preventScroll: true });
+  }
+
+  function onTimePopClick(e) {
+    var btn = e.target.closest('button');
+    if (!btn || !timePicker.pop.contains(btn)) return;
+
+    var act = btn.getAttribute('data-act');
+    if (act === 'clear') { commitTime(''); return; }
+    if (act === 'now') { commitTime(nowTime()); return; }
+    if (act === 'done') { commitTime(timeText(timePicker.hour, timePicker.minute)); return; }
+
+    var cell = btn.closest('.time-cell');
+    if (!cell) return;
+    applyTimePart(cell.getAttribute('data-unit'), Number(cell.getAttribute('data-value')));
+  }
+
+  function focusTimeNeighbor(backward) {
+    var trigger = timePicker.input || el.mTime;
+    var root = (!el.modal.hidden) ? el.modal : document;
+    var nodes = $$('button, input, select, textarea, a[href], [tabindex]', root).filter(function (node) {
+      return node.tabIndex >= 0 && !node.disabled && node.offsetParent !== null;
+    });
+    var idx = nodes.indexOf(trigger);
+    var next = idx >= 0 ? nodes[idx + (backward ? -1 : 1)] : null;
+    if (!next) next = backward ? nodes[nodes.length - 1] : nodes[0];
+
+    closeTimePop(false);
+    if (next) next.focus({ preventScroll: true });
+    else if (trigger) trigger.focus({ preventScroll: true });
+  }
+
+  function onTimePopKeydown(e) {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      focusTimeNeighbor(e.shiftKey);
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeTimePop(true);
+      return;
+    }
+
+    var cell = e.target.closest('.time-cell');
+    if (!cell) return;
+
+    var unit = cell.getAttribute('data-unit');
+    var value = Number(cell.getAttribute('data-value'));
+    var max = unit === 'hour' ? 24 : 60;
+
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      var step = e.key === 'ArrowDown' ? 1 : -1;
+      applyTimePart(unit, (value + step + max) % max);
+      return;
+    }
+
+    if (e.key === 'PageUp' || e.key === 'PageDown') {
+      e.preventDefault();
+      var jump = unit === 'hour' ? 1 : 5;
+      var dir = e.key === 'PageDown' ? 1 : -1;
+      applyTimePart(unit, (value + dir * jump + max) % max);
+      return;
+    }
+
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      applyTimePart(unit, e.key === 'Home' ? 0 : max - 1);
+      return;
+    }
+
+    if (e.key === 'ArrowLeft' && unit === 'minute') {
+      e.preventDefault();
+      focusTimeCell('hour', timePicker.hour);
+    } else if (e.key === 'ArrowRight' && unit === 'hour') {
+      e.preventDefault();
+      focusTimeCell('minute', timePicker.minute);
+    }
+  }
+
+  function initTimePicker() {
+    buildTimePop();
+
+    $$('.time-wrap').forEach(function (wrap) {
+      var input = $('input[type="time"]', wrap);
+      var trigger = $('.time-trigger', wrap);
+      if (!input || !trigger) return;
+
+      trigger.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (timePicker.isOpen && timePicker.input === input) closeTimePop(true);
+        else openTimePicker(input);
+      });
+
+      input.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (timePicker.isOpen && timePicker.input === input) closeTimePop(true);
+        else openTimePicker(input);
+      });
+
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'F4') {
+          e.preventDefault();
+          openTimePicker(input);
+        } else if (e.key === 'Escape' && timePicker.isOpen && timePicker.input === input) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeTimePop(true);
+        }
+      });
+    });
+
+    $$('label[for]').forEach(function (label) {
+      var input = document.getElementById(label.getAttribute('for'));
+      if (!input || input.type !== 'time') return;
+      label.addEventListener('click', function (e) {
+        e.preventDefault();
+        openTimePicker(input);
+      });
+    });
+
+    document.addEventListener('pointerdown', function (e) {
+      if (!timePicker.isOpen) return;
+      if (timePicker.pop.contains(e.target)) return;
+      if (timePicker.input === e.target) return;
+      if (timePicker.wrap && timePicker.wrap.contains(e.target)) return;
+      closeTimePop(false);
+    });
+
+    document.addEventListener('focusin', function (e) {
+      if (!timePicker.isOpen) return;
+      if (timePicker.pop.contains(e.target)) return;
+      if (timePicker.input === e.target) return;
+      if (timePicker.wrap && timePicker.wrap.contains(e.target)) return;
+      closeTimePop(false);
+    });
+
+    window.addEventListener('scroll', function (e) {
+      if (!timePicker.isOpen) return;
+      if (timePicker.pop.contains(e.target)) return;
+      closeTimePop(false);
+    }, true);
+    window.addEventListener('resize', function () {
+      if (timePicker.isOpen) closeTimePop(false);
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -2015,6 +2973,7 @@
     state.editingId = id;
 
     el.mCategory.innerHTML = catOptions(entry.category);
+    syncCategoryDisplay();
     el.mAmount.value = entry.amount;
     el.mNote.value = entry.note || '';
     el.mDate.value = entry.date || toISO(new Date());
@@ -2026,6 +2985,8 @@
   }
 
   function closeEditor() {
+    closeCategoryPop(false);
+    closeTimePop(false);
     el.modal.hidden = true;
     state.editingId = null;
   }
@@ -2511,6 +3472,9 @@
 
     try {
       bindEvents();
+      initDatePicker();
+      initCategoryPicker();
+      initTimePicker();
       initDefaultFilter();
       renderFilterCats();
       renderEntryCats();

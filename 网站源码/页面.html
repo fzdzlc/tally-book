@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f4efe6">
+<meta name="theme-color" content="#eef5ff">
 <title>小账本 · 手动记账</title>
 <meta name="description" content="手动记录每日花销：填写金额、选择分类即可入账，支持按日期与类别筛选、消费统计汇总、每日签到与条目修正。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6fed'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="资源/样式.css">
 <script>
 /* 主题预置：在首屏绘制前套用已保存的主题，避免刷新时闪一下默认色。
@@ -14,8 +14,11 @@
 (function () {
   try {
     var raw = localStorage.getItem('xiaozhangben.theme.v1');
-    var t = raw ? JSON.parse(raw) : { mode: 'auto' };
-    if (!t || !t.mode) t = { mode: 'auto' };
+    var t = raw ? JSON.parse(raw) : { mode: 'light' };
+    if (!t || !t.mode) t = { mode: 'light' };
+    var migrated = false;
+    try { migrated = localStorage.getItem('tally.theme.migration.v2') === '1'; } catch (e) { /* 忽略 */ }
+    if (!migrated && (t.mode === 'auto' || t.mode === 'dark')) t.mode = 'light';
     var root = document.documentElement;
     var dark = t.mode === 'dark';
     if (t.mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) dark = true;
@@ -36,7 +39,7 @@
 </head>
 <body>
 
-<!-- 背景景片：缓坡沙丘 + 云层，只有品牌色与点缀色两族颜色。
+<!-- 背景景片：浅蓝天空 + 缓坡沙丘 + 云层，只有品牌色与点缀色两族颜色。
      形态尺寸远大于界面，玻璃面板模糊它时才有可见的"景深差"。
      填充色由 style.css 里的 .scn-* 规则控制，跟随主题与自定义配色 -->
 <svg class="bg-scene" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
@@ -49,12 +52,16 @@
   </defs>
   <rect x="0" y="0" width="1440" height="900" fill="url(#skyGrad)"/>
   <ellipse class="scn-glow" cx="1140" cy="80" rx="400" ry="260"/>
+  <circle class="scn-sun" cx="1168" cy="118" r="46"/>
+  <ellipse class="scn-aurora-a" cx="420" cy="190" rx="560" ry="90" transform="rotate(-8 420 190)"/>
+  <ellipse class="scn-aurora-b" cx="1040" cy="300" rx="520" ry="70" transform="rotate(9 1040 300)"/>
   <ellipse class="scn-cloud" cx="230" cy="120" rx="540" ry="120"/>
   <path class="scn-dune-a" d="M0,330 C280,262 520,372 800,332 C1080,292 1260,368 1440,326 L1440,900 L0,900 Z"/>
   <path class="scn-dune-b" d="M0,498 C300,436 560,540 860,498 C1120,462 1300,532 1440,492 L1440,900 L0,900 Z"/>
   <path class="scn-dune-c" d="M0,652 C340,600 620,690 920,650 C1180,616 1340,676 1440,644 L1440,900 L0,900 Z"/>
   <path class="scn-dune-d" d="M0,780 C380,742 700,812 1020,776 C1240,752 1360,802 1440,780 L1440,900 L0,900 Z"/>
 </svg>
+<div class="bg-grain" aria-hidden="true"></div>
 
 
 <header class="topbar">
@@ -88,11 +95,11 @@
         <p class="theme-title">主题</p>
 
         <div class="theme-modes" role="radiogroup" aria-label="主题模式">
-          <button type="button" class="theme-mode" data-mode="auto" role="radio" aria-checked="true">
+          <button type="button" class="theme-mode" data-mode="auto" role="radio" aria-checked="false">
             <span class="tm-swatch tm-auto" aria-hidden="true"><b></b><i></i></span>
             <span class="tm-name">跟随系统</span>
           </button>
-          <button type="button" class="theme-mode" data-mode="light" role="radio" aria-checked="false">
+          <button type="button" class="theme-mode" data-mode="light" role="radio" aria-checked="true">
             <span class="tm-swatch tm-light" aria-hidden="true"><b></b><i></i></span>
             <span class="tm-name">浅色</span>
           </button>
@@ -109,23 +116,23 @@
         <div class="theme-custom" id="themeCustom" hidden>
           <label class="theme-row">
             <span class="theme-name">主色</span>
-            <code id="tcBrandHex">#17695F</code>
-            <input type="color" id="tcBrand" value="#17695f" aria-label="主色">
+            <code id="tcBrandHex">#2F6FED</code>
+            <input type="color" id="tcBrand" value="#2f6fed" aria-label="主色">
           </label>
           <label class="theme-row">
             <span class="theme-name">背景</span>
-            <code id="tcBgHex">#F4EFE6</code>
-            <input type="color" id="tcBg" value="#f4efe6" aria-label="背景色">
+            <code id="tcBgHex">#EEF5FF</code>
+            <input type="color" id="tcBg" value="#eef5ff" aria-label="背景色">
           </label>
           <label class="theme-row">
             <span class="theme-name">卡片</span>
-            <code id="tcPanelHex">#FFFCF6</code>
-            <input type="color" id="tcPanel" value="#fffcf6" aria-label="卡片色">
+            <code id="tcPanelHex">#FBFDFF</code>
+            <input type="color" id="tcPanel" value="#fbfdff" aria-label="卡片色">
           </label>
           <label class="theme-row">
             <span class="theme-name">强调色</span>
-            <code id="tcAccentHex">#A1491F</code>
-            <input type="color" id="tcAccent" value="#a1491f" aria-label="强调色">
+            <code id="tcAccentHex">#0369A1</code>
+            <input type="color" id="tcAccent" value="#0369a1" aria-label="强调色">
           </label>
           <div class="theme-actions">
             <button type="button" class="btn btn-ghost btn-sm" id="tcReset">恢复默认</button>

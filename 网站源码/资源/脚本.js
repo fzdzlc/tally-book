@@ -11,17 +11,17 @@
    * ------------------------------------------------------------------ */
 
   var CATS = [
-    { id: 'food', name: '餐饮', color: '#c46a34' },
-    { id: 'transport', name: '交通', color: '#4a7ea8' },
-    { id: 'shopping', name: '购物', color: '#8f6aa8' },
-    { id: 'daily', name: '日用', color: '#3d9186' },
-    { id: 'fun', name: '娱乐', color: '#c2527f' },
-    { id: 'medical', name: '医疗', color: '#b0453c' },
-    { id: 'home', name: '住房', color: '#6b6aa6' },
-    { id: 'comm', name: '通讯', color: '#4590a8' },
-    { id: 'study', name: '学习', color: '#b0862f' },
-    { id: 'gift', name: '人情', color: '#9c4a6e' },
-    { id: 'other', name: '其他', color: '#95897b' }
+    { id: 'food', name: '餐饮', color: '#4f8ef7' },
+    { id: 'transport', name: '交通', color: '#2f9bd1' },
+    { id: 'shopping', name: '购物', color: '#8b7cf6' },
+    { id: 'daily', name: '日用', color: '#22b8cf' },
+    { id: 'fun', name: '娱乐', color: '#d16ba5' },
+    { id: 'medical', name: '医疗', color: '#e05263' },
+    { id: 'home', name: '住房', color: '#6c7ae0' },
+    { id: 'comm', name: '通讯', color: '#38bdf8' },
+    { id: 'study', name: '学习', color: '#7c8cf8' },
+    { id: 'gift', name: '人情', color: '#b06ab3' },
+    { id: 'other', name: '其他', color: '#7b8aa1' }
   ];
   var CAT_MAP = {};
   CATS.forEach(function (c) { CAT_MAP[c.id] = c; });
@@ -358,7 +358,8 @@
    * ------------------------------------------------------------------ */
 
   var THEME_KEY = 'xiaozhangben.theme.v1';
-  var THEME_DEFAULT = { brand: '#17695f', bg: '#f4efe6', panel: '#fffcf6', accent: '#a1491f' };
+  var THEME_MIGRATION_KEY = 'tally.theme.migration.v2';
+  var THEME_DEFAULT = { brand: '#2f6fed', bg: '#eef5ff', panel: '#fbfdff', accent: '#0369a1' };
   var THEME_MODES = ['auto', 'light', 'dark', 'custom'];
   var THEME_NAME = { auto: '跟随系统', light: '浅色', dark: '深色', custom: '自定义' };
   var THEME_COLOR_KEYS = ['brand', 'bg', 'panel', 'accent'];
@@ -374,7 +375,7 @@
     custom: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 1 9-9c0 2-1.6 3-3.4 3H16a2 2 0 0 0-.3 4c.4.5.1 2-3.7 2z"/><circle cx="8.2" cy="10.2" r=".9"/><circle cx="12" cy="7.6" r=".9"/><circle cx="15.6" cy="10.2" r=".9"/></svg>'
   };
 
-  var themeState = { mode: 'auto', custom: null };
+  var themeState = { mode: 'light', custom: null };
 
   /* ---- 颜色工具（ES5，无依赖） ---- */
   function hexToRgb(hex) {
@@ -436,8 +437,8 @@
     var accent = normHex(c.accent, THEME_DEFAULT.accent);
 
     var dark = relLum(bg) < 0.42;
-    var inkLight = '#241f19';
-    var inkDark = '#f5efe6';
+    var inkLight = '#172033';
+    var inkDark = '#eef5ff';
     var text = contrastOf(inkLight, panel) >= contrastOf(inkDark, panel) ? inkLight : inkDark;
 
     // 极端底色（中灰等）下带色调的墨色对比不够，退回纯黑/纯白取最大对比
@@ -450,7 +451,7 @@
     var text2 = ensureContrast(mixColor(text, panel, 0.74), panel, 7, text);
     var muted = ensureContrast(mixColor(text, panel, 0.52), panel, 4.8, text);
 
-    var onBrand = contrastOf('#fffdf8', brand) >= contrastOf('#0b211c', brand) ? '#fffdf8' : '#0b211c';
+    var onBrand = contrastOf('#ffffff', brand) >= contrastOf('#061427', brand) ? '#ffffff' : '#061427';
     // 中间调的品牌色（如亮红）用带色调的墨色只到 ~4.1，退回纯黑/纯白取最大对比
     if (contrastOf(onBrand, brand) < 4.5) {
       ['#000000', '#ffffff'].forEach(function (cand) {
@@ -465,8 +466,8 @@
     var lineStrong = mixColor(text, panel, dark ? 0.28 : 0.22);
 
     var sem = dark
-      ? { danger: '#f08b7d', warn: '#dfae63', ok: '#57cfa7' }
-      : { danger: '#a83b2c', warn: '#94601b', ok: '#17735c' };
+      ? { danger: '#ff8b9b', warn: '#f0c36a', ok: '#5ad1e6' }
+      : { danger: '#c23b52', warn: '#9a5b00', ok: '#0b6f9e' };
     var softW = dark ? 0.22 : 0.13;
 
     return {
@@ -553,20 +554,33 @@
   var saveThemeSoon = debounce(saveTheme, 200);   // 拖色盘时即时生效，写本地节流
 
   function loadTheme() {
+    var migrated = false;
+    try {
+      migrated = localStorage.getItem(THEME_MIGRATION_KEY) === '1';
+    } catch (e) { /* 存储不可用时按默认浅色 */ }
+
     try {
       var raw = localStorage.getItem(THEME_KEY);
-      if (!raw) return;
-      var t = JSON.parse(raw);
-      if (t && THEME_MODES.indexOf(t.mode) >= 0) themeState.mode = t.mode;
-      if (t && t.custom) {
-        var custom = {};
-        THEME_COLOR_KEYS.forEach(function (key) {
-          custom[key] = normHex(t.custom[key], THEME_DEFAULT[key]);
-        });
-        themeState.custom = custom;
+      if (raw) {
+        var t = JSON.parse(raw);
+        if (t && THEME_MODES.indexOf(t.mode) >= 0) themeState.mode = t.mode;
+        if (t && t.custom) {
+          var custom = {};
+          THEME_COLOR_KEYS.forEach(function (key) {
+            custom[key] = normHex(t.custom[key], THEME_DEFAULT[key]);
+          });
+          themeState.custom = custom;
+        }
       }
     } catch (e) {
       console.warn('主题读取失败，使用默认主题', e);
+    }
+
+    // 一次性迁移：旧的跟随系统/深色偏好切到浅蓝；自定义配色保持不动
+    if (!migrated) {
+      if (themeState.mode === 'auto' || themeState.mode === 'dark') themeState.mode = 'light';
+      saveTheme();
+      try { localStorage.setItem(THEME_MIGRATION_KEY, '1'); } catch (e) { /* 忽略 */ }
     }
   }
 
@@ -2050,7 +2064,7 @@
       var head = items.slice(0, 4);
       var rest = items.slice(4);
       var restSum = rest.reduce(function (s, x) { return s + x.value; }, 0);
-      head.push({ id: 'others', name: '其他 ' + rest.length + ' 类', color: '#a2937f', value: restSum });
+      head.push({ id: 'others', name: '其他 ' + rest.length + ' 类', color: '#8494ab', value: restSum });
       items = head;
     }
 

@@ -140,6 +140,10 @@
   var lastAddedId = '';               // 刚保存的记录，渲染时高亮一下
   var recordsExpanded = false;        // 消费明细：默认折叠，只看最近几条
   var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
+  var lastSavedRaw = '';              // 本标签页最后一次读到/写入的原始存储串
+  var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
+  var entryDatePinned = false;        // 用户手动选了历史日期后，跨零点不自动改
+  var monthPinned = false;            // 用户手动翻到历史月份后，跨月不自动改
 
   var backfillMode = 'preview';       // 补签弹窗状态：preview（预演）/ done（已出结果）
   var lastBackfillReport = null;      // 最近一次补签结果（升级时的自动补签也会记在这里）
@@ -159,7 +163,8 @@
   function load() {
     var migrated = false;
     try {
-      var raw = localStorage.getItem(STORE_KEY);
+      var raw = localStorage.getItem(STORE_KEY) || '';
+      lastSavedRaw = raw;
       if (!raw) return;
       var data = JSON.parse(raw);
       if (data && Array.isArray(data.entries)) {
@@ -187,16 +192,51 @@
     if (migrated) save();
   }
 
+  function serializeBook() {
+    return JSON.stringify({ v: 3, entries: state.entries, checkins: state.checkins });
+  }
+
+  function warnStorageConflict() {
+    var now = Date.now();
+    if (now - lastStorageWarnAt < 4000) return;
+    lastStorageWarnAt = now;
+    toast('另一个标签页已更新账本，请刷新后再继续', 'warn', {
+      label: '刷新',
+      onClick: function () { window.location.reload(); }
+    });
+  }
+
   function save() {
+    var payload = serializeBook();
+    var current;
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ v: 3, entries: state.entries, checkins: state.checkins }));
+      current = localStorage.getItem(STORE_KEY) || '';
+    } catch (e) {
+      toast('当前浏览器不允许本地存储，数据无法保存', 'bad');
+      return false;
+    }
+    // 另一个标签页已经改过账本：拒绝写入，避免静默覆盖。
+    if (current !== lastSavedRaw) {
+      warnStorageConflict();
+      return false;
+    }
+    try {
+      localStorage.setItem(STORE_KEY, payload);
+      lastSavedRaw = payload;
       return true;
     } catch (e) {
       // 空间不足：先丢最旧的截图缩略图（历史数据里可能有），再重试一次
       var dropped = releaseThumbs();
       if (dropped) {
         try {
-          localStorage.setItem(STORE_KEY, JSON.stringify({ v: 3, entries: state.entries, checkins: state.checkins }));
+          var retryPayload = serializeBook();
+          var retryCurrent = localStorage.getItem(STORE_KEY) || '';
+          if (retryCurrent !== lastSavedRaw) {
+            warnStorageConflict();
+            return false;
+          }
+          localStorage.setItem(STORE_KEY, retryPayload);
+          lastSavedRaw = retryPayload;
           toast('存储空间不足，已清理 ' + dropped + ' 条历史截图（记账记录仍在）', 'warn');
           return true;
         } catch (e2) { /* 仍然失败 */ }
@@ -1736,14 +1776,49 @@
     };
   }
 
-  // 左箭头能退到的最早月份 = 最早一条记录所在月
-  function earliestEntryMonth() {
+  function earliestEntryDate() {
     var min = '';
     state.entries.forEach(function (e) {
       var d = entryDate(e);
       if (d && (!min || d < min)) min = d;
     });
-    return min ? min.slice(0, 7) : thisMonth();
+    return min;
+  }
+
+  // 左箭头能退到的最早月份 = 最早一条记录所在月
+  function earliestEntryMonth() {
+    var d = earliestEntryDate();
+    return d ? d.slice(0, 7) : thisMonth();
+  }
+
+  // 自定义区间始终收敛成一对合法日期，并同步回输入框；
+  // 这样明细、统计和趋势图不会各自用不同的兜底范围。
+  function normalizeCustomRange() {
+    if (state.filter.range !== 'custom') return;
+    var f = state.filter;
+    var today = todayISO();
+    var from = isISODate(f.from) ? f.from : '';
+    var to = isISODate(f.to) ? f.to : '';
+
+    if (!from && !to) {
+      from = dayAdd(today, -29);
+      to = today;
+    } else if (!from) {
+      from = earliestEntryDate() || dayAdd(today, -29);
+    } else if (!to) {
+      to = from > today ? from : today;
+    }
+
+    if (from > to) {
+      var swap = from;
+      from = to;
+      to = swap;
+    }
+
+    f.from = from;
+    f.to = to;
+    if (el.dateFrom) el.dateFrom.value = from;
+    if (el.dateTo) el.dateTo.value = to;
   }
 
   function rangeBounds(range, customFrom, customTo) {
@@ -1754,10 +1829,11 @@
     if (range === 'month') return monthBounds(selectedMonth());
     var days = range === '7' ? 6 : 29;
     var start = new Date(today.getTime() - days * 86400000);
-    return { from: toISO(start), to: '' };
+    return { from: toISO(start), to: toISO(today) };
   }
 
   function getFiltered() {
+    normalizeCustomRange();
     var f = state.filter;
     var b = rangeBounds(f.range, f.from, f.to);
     var q = f.q.trim().toLowerCase();
@@ -2013,6 +2089,7 @@
 
   function syncRangeUI() {
     var range = state.filter.range;
+    if (range === 'custom') normalizeCustomRange();
     var month = selectedMonth();
     var earliest = earliestEntryMonth();
 
@@ -2031,6 +2108,7 @@
   function setMonth(ym) {
     state.filter.month = ym;
     state.filter.range = 'month';
+    monthPinned = ym !== thisMonth();
     renderAll();
   }
 
@@ -2229,12 +2307,9 @@
       }
       title = '近 30 天支出（5 天一组）';
     } else if (range === 'custom') {
+      normalizeCustomRange();
       from = state.filter.from;
       to = state.filter.to;
-      if (!isISODate(from) || !isISODate(to) || from > to) {
-        from = dayAdd(todayISO(), -13);
-        to = todayISO();
-      }
       var span = dayDiff(from, to) + 1;
       if (span <= 14) {
         addDaily(from, span);
@@ -2782,8 +2857,18 @@
       return;
     }
 
+    var beforeCheckins = state.checkins.slice();
     var report = backfillCheckins({ dryRun: false });
-    save();
+    if (!save()) {
+      state.checkins = beforeCheckins;
+      lastBackfillReport = null;
+      backfillMode = 'preview';
+      var preview = backfillCheckins({ dryRun: true });
+      renderAll();
+      renderBackfillReport(preview, 'preview');
+      syncBackfillButton(preview);
+      return;
+    }
     renderAll();
 
     lastBackfillReport = report;
@@ -3010,10 +3095,19 @@
     var entry = state.entries.filter(function (e) { return e.id === id; })[0];
     if (!entry) { closeEditor(); return; }
 
-    var amount = Number(el.mAmount.value);
-    if (!isFinite(amount) || amount <= 0) {
-      toast('请输入有效金额', 'warn');
+    var check = calcAmount(el.mAmount.value);
+    if (!check.ok) {
+      toast(check.reason === 'empty'
+        ? '请输入金额，或输入如 12+8-3 的算式'
+        : '算式不完整：加减号两侧都要有数字', 'warn');
       el.mAmount.focus();
+      el.mAmount.select();
+      return;
+    }
+    if (!(check.value > 0 && check.value <= 1000000)) {
+      toast('金额需要大于 0 且不超过 ¥1,000,000', 'warn');
+      el.mAmount.focus();
+      el.mAmount.select();
       return;
     }
     if (!el.mDate.value) {
@@ -3022,14 +3116,24 @@
       return;
     }
 
-    entry.amount = Math.round(amount * 100) / 100;
+    var snapshot = JSON.parse(JSON.stringify(entry));
+    var index = -1;
+    for (var i = 0; i < state.entries.length; i++) {
+      if (state.entries[i].id === id) { index = i; break; }
+    }
+
+    entry.amount = Math.round(check.value * 100) / 100;
     entry.note = (el.mNote.value || '').trim();
     entry.date = el.mDate.value;
     entry.time = el.mTime.value || '';
     entry.category = el.mCategory.value || 'other';
     entry.edited = true;
 
-    save();
+    if (!save()) {
+      // 存储失败不关闭弹窗：内存记录回滚，输入内容保留，方便清理空间后重试。
+      if (index >= 0) state.entries[index] = snapshot;
+      return;
+    }
     closeEditor();
     renderAll();
     toast('已保存修改');
@@ -3064,7 +3168,6 @@
         state.entries.push(snapshot);
         if (!save()) {
           state.entries.pop();
-          toast('撤销失败：本地存储不可用', 'bad');
           return;
         }
         renderAll();
@@ -3233,6 +3336,19 @@
       }
       updateAmountPreview();
     });
+    el.entryDate.addEventListener('change', function () {
+      entryDatePinned = !!el.entryDate.value && el.entryDate.value !== todayISO();
+    });
+    el.mAmount.addEventListener('input', function () {
+      var clean = sanitizeAmount(el.mAmount.value);
+      if (clean !== el.mAmount.value) el.mAmount.value = clean;
+    });
+    el.mAmount.addEventListener('blur', function () {
+      var r = calcAmount(el.mAmount.value);
+      if (r.ok && r.value > 0 && r.value <= 1000000) {
+        el.mAmount.value = r.value.toFixed(2);
+      }
+    });
 
     // ---- 记一笔：分类选择 ----
     el.catPicker.addEventListener('click', function (e) {
@@ -3255,11 +3371,10 @@
     $$('.chip[data-range]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         state.filter.range = btn.getAttribute('data-range');
-        if (btn.getAttribute('data-range') === 'custom') {
-          if (!el.dateFrom.value) el.dateFrom.value = toISO(new Date(Date.now() - 30 * 86400000));
-          if (!el.dateTo.value) el.dateTo.value = toISO(new Date());
+        if (state.filter.range === 'custom') {
           state.filter.from = el.dateFrom.value;
           state.filter.to = el.dateTo.value;
+          normalizeCustomRange();
         }
         syncRangeUI();
         renderFiltered();
@@ -3285,6 +3400,7 @@
       input.addEventListener('change', function () {
         state.filter.from = el.dateFrom.value;
         state.filter.to = el.dateTo.value;
+        normalizeCustomRange();
         renderFiltered();
       });
     });
@@ -3415,9 +3531,16 @@
       var ok = window.confirm('确定清空全部 ' + state.entries.length + ' 条记录和 ' +
         state.checkins.length + ' 天签到记录？\n此操作不可恢复，建议先导出备份。');
       if (!ok) return;
+      var beforeEntries = state.entries;
+      var beforeCheckins = state.checkins;
       state.entries = [];
       state.checkins = [];
-      save();
+      if (!save()) {
+        state.entries = beforeEntries;
+        state.checkins = beforeCheckins;
+        renderAll();
+        return;
+      }
       renderAll();
       toast('已清空账本与签到记录');
     });
@@ -3457,7 +3580,8 @@
     syncRangeUI();
   }
 
-  // 页面长时间挂着跨过零点时，签到状态要自动翻篇（后台标签页计时器会被节流，配合可见性事件兜底）
+  // 页面长时间挂着跨过零点时，日期标签、月份和签到都要自动翻篇
+  // （后台标签页计时器会被节流，配合可见性事件兜底）
   function watchDayRollover() {
     var seenDay = todayISO();
 
@@ -3467,9 +3591,12 @@
       var prev = seenDay;
       seenDay = now;
       // 日期框还停在"昨天"才跟着改，用户手动选过的日期不覆盖
-      if (el.entryDate && el.entryDate.value === prev) el.entryDate.value = now;
-      if (state.filter.month === prev.slice(0, 7)) state.filter.month = now.slice(0, 7);
-      safeRender('签到', renderCheckin);
+      if (!entryDatePinned && el.entryDate && el.entryDate.value === prev) el.entryDate.value = now;
+      // 只有正在看"月份视图"且仍停在上个月时才跟随跨月，历史月份浏览不打扰
+      if (!monthPinned && state.filter.range === 'month' && state.filter.month === prev.slice(0, 7)) {
+        state.filter.month = now.slice(0, 7);
+      }
+      renderAll();
     }
 
     setInterval(tick, 30000);
@@ -3478,11 +3605,20 @@
     });
   }
 
+  function initStorageSync() {
+    window.addEventListener('storage', function (e) {
+      // key 为 null 表示另一个标签页执行了 localStorage.clear()
+      if (e.key !== STORE_KEY && e.key !== null) return;
+      warnStorageConflict();
+    });
+  }
+
   function init() {
     cacheDom();
     initTheme();
     installErrorReporting();
     load();
+    initStorageSync();
 
     try {
       bindEvents();

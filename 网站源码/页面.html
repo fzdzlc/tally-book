@@ -342,7 +342,7 @@
             <li>顶部「记账日均」= 所选月份支出 ÷ 该月实际有消费记录的天数；该月没有消费记录时显示 —。</li>
             <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
             <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
-            <li>记错了点明细里那一行，就能改金额、分类或日期。</li>
+            <li>记错了点明细里那一行，就能改金额、分类或日期；编辑金额同样支持 <code>12+8-3</code> 这类加减算式。</li>
             <li>数据存在本机浏览器里，换设备前记得用「导出备份」（含签到记录）。</li>
             <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
             <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
@@ -364,7 +364,8 @@
       <div class="form-grid">
         <label class="field">
           <span>金额</span>
-          <input type="number" id="mAmount" step="0.01" min="0" inputmode="decimal" placeholder="0.00">
+          <input type="text" id="mAmount" inputmode="decimal" autocomplete="off" maxlength="40"
+                 placeholder="0.00" aria-label="金额，支持加减算式">
         </label>
         <label class="field">
           <span>备注</span>

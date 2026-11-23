@@ -1336,7 +1336,7 @@ img { display: block; max-width: 100%; }
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 .field input:focus, .field select:focus { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px var(--brand-soft); }
-.field input[type="number"] { font-variant-numeric: tabular-nums; }
+.field input[type="number"], #mAmount { font-variant-numeric: tabular-nums; }
 
 /* 兼容以后新增的原生 <select>：选项由系统绘制，仍需显式给底色和字色 */
 .field select { color-scheme: inherit; }

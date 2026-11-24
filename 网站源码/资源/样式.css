@@ -1319,6 +1319,9 @@ img { display: block; max-width: 100%; }
   border-top: 1px solid var(--line);
 }
 .modal-foot .spacer { flex: 1 1 auto; }
+.import-note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.7; }
+.import-note:first-child { margin-top: 4px; }
+.import-note:last-child { margin-bottom: 4px; }
 
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

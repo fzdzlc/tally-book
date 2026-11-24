@@ -28,6 +28,9 @@
 
   var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   var STORE_KEY = 'xiaozhangben.v1';
+  var RECOVERY_KEY = STORE_KEY + '_recovery';
+  var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+  var MAX_IMPORT_ENTRIES = 50000;
   var RANGE_TEXT = { month: '本月', '7': '近 7 天', '30': '近 30 天', all: '全部', custom: '自定义范围' };
 
   /* ------------------------------------------------------------------ *
@@ -142,6 +145,9 @@
   var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
   var lastSavedRaw = '';              // 本标签页最后一次读到/写入的原始存储串
   var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
+  var bookLocked = false;             // 原始账本无法解析时禁止覆盖
+  var recoveryRaw = '';               // 待恢复的原始账本，不用内存里的空账本替代它
+  var pendingImport = null;           // 已预览、尚未确认写入的导入计划
   var entryDatePinned = false;        // 用户手动选了历史日期后，跨零点不自动改
   var monthPinned = false;            // 用户手动翻到历史月份后，跨月不自动改
 
@@ -162,11 +168,24 @@
 
   function load() {
     var migrated = false;
+    var raw = '';
     try {
-      var raw = localStorage.getItem(STORE_KEY) || '';
+      raw = localStorage.getItem(STORE_KEY) || '';
       lastSavedRaw = raw;
       if (!raw) return;
+    } catch (e) {
+      console.warn('读取本地存储失败', e);
+      bookLocked = true;
+      lastSavedRaw = null;
+      toast('当前浏览器不允许读取本地账本，保存已停用', 'bad');
+      return;
+    }
+
+    try {
       var data = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.entries)) {
+        throw new Error('账本结构不完整');
+      }
       if (data && Array.isArray(data.entries)) {
         // 只保留有效记录；旧版可能残留的草稿(drafts)字段直接忽略
         state.entries = data.entries.filter(function (e) {
@@ -187,7 +206,20 @@
       }
     } catch (e) {
       console.warn('读取本地数据失败', e);
-      toast('读取本地数据失败，已使用空账本', 'warn');
+      bookLocked = true;
+      recoveryRaw = raw;
+      state.entries = [];
+      state.checkins = [];
+      try { localStorage.setItem(RECOVERY_KEY, raw); } catch (backupError) { /* 原始主键保持不变 */ }
+      if (el.storeNote) {
+        el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
+        el.storeNote.style.color = 'var(--danger)';
+      }
+      toast('账本读取异常，已禁止覆盖；请先导出原始数据', 'bad', {
+        label: '导出原始数据',
+        onClick: exportData
+      });
+      return;
     }
     if (migrated) save();
   }
@@ -207,6 +239,10 @@
   }
 
   function save() {
+    if (bookLocked) {
+      toast('账本仍处于保护锁定状态，未写入；请先导出原始数据', 'bad');
+      return false;
+    }
     var payload = serializeBook();
     var current;
     try {
@@ -318,6 +354,10 @@
     el.ckModalBody = $('#ckModalBody');
     el.ckModalTitle = $('#ckModalTitle');
     el.ckRun = $('#ckRun');
+    el.importModal = $('#importModal');
+    el.importModalBody = $('#importModalBody');
+    el.importModalTitle = $('#importModalTitle');
+    el.importRun = $('#importRun');
 
     el.modal = $('#modal');
     el.mAmount = $('#mAmount');
@@ -2021,7 +2061,7 @@
         if (e.time) subParts.push(e.time);
         if (e.note && title !== e.note) subParts.push(e.note);
 
-        return '<li class="row' + (e.id === lastAddedId ? ' just-added' : '') + '" data-id="' + e.id +
+        return '<li class="row' + (e.id === lastAddedId ? ' just-added' : '') + '" data-id="' + escapeHTML(e.id) +
           '" tabindex="0" role="button" aria-label="编辑 ' +
           escapeHTML(title) + ' ' + money(e.amount) + '">' +
           '<span class="row-dot" style="background:' + cat.color + '" aria-hidden="true"></span>' +
@@ -3181,6 +3221,10 @@
    * ------------------------------------------------------------------ */
 
   function exportData() {
+    if (bookLocked) {
+      exportRecovery();
+      return;
+    }
     var payload = {
       app: '小账本',
       version: 3,
@@ -3200,113 +3244,199 @@
     toast('已导出 ' + state.entries.length + ' 条记录');
   }
 
+  function downloadText(text, filename, type) {
+    var blob = new Blob([text], { type: type || 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function exportRecovery() {
+    if (!recoveryRaw) {
+      toast('没有可导出的原始异常数据', 'warn');
+      return;
+    }
+    downloadText(recoveryRaw, '小账本-原始异常数据-' + toISO(new Date()) + '.json.txt', 'text/plain');
+    toast('已导出原始异常数据；请不要直接导入此文件', 'warn');
+  }
+
   function importData(file) {
+    if (bookLocked) {
+      toast('账本处于保护锁定状态，请先导出原始数据，暂不能导入', 'bad');
+      return;
+    }
+    if (!file || file.size > MAX_IMPORT_BYTES) {
+      toast('备份文件不能超过 5 MB', 'bad');
+      return;
+    }
     var reader = new FileReader();
     reader.onload = function () {
       try {
-        var data = JSON.parse(String(reader.result));
+        var text = String(reader.result);
+        if (text.length > MAX_IMPORT_BYTES) throw new Error('备份内容超过 5 MB 限制');
+        var data = JSON.parse(text);
         if (!data || typeof data !== 'object') throw new Error('文件格式不正确');
         var incoming = Array.isArray(data) ? data : data.entries;
         if (!Array.isArray(incoming)) throw new Error('文件里没有 entries 数组');
-        var today = todayISO();
-        var exist = {};
-        state.entries.forEach(function (e) {
-          if (e && e.id !== undefined && e.id !== null) exist[String(e.id)] = true;
-        });
-        var beforeEntries = state.entries.slice();
-        var beforeCheckins = state.checkins.slice();
-        var report = { added: 0, duplicate: 0, invalid: 0, repaired: 0, touchToday: false };
-
-        incoming.forEach(function (e) {
-          if (!e || typeof e !== 'object') {
-            report.invalid++;
-            return;
-          }
-          var id = e.id === undefined || e.id === null ? '' : String(e.id).trim();
-          if (!id) {
-            report.invalid++;
-            return;
-          }
-          if (exist[id]) {
-            report.duplicate++;
-            return;
-          }
-          var amt = Number(e.amount);
-          if (!isFinite(amt) || amt <= 0) {
-            report.invalid++;
-            return;
-          }
-
-          // 日期统一转成 YYYY-MM-DD；缺日期按今天导入，无法识别的日期直接拒绝。
-          var parsed = parseEntryDate(e.date);
-          var date = '';
-          if (parsed.ok) {
-            date = parsed.date;
-            if (String(e.date == null ? '' : e.date).trim() !== date) report.repaired++;
-          } else if (parsed.reason === 'missing') {
-            date = today;
-            report.repaired++;
-          } else {
-            report.invalid++;
-            return;
-          }
-
-          var time = String(e.time == null ? '' : e.time).trim();
-          if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
-          var created = Number(e.createdAt);
-          if (!isFinite(created) || created <= 0) created = Date.now();
-
-          state.entries.push({
-            id: id,
-            amount: Math.round(amt * 100) / 100,
-            merchant: String(e.merchant == null ? '' : e.merchant).trim(),
-            date: date,
-            time: time,
-            category: CAT_MAP[e.category] ? e.category : 'other',
-            note: String(e.note == null ? '' : e.note).trim(),
-            source: 'manual',
-            edited: !!e.edited,
-            createdAt: created
-          });
-          exist[id] = true;
-          report.added++;
-          if (date === today) report.touchToday = true;
-        });
-
-        // 备份自带签到历史就一并合并（按日期去重，不会重复计数）
-        var mergedCheckins = 0;
-        if (data && Array.isArray(data.checkins)) {
-          var beforeCheckinCount = state.checkins.length;
-          state.checkins = normalizeCheckins(state.checkins.concat(data.checkins));
-          mergedCheckins = state.checkins.length - beforeCheckinCount;
-        }
-        // 导入的记录里确实有今天的账 → 今天也算签到
-        var ck = report.touchToday ? recordCheckin() : { isNew: false };
-
-        if ((report.added || mergedCheckins || ck.isNew) && !save()) {
-          state.entries = beforeEntries;
-          state.checkins = beforeCheckins;
-          renderAll();
-          return;
-        }
-        renderAll();
-
-        var msg = report.added ? '已导入 ' + report.added + ' 条记录' : '没有新增记录';
-        var extra = [];
-        if (report.duplicate) extra.push('跳过 ' + report.duplicate + ' 条重复');
-        if (report.invalid) extra.push('跳过 ' + report.invalid + ' 条异常');
-        if (report.repaired) extra.push('修正 ' + report.repaired + ' 条日期');
-        if (mergedCheckins) extra.push('合并 ' + mergedCheckins + ' 天签到');
-        toast(msg + (extra.length ? ' · ' + extra.join(' · ') : ''), report.invalid ? 'warn' : '');
-        if (ck.isNew) {
-          toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
-          flashCheckin();
-        }
+        if (incoming.length > MAX_IMPORT_ENTRIES) throw new Error('单次最多导入 50,000 条记录');
+        pendingImport = prepareImport(data, incoming);
+        renderImportPreview(pendingImport);
       } catch (err) {
+        pendingImport = null;
         toast('导入失败：' + err.message, 'bad');
       }
     };
+    reader.onerror = function () { toast('无法读取所选备份文件', 'bad'); };
     reader.readAsText(file);
+  }
+
+  function prepareImport(data, incoming) {
+    var today = todayISO();
+    var exist = Object.create(null);
+    state.entries.forEach(function (e) {
+      if (e && e.id !== undefined && e.id !== null) exist[String(e.id)] = true;
+    });
+    var report = { added: 0, duplicate: 0, invalid: 0, repaired: 0, touchToday: false };
+    var entries = [];
+
+    incoming.forEach(function (e) {
+      if (!e || typeof e !== 'object' || Array.isArray(e)) {
+        report.invalid++;
+        return;
+      }
+      var id = e.id === undefined || e.id === null ? '' : String(e.id).trim();
+      if (!id || id.length > 200) {
+        report.invalid++;
+        return;
+      }
+      if (exist[id]) {
+        report.duplicate++;
+        return;
+      }
+      var amt = Number(e.amount);
+      if (!isFinite(amt) || amt <= 0 || amt > 1000000) {
+        report.invalid++;
+        return;
+      }
+
+      // 日期统一转成 YYYY-MM-DD；缺日期按今天导入，无法识别的日期直接拒绝。
+      var parsed = parseEntryDate(e.date);
+      var date = '';
+      if (parsed.ok) {
+        date = parsed.date;
+        if (String(e.date == null ? '' : e.date).trim() !== date) report.repaired++;
+      } else if (parsed.reason === 'missing') {
+        date = today;
+        report.repaired++;
+      } else {
+        report.invalid++;
+        return;
+      }
+
+      var time = String(e.time == null ? '' : e.time).trim();
+      if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
+      var created = Number(e.createdAt);
+      if (!isFinite(created) || created <= 0) created = Date.now();
+
+      entries.push({
+        id: id,
+        amount: Math.round(amt * 100) / 100,
+        merchant: String(e.merchant == null ? '' : e.merchant).trim().slice(0, 200),
+        date: date,
+        time: time,
+        category: CAT_MAP[e.category] ? e.category : 'other',
+        note: String(e.note == null ? '' : e.note).trim().slice(0, 200),
+        source: 'manual',
+        edited: !!e.edited,
+        createdAt: created
+      });
+      exist[id] = true;
+      report.added++;
+      if (date === today) report.touchToday = true;
+    });
+
+    var checkins = state.checkins.slice();
+    if (data && Array.isArray(data.checkins)) {
+      checkins = normalizeCheckins(checkins.concat(data.checkins));
+    }
+    report.mergedCheckins = checkins.length - state.checkins.length;
+    if (report.touchToday && checkins.indexOf(today) < 0) {
+      checkins.push(today);
+      checkins.sort();
+    }
+    return {
+      raw: lastSavedRaw,
+      entries: entries,
+      checkins: checkins,
+      report: report
+    };
+  }
+
+  function renderImportPreview(plan) {
+    var r = plan.report;
+    el.importModalTitle.textContent = '导入备份 · 确认合并';
+    el.importModalBody.innerHTML =
+      '<p class="import-note">这里只是预览，尚未修改账本。确认后会追加新记录并合并签到，不会清空现有记录。</p>' +
+      '<div class="ck-sum">' +
+        '<div class="is-ok"><b>' + r.added + '</b><span>新增记录</span></div>' +
+        '<div class="is-skip"><b>' + r.duplicate + '</b><span>重复跳过</span></div>' +
+        '<div class="is-skip"><b>' + r.repaired + '</b><span>日期修正</span></div>' +
+        '<div class="is-fail"><b>' + r.invalid + '</b><span>异常跳过</span></div>' +
+      '</div>' +
+      '<p class="import-note">将新增 ' + r.mergedCheckins + ' 天签到；记录金额须大于 0 且不超过 ¥1,000,000。' +
+      (r.invalid ? '<br>异常记录会被跳过，其余有效记录仍可确认导入。' : '') + '</p>';
+    el.importRun.disabled = !r.added && !r.mergedCheckins && !r.touchToday;
+    el.importRun.textContent = el.importRun.disabled ? '没有可合并内容' : '确认合并';
+    el.importModal.hidden = false;
+    if (!el.importRun.disabled) el.importRun.focus();
+    else $('[data-import-close]', el.importModal).focus();
+  }
+
+  function closeImport() {
+    el.importModal.hidden = true;
+    pendingImport = null;
+  }
+
+  function runImport() {
+    var plan = pendingImport;
+    if (!plan) return;
+    if (plan.raw !== lastSavedRaw) {
+      warnStorageConflict();
+      closeImport();
+      return;
+    }
+
+    var beforeEntries = state.entries;
+    var beforeCheckins = state.checkins;
+    var r = plan.report;
+    var hadToday = state.checkins.indexOf(todayISO()) >= 0;
+    state.entries = state.entries.concat(plan.entries);
+    state.checkins = plan.checkins.slice();
+    if (!save()) {
+      state.entries = beforeEntries;
+      state.checkins = beforeCheckins;
+      renderAll();
+      return;
+    }
+    closeImport();
+    renderAll();
+
+    var msg = r.added ? '已导入 ' + r.added + ' 条记录' : '没有新增记录';
+    var extra = [];
+    if (r.duplicate) extra.push('跳过 ' + r.duplicate + ' 条重复');
+    if (r.invalid) extra.push('跳过 ' + r.invalid + ' 条异常');
+    if (r.repaired) extra.push('修正 ' + r.repaired + ' 条日期');
+    if (r.mergedCheckins) extra.push('合并 ' + r.mergedCheckins + ' 天签到');
+    toast(msg + (extra.length ? ' · ' + extra.join(' · ') : ''), r.invalid ? 'warn' : '');
+    if (r.touchToday && !hadToday) {
+      toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
+      flashCheckin();
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -3500,7 +3630,7 @@
     });
     document.addEventListener('keydown', function (e) {
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
-      if (e.key === '/' && el.modal.hidden && el.ckModal.hidden &&
+      if (e.key === '/' && el.modal.hidden && el.ckModal.hidden && el.importModal.hidden &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
         e.preventDefault();
         el.searchInput.focus();
@@ -3508,6 +3638,7 @@
       }
       if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
       if (e.key === 'Escape' && !el.ckModal.hidden) closeBackfill();
+      if (e.key === 'Escape' && !el.importModal.hidden) closeImport();
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
     });
     el.mSave.addEventListener('click', saveEditor);
@@ -3522,6 +3653,13 @@
       var f = e.target.files && e.target.files[0];
       if (f) importData(f);
       e.target.value = '';
+    });
+    el.importRun.addEventListener('click', runImport);
+    $$('[data-import-close]', el.importModal).forEach(function (b) {
+      b.addEventListener('click', closeImport);
+    });
+    el.importModal.addEventListener('click', function (e) {
+      if (e.target === el.importModal) closeImport();
     });
     $('#btnClear').addEventListener('click', function () {
       if (!state.entries.length && !state.checkins.length) {

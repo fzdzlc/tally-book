@@ -105,9 +105,7 @@
     var(--glass-caustic),
     var(--glass-tint),
     var(--glass-pop-fill);
-  --glass-bar-bg:
-    linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .06)),
-    color-mix(in srgb, var(--panel) 62%, transparent);
+  --glass-bar-bg: var(--glass-panel-bg);
   --glass-control-bg:
     linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .06)),
     color-mix(in srgb, var(--panel) 14%, transparent);
@@ -207,9 +205,6 @@
     --glass-shadow-lg: 0 44px 92px -36px rgba(0, 0, 0, .92), 0 6px 18px rgba(0, 0, 0, .55),
       inset 0 1.5px 0 rgba(255, 255, 255, .26), inset 0 0 0 1px rgba(255, 255, 255, .08);
     --glass-pop-fill: color-mix(in srgb, var(--bg) 93%, transparent);
-    --glass-bar-bg:
-      linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .02)),
-      color-mix(in srgb, var(--bg) 74%, transparent);
     --glass-control-bg:
       linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .02)),
       color-mix(in srgb, var(--bg) 44%, transparent);
@@ -336,6 +331,11 @@ img { display: block; max-width: 100%; }
 .app-main { min-width: 0; min-height: 100vh; margin-left: 252px; }
 
 .sidebar {
+  --sidebar-gutter: var(--sp-4);
+  --sidebar-group-gap: var(--sp-5);
+  --sidebar-item-gap: var(--sp-1);
+  --sidebar-row-height: 48px;
+
   position: fixed;
   top: 16px;
   bottom: 16px;
@@ -343,13 +343,13 @@ img { display: block; max-width: 100%; }
   z-index: 40;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--sidebar-group-gap);
   width: 220px;
-  padding: 18px 14px;
+  padding: var(--sidebar-gutter);
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--glass-edge);
-  border-radius: 24px;
+  border-radius: var(--r-lg);
   background: var(--glass-panel-bg);
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
@@ -370,21 +370,22 @@ img { display: block; max-width: 100%; }
 .side-nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--sidebar-item-gap);
 }
 .side-link {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--sp-3);
   width: 100%;
-  min-height: 46px;
-  padding: 0 12px;
+  min-height: var(--sidebar-row-height);
+  padding: 0 var(--sp-3);
   border: 1px solid transparent;
   border-radius: var(--r-md);
   background: transparent;
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
   font-weight: 500;
+  line-height: 1.45;
   text-align: left;
   cursor: pointer;
   transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
@@ -408,7 +409,11 @@ img { display: block; max-width: 100%; }
   flex: 0 0 auto;
   width: 24px;
   height: 24px;
-  border-radius: 8px;
+  border-radius: var(--r-xs);
+}
+.side-link-icon svg {
+  width: 18px;
+  height: 18px;
 }
 .side-link.is-active .side-link-icon {
   background: color-mix(in srgb, var(--brand) 12%, transparent);
@@ -433,15 +438,15 @@ img { display: block; max-width: 100%; }
 .sidebar-foot {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--sp-1);
   margin-top: auto;
-  padding: 14px 8px 2px;
+  padding: var(--sp-4) 0 0;
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--fs-xs);
 }
 .sidebar-foot span { color: var(--text-2); font-weight: 500; }
-.sidebar-foot small { font-size: var(--fs-2xs); line-height: 1.55; }
+.sidebar-foot small { font-size: var(--fs-xs); line-height: 1.55; }
 
 .drawer-scrim {
   position: fixed;
@@ -459,10 +464,10 @@ img { display: block; max-width: 100%; }
   top: 0;
   z-index: 20;
   background: var(--glass-bar-bg);
-  backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   border-bottom: 1px solid var(--glass-edge);
-  box-shadow: 0 12px 36px -28px rgba(26, 34, 30, .55),
+  box-shadow: 0 12px 36px -28px rgba(24, 45, 90, .35),
     inset 0 -1px 0 rgba(255, 255, 255, .28);
 }
 .topbar-inner {
@@ -2216,7 +2221,7 @@ html.is-dark .field select { color-scheme: dark; }
    不支持 backdrop-filter 的老浏览器：玻璃退回实色面板，
    可读性不受影响，只是少了模糊与透光 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar { background: var(--bg); }
+  .topbar { background: var(--panel-solid); }
   .hero, .sidebar, .card, .modal-card, .theme-pop, .date-pop, .select-pop, .time-pop { background: var(--panel-solid); }
 }
 
@@ -2262,8 +2267,9 @@ html.is-dark .field select { color-scheme: dark; }
     bottom: 0;
     left: 0;
     width: min(286px, calc(100vw - 52px));
-    padding: max(18px, env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));
-    border-radius: 0 24px 24px 0;
+    padding: max(var(--sidebar-gutter), env(safe-area-inset-top)) var(--sidebar-gutter)
+      calc(var(--sidebar-gutter) + env(safe-area-inset-bottom));
+    border-radius: 0 var(--r-lg) var(--r-lg) 0;
     transform: translateX(calc(-100% - 24px));
     pointer-events: none;
     transition: transform .22s var(--ease);

@@ -13,6 +13,12 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    prepareImport: prepareImport,',
   '    runImport: runImport,',
   '    closeImport: closeImport,',
+  '    addPlan: addPlan,',
+  '    setPlanDone: setPlanDone,',
+  '    removePlan: removePlan,',
+  '    normalizePlan: normalizePlan,',
+  '    normalizePlans: normalizePlans,',
+  '    pendingPlanCount: pendingPlanCount,',
   '    state: state,',
   '    load: load,',
   '    setRaw: function (raw) { lastSavedRaw = raw; },',
@@ -69,7 +75,10 @@ test('合法账本仍可正常保存', function () {
   var app = boot(JSON.stringify({ v: 3, entries: [], checkins: [] }));
   app.api.state.entries.push(validEntry('normal', 12));
   assert.strictEqual(app.api.save(), true);
-  assert.strictEqual(JSON.parse(app.values[STORE_KEY]).entries.length, 1);
+  var saved = JSON.parse(app.values[STORE_KEY]);
+  assert.strictEqual(saved.v, 4);
+  assert.strictEqual(saved.entries.length, 1);
+  assert.deepStrictEqual(saved.plans, []);
 });
 
 test('存储读取失败时禁止后续写入', function () {
@@ -92,8 +101,8 @@ test('存储读取失败时禁止后续写入', function () {
 });
 
 test('预览不写存储且处理重复、异常、超额与危险 ID', function () {
-  var original = JSON.stringify({ v: 3, entries: [validEntry('existing', 8)], checkins: [] });
-  var app = boot(original);
+  var app = boot(JSON.stringify({ v: 3, entries: [validEntry('existing', 8)], checkins: [] }));
+  var original = app.values[STORE_KEY];
   var attackId = '\"><img src=x onerror="globalThis.pwned=1">';
   var plan = app.api.prepareImport({ entries: [
     validEntry('existing', 8),
@@ -114,6 +123,97 @@ test('预览不写存储且处理重复、异常、超额与危险 ID', function
   assert.strictEqual(plan.report.duplicate, 1);
   assert.strictEqual(plan.report.invalid, 3);
   assert.strictEqual(plan.report.mergedCheckins, 1);
+});
+
+test('旧 v3 账本补 plans 并保留账目与签到', function () {
+  var app = boot(JSON.stringify({ v: 3, entries: [validEntry('old', 8)], checkins: ['2026-11-23'] }));
+  assert.strictEqual(app.api.state.plans.length, 0);
+  assert.strictEqual(app.api.state.entries[0].id, 'old');
+  assert.strictEqual(app.api.state.checkins.join(','), '2026-11-23');
+  var saved = JSON.parse(app.values[STORE_KEY]);
+  assert.strictEqual(saved.v, 4);
+  assert.strictEqual(saved.entries[0].id, 'old');
+  assert.deepStrictEqual(saved.checkins, ['2026-11-23']);
+  assert.deepStrictEqual(saved.plans, []);
+});
+
+test('计划逐条校验、限长并跳过无效记录', function () {
+  var longText = new Array(106).join('事');
+  var app = boot(JSON.stringify({
+    v: 4,
+    entries: [],
+    checkins: [],
+    plans: [
+      { id: 'ok', text: '  保留我  ', done: false, createdAt: 1, completedAt: null },
+      { id: 'long', text: longText, done: false, createdAt: 2, completedAt: null },
+      { id: 'bad-done', text: '需要完成时间', done: true, createdAt: 3, completedAt: null },
+      { id: 'bad-time', text: '时间错误', done: false, createdAt: 0, completedAt: null },
+      { id: 'ok', text: '重复 ID', done: false, createdAt: 4, completedAt: null }
+    ]
+  }));
+  assert.strictEqual(app.api.state.plans.length, 2);
+  assert.strictEqual(app.api.state.plans[0].text, '保留我');
+  assert.strictEqual(app.api.state.plans[1].text.length, 100);
+});
+
+test('新增计划置顶、勾选写入完成时间、恢复与删除', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  assert.strictEqual(app.api.addPlan('  第一件事  '), true);
+  assert.strictEqual(app.api.addPlan('第二件事'), true);
+  assert.strictEqual(app.api.state.plans[0].text, '第二件事');
+  assert.strictEqual(app.api.state.plans[1].text, '第一件事');
+  assert.strictEqual(app.api.pendingPlanCount(), 2);
+
+  var id = app.api.state.plans[0].id;
+  assert.strictEqual(app.api.setPlanDone(id, true), true);
+  var donePlan = app.api.state.plans.filter(function (plan) { return plan.id === id; })[0];
+  assert.strictEqual(donePlan.done, true);
+  assert.ok(donePlan.completedAt > 0);
+  var saved = JSON.parse(app.values[STORE_KEY]);
+  assert.strictEqual(saved.v, 4);
+  assert.strictEqual(saved.plans.filter(function (plan) { return plan.id === id; })[0].done, true);
+
+  assert.strictEqual(app.api.setPlanDone(id, false), true);
+  assert.strictEqual(app.api.state.plans.filter(function (plan) { return plan.id === id; })[0].completedAt, null);
+  assert.strictEqual(app.api.removePlan(id), true);
+  assert.strictEqual(app.api.state.plans.length, 1);
+});
+
+test('保存冲突时计划新增与勾选回滚且不写假数据', function () {
+  var seeded = {
+    v: 4,
+    entries: [],
+    checkins: [],
+    plans: [{ id: 'keep', text: '原有计划', done: false, createdAt: 1, completedAt: null }]
+  };
+  var app = boot(JSON.stringify(seeded));
+  app.values[STORE_KEY] = 'other-tab';
+  assert.strictEqual(app.api.addPlan('不应保存'), false);
+  assert.strictEqual(app.api.state.plans.length, 1);
+  assert.strictEqual(app.api.setPlanDone('keep', true), false);
+  assert.strictEqual(app.api.state.plans[0].done, false);
+  assert.strictEqual(app.values[STORE_KEY], 'other-tab');
+});
+
+test('导入按 ID 合并计划，统计新增、重复、异常并支持仅计划备份', function () {
+  var app = boot(JSON.stringify({
+    v: 4, entries: [], checkins: [],
+    plans: [{ id: 'existing', text: '已有', done: false, createdAt: 1, completedAt: null }]
+  }));
+  var data = {
+    plans: [
+      { id: 'existing', text: '同名不覆盖', done: false, createdAt: 2, completedAt: null },
+      { id: 'new-plan', text: '<img src=x onerror=alert(1)>', done: false, createdAt: 3, completedAt: null },
+      { id: 'bad', text: '', done: false, createdAt: 4, completedAt: null }
+    ]
+  };
+  var plan = app.api.prepareImport(data);
+  assert.strictEqual(plan.report.added, 0);
+  assert.strictEqual(plan.report.plansAdded, 1);
+  assert.strictEqual(plan.report.plansDuplicate, 1);
+  assert.strictEqual(plan.report.plansInvalid, 1);
+  assert.strictEqual(plan.plans.length, 1);
+  assert.strictEqual(plan.plans[0].text, '<img src=x onerror=alert(1)>');
 });
 
 test('原型键 ID 不会被误判为重复', function () {
@@ -137,9 +237,13 @@ test('确认后追加记录与签到，重复 ID 不覆盖旧记录', function (
 
 test('生成 HTML 中转义记录 ID 且包含导入预览', function () {
   assert.ok(/data-id="' \+ escapeHTML\(e\.id\)/.test(source));
+  assert.ok(/escapeHTML\(plan\.text\)/.test(source));
+  assert.ok(/data-plan-id="' \+\s*escapeHTML\(plan\.id\)/.test(source));
   var dist = fs.readFileSync(path.join(__dirname, '..', '网站成品', '小账本.html'), 'utf8');
   assert.ok(dist.indexOf('id="importModal"') >= 0);
   assert.ok(dist.indexOf('这里只是预览，尚未修改账本') >= 0);
+  assert.ok(dist.indexOf('id="plansView"') >= 0);
+  assert.ok(dist.indexOf('新增计划') >= 0);
 });
 
 var passed = 0;

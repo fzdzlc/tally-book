@@ -31,6 +31,7 @@
   var RECOVERY_KEY = STORE_KEY + '_recovery';
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
+  var MAX_PLAN_TEXT = 100;
   var RANGE_TEXT = { month: '本月', '7': '近 7 天', '30': '近 30 天', all: '全部', custom: '自定义范围' };
 
   /* ------------------------------------------------------------------ *
@@ -135,6 +136,7 @@
   var state = {
     entries: [],                 // 已入账记录
     checkins: [],                // 签到日期（YYYY-MM-DD），去重升序：一天最多一条
+    plans: [],                   // 日常计划：{ id, text, done, createdAt, completedAt }
     entryCat: '',                // 记一笔表单当前选中的分类
     filter: { range: 'month', month: '', from: '', to: '', cats: [], q: '' },
     editingId: null
@@ -164,6 +166,47 @@
       out.push(d);
     });
     return out.sort();
+  }
+
+  function clipPlanText(text) {
+    var chars = Array.from(String(text == null ? '' : text));
+    return chars.slice(0, MAX_PLAN_TEXT).join('');
+  }
+
+  // 计划只保留固定字段；时间戳必须是有效正数，完成项必须有完成时间。
+  function normalizePlan(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
+    var text = String(raw.text == null ? '' : raw.text).trim();
+    var createdAt = Number(raw.createdAt);
+    if (!id || id.length > 200 || !text || !isFinite(createdAt) || createdAt <= 0) return null;
+
+    var done = raw.done === true;
+    var completedAt = null;
+    if (done) {
+      completedAt = Number(raw.completedAt);
+      if (!isFinite(completedAt) || completedAt <= 0) return null;
+    }
+
+    return {
+      id: id,
+      text: clipPlanText(text),
+      done: done,
+      createdAt: createdAt,
+      completedAt: completedAt
+    };
+  }
+
+  function normalizePlans(list) {
+    var seen = Object.create(null);
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (raw) {
+      var plan = normalizePlan(raw);
+      if (!plan || seen[plan.id]) return;
+      seen[plan.id] = true;
+      out.push(plan);
+    });
+    return out;
   }
 
   function load() {
@@ -204,12 +247,23 @@
         if (autoReport.addedDays) lastBackfillReport = autoReport;
         migrated = true;
       }
+      if (data && Array.isArray(data.plans)) {
+        var normalizedPlans = normalizePlans(data.plans);
+        if (JSON.stringify(normalizedPlans) !== JSON.stringify(data.plans)) migrated = true;
+        state.plans = normalizedPlans;
+      } else {
+        // v3 及更早版本没有 plans 字段：补为空数组，账目与签到保持原样。
+        state.plans = [];
+        migrated = true;
+      }
+      if (Number(data.v) !== 4) migrated = true;
     } catch (e) {
       console.warn('读取本地数据失败', e);
       bookLocked = true;
       recoveryRaw = raw;
       state.entries = [];
       state.checkins = [];
+      state.plans = [];
       try { localStorage.setItem(RECOVERY_KEY, raw); } catch (backupError) { /* 原始主键保持不变 */ }
       if (el.storeNote) {
         el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
@@ -225,7 +279,7 @@
   }
 
   function serializeBook() {
-    return JSON.stringify({ v: 3, entries: state.entries, checkins: state.checkins });
+    return JSON.stringify({ v: 4, entries: state.entries, checkins: state.checkins, plans: state.plans });
   }
 
   function warnStorageConflict() {
@@ -373,6 +427,25 @@
 
     el.toastWrap = $('#toastWrap');
     el.storeNote = $('#storeNote');
+
+    el.sidebar = $('#sidebar');
+    el.drawerScrim = $('#drawerScrim');
+    el.btnMenu = $('#btnMenu');
+    el.btnSidebarClose = $('#btnSidebarClose');
+    el.navLedger = $('#navLedger');
+    el.navPlans = $('#navPlans');
+    el.planNavCount = $('#planNavCount');
+    el.ledgerView = $('#ledgerView');
+    el.plansView = $('#plansView');
+    el.planForm = $('#planForm');
+    el.planInput = $('#planInput');
+    el.planFormTip = $('#planFormTip');
+    el.plansPendingCount = $('#plansPendingCount');
+    el.plansDoneCount = $('#plansDoneCount');
+    el.pendingGroupCount = $('#pendingGroupCount');
+    el.doneGroupCount = $('#doneGroupCount');
+    el.pendingPlanList = $('#pendingPlanList');
+    el.donePlanList = $('#donePlanList');
 
     el.btnTheme = $('#btnTheme');
     el.themeIcon = $('#themeIcon');
@@ -2445,6 +2518,7 @@
     safeRender('明细', function () { renderList(list); });
     safeRender('统计', function () { renderStats(list); });
     safeRender('签到', renderCheckin);
+    safeRender('计划', renderPlans);
     safeRender('时间范围', syncRangeUI);
   }
 
@@ -2453,6 +2527,254 @@
     var list = getFiltered();
     renderList(list);
     renderStats(list);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 日常计划与页面导航
+   * ------------------------------------------------------------------ */
+
+  function pendingPlanCount() {
+    return state.plans.filter(function (plan) { return !plan.done; }).length;
+  }
+
+  function setPlanTip(msg, type) {
+    if (!el.planFormTip) return;
+    el.planFormTip.textContent = msg || '';
+    el.planFormTip.className = 'plan-form-tip' + (type ? ' ' + type : '');
+  }
+
+  function planCheckboxMarkup(plan) {
+    return '<input type="checkbox" data-plan-toggle' + (plan.done ? ' checked' : '') +
+      ' aria-label="' + escapeHTML((plan.done ? '标记未完成：' : '标记完成：') + plan.text) + '">';
+  }
+
+  function planItemMarkup(plan) {
+    return '<li class="plan-item' + (plan.done ? ' is-done' : '') + '" data-plan-id="' +
+      escapeHTML(plan.id) + '">' +
+      '<label class="plan-check">' +
+        planCheckboxMarkup(plan) +
+        '<span class="plan-text">' + escapeHTML(plan.text) + '</span>' +
+      '</label>' +
+      '<button type="button" class="plan-delete" data-plan-delete aria-label="' +
+        escapeHTML('删除计划：' + plan.text) + '">' +
+        '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" ' +
+          'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
+        '</svg>' +
+      '</button>' +
+    '</li>';
+  }
+
+  function renderPlans() {
+    var pending = state.plans.filter(function (plan) { return !plan.done; });
+    var done = state.plans.filter(function (plan) { return plan.done; }).sort(function (a, b) {
+      return b.completedAt - a.completedAt;
+    });
+    var pendingTotal = pending.length;
+    var doneTotal = done.length;
+
+    if (el.planNavCount) {
+      el.planNavCount.textContent = String(pendingTotal);
+      el.planNavCount.setAttribute('aria-label', pendingTotal + ' 项未完成');
+    }
+    if (el.navPlans) el.navPlans.setAttribute('aria-label', '计划，' + pendingTotal + ' 项未完成');
+    if (el.plansPendingCount) el.plansPendingCount.textContent = String(pendingTotal);
+    if (el.plansDoneCount) el.plansDoneCount.textContent = String(doneTotal);
+    if (el.pendingGroupCount) el.pendingGroupCount.textContent = pendingTotal + ' 项';
+    if (el.doneGroupCount) el.doneGroupCount.textContent = doneTotal + ' 项';
+
+    if (el.pendingPlanList) {
+      el.pendingPlanList.innerHTML = pending.length
+        ? pending.map(planItemMarkup).join('')
+        : '<li class="plan-empty">' +
+            (state.plans.length ? '待完成的事都处理完了。' : '还没有计划，先添加第一件事吧。') +
+          '</li>';
+    }
+    if (el.donePlanList) {
+      el.donePlanList.innerHTML = done.length
+        ? done.map(planItemMarkup).join('')
+        : '<li class="plan-empty">勾选完成的事项会移到这里。</li>';
+    }
+  }
+
+  // 所有计划写操作共用同一事务：先换内存状态，保存失败就整组回滚并重绘。
+  function commitPlanState(nextPlans, successMsg) {
+    var before = state.plans;
+    state.plans = nextPlans;
+    if (!save()) {
+      state.plans = before;
+      renderPlans();
+      return false;
+    }
+    renderPlans();
+    if (successMsg) toast(successMsg);
+    return true;
+  }
+
+  function addPlan(rawText) {
+    var text = String(rawText == null ? '' : rawText).trim();
+    if (!text) {
+      setPlanTip('先写点要做的事，再加入计划', 'bad');
+      if (el.planInput) el.planInput.focus();
+      return false;
+    }
+    var plan = {
+      id: uid(),
+      text: clipPlanText(text),
+      done: false,
+      createdAt: Date.now(),
+      completedAt: null
+    };
+    var ok = commitPlanState([plan].concat(state.plans), '已添加计划');
+    if (ok) {
+      setPlanTip('');
+      if (el.planInput) {
+        el.planInput.value = '';
+        el.planInput.focus();
+      }
+    } else {
+      setPlanTip('计划未保存，请检查浏览器存储后重试', 'bad');
+      if (el.planInput) el.planInput.focus();
+    }
+    return ok;
+  }
+
+  function setPlanDone(id, done) {
+    var nextDone = done === true;
+    var index = -1;
+    for (var i = 0; i < state.plans.length; i++) {
+      if (state.plans[i].id === id) { index = i; break; }
+    }
+    if (index < 0) return false;
+    if (state.plans[index].done === nextDone) return true;
+
+    var next = state.plans.slice();
+    var old = next[index];
+    next[index] = {
+      id: old.id,
+      text: old.text,
+      done: nextDone,
+      createdAt: old.createdAt,
+      completedAt: nextDone ? Date.now() : null
+    };
+    return commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
+  }
+
+  function removePlan(id) {
+    var exists = state.plans.some(function (plan) { return plan.id === id; });
+    if (!exists) return false;
+    var next = state.plans.filter(function (plan) { return plan.id !== id; });
+    return commitPlanState(next, '已删除计划');
+  }
+
+  function focusPlanCheckbox(id) {
+    var lists = [el.pendingPlanList, el.donePlanList];
+    var row = null;
+    lists.forEach(function (list) {
+      if (row || !list) return;
+      row = $$('[data-plan-id]', list).filter(function (node) {
+        return node.getAttribute('data-plan-id') === String(id);
+      })[0] || null;
+    });
+    var box = row && row.querySelector('[data-plan-toggle]');
+    if (box) box.focus();
+  }
+
+  function setView(view) {
+    var plans = view === 'plans';
+    if (el.ledgerView) el.ledgerView.hidden = plans;
+    if (el.plansView) el.plansView.hidden = !plans;
+    if (el.navLedger) {
+      el.navLedger.classList.toggle('is-active', !plans);
+      if (!plans) el.navLedger.setAttribute('aria-current', 'page');
+      else el.navLedger.removeAttribute('aria-current');
+    }
+    if (el.navPlans) {
+      el.navPlans.classList.toggle('is-active', plans);
+      if (plans) el.navPlans.setAttribute('aria-current', 'page');
+      else el.navPlans.removeAttribute('aria-current');
+    }
+    document.title = plans ? '日常计划 · 小账本' : '小账本 · 记账与计划';
+    if (plans) renderPlans();
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+  }
+
+  var drawerOpen = false;
+
+  function isMobileDrawer() {
+    if (window.matchMedia) return window.matchMedia('(max-width: 980px)').matches;
+    return typeof window.innerWidth === 'number' && window.innerWidth <= 980;
+  }
+
+  function focusMenuButton() {
+    if (!el.btnMenu) return;
+    try { el.btnMenu.focus({ preventScroll: true }); }
+    catch (e) { el.btnMenu.focus(); }
+  }
+
+  function syncDrawerA11y(mobile, open) {
+    if (!el.sidebar) return;
+    if (mobile && !open) {
+      el.sidebar.setAttribute('inert', '');
+      el.sidebar.setAttribute('aria-hidden', 'true');
+    } else {
+      el.sidebar.removeAttribute('inert');
+      el.sidebar.removeAttribute('aria-hidden');
+    }
+  }
+
+  function setDrawer(open, restoreFocus) {
+    var shouldOpen = !!open && isMobileDrawer();
+    drawerOpen = shouldOpen;
+    if (el.sidebar) el.sidebar.classList.toggle('is-open', shouldOpen);
+    if (el.drawerScrim) el.drawerScrim.hidden = !shouldOpen;
+    if (el.btnMenu) el.btnMenu.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+    document.body.classList.toggle('drawer-open', shouldOpen);
+    if (shouldOpen) {
+      syncDrawerA11y(true, true);
+      // 强制一次样式计算，让抽屉进入可交互状态后再移入焦点。
+      if (el.sidebar) void el.sidebar.offsetWidth;
+      if (el.btnSidebarClose) el.btnSidebarClose.focus();
+    } else {
+      if (restoreFocus) focusMenuButton();
+      syncDrawerA11y(isMobileDrawer(), false);
+    }
+  }
+
+  function drawerFocusables() {
+    if (!el.sidebar) return [];
+    return $$('button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])', el.sidebar)
+      .filter(function (node) {
+        return node.getClientRects().length > 0;
+      });
+  }
+
+  function trapDrawerFocus(e) {
+    if (!drawerOpen || e.key !== 'Tab') return false;
+    var items = drawerFocusables();
+    if (!items.length) return false;
+    var first = items[0];
+    var last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+    return false;
+  }
+
+  function initDrawerWatcher() {
+    syncDrawerA11y(isMobileDrawer(), false);
+    if (!window.matchMedia) return;
+    var mq = window.matchMedia('(max-width: 980px)');
+    function sync() {
+      if (!mq.matches && drawerOpen) setDrawer(false, false);
+      else syncDrawerA11y(mq.matches, drawerOpen);
+    }
+    if (mq.addEventListener) mq.addEventListener('change', sync);
+    else if (mq.addListener) mq.addListener(sync);
   }
 
   /* ------------------------------------------------------------------ *
@@ -3227,10 +3549,11 @@
     }
     var payload = {
       app: '小账本',
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       entries: state.entries,
-      checkins: state.checkins
+      checkins: state.checkins,
+      plans: state.plans
     };
     var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
@@ -3241,7 +3564,7 @@
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    toast('已导出 ' + state.entries.length + ' 条记录');
+    toast('已导出 ' + state.entries.length + ' 条记录、' + state.plans.length + ' 项计划');
   }
 
   function downloadText(text, filename, type) {
@@ -3281,10 +3604,26 @@
         if (text.length > MAX_IMPORT_BYTES) throw new Error('备份内容超过 5 MB 限制');
         var data = JSON.parse(text);
         if (!data || typeof data !== 'object') throw new Error('文件格式不正确');
-        var incoming = Array.isArray(data) ? data : data.entries;
-        if (!Array.isArray(incoming)) throw new Error('文件里没有 entries 数组');
+        var incoming = [];
+        var incomingPlans = [];
+        if (Array.isArray(data)) {
+          incoming = data;
+        } else {
+          if (data.entries !== undefined && !Array.isArray(data.entries)) {
+            throw new Error('entries 字段格式不正确');
+          }
+          if (data.plans !== undefined && !Array.isArray(data.plans)) {
+            throw new Error('plans 字段格式不正确');
+          }
+          incoming = Array.isArray(data.entries) ? data.entries : [];
+          incomingPlans = Array.isArray(data.plans) ? data.plans : [];
+          if (!Array.isArray(data.entries) && !Array.isArray(data.plans)) {
+            throw new Error('文件里没有 entries 或 plans 数组');
+          }
+        }
         if (incoming.length > MAX_IMPORT_ENTRIES) throw new Error('单次最多导入 50,000 条记录');
-        pendingImport = prepareImport(data, incoming);
+        if (incomingPlans.length > MAX_IMPORT_ENTRIES) throw new Error('单次最多导入 50,000 项计划');
+        pendingImport = prepareImport(data, incoming, incomingPlans);
         renderImportPreview(pendingImport);
       } catch (err) {
         pendingImport = null;
@@ -3295,16 +3634,29 @@
     reader.readAsText(file);
   }
 
-  function prepareImport(data, incoming) {
+  function prepareImport(data, incoming, incomingPlans) {
     var today = todayISO();
     var exist = Object.create(null);
+    var existPlans = Object.create(null);
     state.entries.forEach(function (e) {
       if (e && e.id !== undefined && e.id !== null) exist[String(e.id)] = true;
     });
-    var report = { added: 0, duplicate: 0, invalid: 0, repaired: 0, touchToday: false };
+    state.plans.forEach(function (plan) {
+      if (plan && plan.id !== undefined && plan.id !== null) existPlans[String(plan.id)] = true;
+    });
+    var report = {
+      added: 0,
+      duplicate: 0,
+      invalid: 0,
+      repaired: 0,
+      touchToday: false,
+      plansAdded: 0,
+      plansDuplicate: 0,
+      plansInvalid: 0
+    };
     var entries = [];
 
-    incoming.forEach(function (e) {
+    (Array.isArray(incoming) ? incoming : []).forEach(function (e) {
       if (!e || typeof e !== 'object' || Array.isArray(e)) {
         report.invalid++;
         return;
@@ -3360,6 +3712,34 @@
       if (date === today) report.touchToday = true;
     });
 
+    if (incomingPlans === undefined) {
+      incomingPlans = data && !Array.isArray(data) && Array.isArray(data.plans) ? data.plans : [];
+    }
+    var plans = [];
+    (Array.isArray(incomingPlans) ? incomingPlans : []).forEach(function (raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        report.plansInvalid++;
+        return;
+      }
+      var planId = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
+      if (!planId || planId.length > 200) {
+        report.plansInvalid++;
+        return;
+      }
+      if (existPlans[planId]) {
+        report.plansDuplicate++;
+        return;
+      }
+      var plan = normalizePlan(raw);
+      if (!plan) {
+        report.plansInvalid++;
+        return;
+      }
+      plans.push(plan);
+      existPlans[planId] = true;
+      report.plansAdded++;
+    });
+
     var checkins = state.checkins.slice();
     if (data && Array.isArray(data.checkins)) {
       checkins = normalizeCheckins(checkins.concat(data.checkins));
@@ -3372,6 +3752,7 @@
     return {
       raw: lastSavedRaw,
       entries: entries,
+      plans: plans,
       checkins: checkins,
       report: report
     };
@@ -3381,16 +3762,21 @@
     var r = plan.report;
     el.importModalTitle.textContent = '导入备份 · 确认合并';
     el.importModalBody.innerHTML =
-      '<p class="import-note">这里只是预览，尚未修改账本。确认后会追加新记录并合并签到，不会清空现有记录。</p>' +
+      '<p class="import-note">这里只是预览，尚未修改账本。确认后会追加新记录与计划并合并签到，不会清空现有内容。</p>' +
       '<div class="ck-sum">' +
         '<div class="is-ok"><b>' + r.added + '</b><span>新增记录</span></div>' +
         '<div class="is-skip"><b>' + r.duplicate + '</b><span>重复跳过</span></div>' +
         '<div class="is-skip"><b>' + r.repaired + '</b><span>日期修正</span></div>' +
         '<div class="is-fail"><b>' + r.invalid + '</b><span>异常跳过</span></div>' +
       '</div>' +
+      '<div class="ck-sum ck-sum-plans">' +
+        '<div class="is-ok"><b>' + r.plansAdded + '</b><span>新增计划</span></div>' +
+        '<div class="is-skip"><b>' + r.plansDuplicate + '</b><span>重复计划</span></div>' +
+        '<div class="is-fail"><b>' + r.plansInvalid + '</b><span>异常计划</span></div>' +
+      '</div>' +
       '<p class="import-note">将新增 ' + r.mergedCheckins + ' 天签到；记录金额须大于 0 且不超过 ¥1,000,000。' +
-      (r.invalid ? '<br>异常记录会被跳过，其余有效记录仍可确认导入。' : '') + '</p>';
-    el.importRun.disabled = !r.added && !r.mergedCheckins && !r.touchToday;
+      (r.invalid || r.plansInvalid ? '<br>异常内容会被跳过，其余有效内容仍可确认导入。' : '') + '</p>';
+    el.importRun.disabled = !r.added && !r.mergedCheckins && !r.touchToday && !r.plansAdded;
     el.importRun.textContent = el.importRun.disabled ? '没有可合并内容' : '确认合并';
     el.importModal.hidden = false;
     if (!el.importRun.disabled) el.importRun.focus();
@@ -3413,26 +3799,34 @@
 
     var beforeEntries = state.entries;
     var beforeCheckins = state.checkins;
+    var beforePlans = state.plans;
     var r = plan.report;
     var hadToday = state.checkins.indexOf(todayISO()) >= 0;
     state.entries = state.entries.concat(plan.entries);
     state.checkins = plan.checkins.slice();
+    state.plans = state.plans.concat(plan.plans);
     if (!save()) {
       state.entries = beforeEntries;
       state.checkins = beforeCheckins;
+      state.plans = beforePlans;
       renderAll();
       return;
     }
     closeImport();
     renderAll();
 
-    var msg = r.added ? '已导入 ' + r.added + ' 条记录' : '没有新增记录';
+    var addedText = [];
+    if (r.added) addedText.push(r.added + ' 条记录');
+    if (r.plansAdded) addedText.push(r.plansAdded + ' 项计划');
+    var msg = addedText.length ? '已导入 ' + addedText.join('、') : '没有新增记录或计划';
     var extra = [];
     if (r.duplicate) extra.push('跳过 ' + r.duplicate + ' 条重复');
     if (r.invalid) extra.push('跳过 ' + r.invalid + ' 条异常');
+    if (r.plansDuplicate) extra.push('跳过 ' + r.plansDuplicate + ' 项重复计划');
+    if (r.plansInvalid) extra.push('跳过 ' + r.plansInvalid + ' 项异常计划');
     if (r.repaired) extra.push('修正 ' + r.repaired + ' 条日期');
     if (r.mergedCheckins) extra.push('合并 ' + r.mergedCheckins + ' 天签到');
-    toast(msg + (extra.length ? ' · ' + extra.join(' · ') : ''), r.invalid ? 'warn' : '');
+    toast(msg + (extra.length ? ' · ' + extra.join(' · ') : ''), (r.invalid || r.plansInvalid) ? 'warn' : '');
     if (r.touchToday && !hadToday) {
       toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
       flashCheckin();
@@ -3629,6 +4023,14 @@
       if (e.target === el.modal) closeEditor();
     });
     document.addEventListener('keydown', function (e) {
+      if (drawerOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setDrawer(false, true);
+          return;
+        }
+        trapDrawerFocus(e);
+      }
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
       if (e.key === '/' && el.modal.hidden && el.ckModal.hidden && el.importModal.hidden &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
@@ -3662,25 +4064,29 @@
       if (e.target === el.importModal) closeImport();
     });
     $('#btnClear').addEventListener('click', function () {
-      if (!state.entries.length && !state.checkins.length) {
-        toast('账本已经是空的了');
+      if (!state.entries.length && !state.checkins.length && !state.plans.length) {
+        toast('数据已经是空的了');
         return;
       }
       var ok = window.confirm('确定清空全部 ' + state.entries.length + ' 条记录和 ' +
-        state.checkins.length + ' 天签到记录？\n此操作不可恢复，建议先导出备份。');
+        state.checkins.length + ' 天签到记录，以及 ' + state.plans.length +
+        ' 项计划？\n此操作不可恢复，建议先导出备份。');
       if (!ok) return;
       var beforeEntries = state.entries;
       var beforeCheckins = state.checkins;
+      var beforePlans = state.plans;
       state.entries = [];
       state.checkins = [];
+      state.plans = [];
       if (!save()) {
         state.entries = beforeEntries;
         state.checkins = beforeCheckins;
+        state.plans = beforePlans;
         renderAll();
         return;
       }
       renderAll();
-      toast('已清空账本与签到记录');
+      toast('已清空账目、签到与计划');
     });
 
     // ---- 历史记录补签 ----
@@ -3691,6 +4097,58 @@
     });
     el.ckModal.addEventListener('click', function (e) {
       if (e.target === el.ckModal) closeBackfill();
+    });
+
+    // ---- 页面导航与移动抽屉 ----
+    [el.navLedger, el.navPlans].forEach(function (button) {
+      if (!button) return;
+      button.addEventListener('click', function () {
+        setView(button.getAttribute('data-view'));
+        if (drawerOpen) setDrawer(false, true);
+      });
+    });
+    if (el.btnMenu) {
+      el.btnMenu.addEventListener('click', function () { setDrawer(true, false); });
+    }
+    if (el.btnSidebarClose) {
+      el.btnSidebarClose.addEventListener('click', function () { setDrawer(false, true); });
+    }
+    if (el.drawerScrim) {
+      el.drawerScrim.addEventListener('click', function () { setDrawer(false, true); });
+    }
+
+    // ---- 日常计划 ----
+    if (el.planForm) {
+      el.planForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        addPlan(el.planInput ? el.planInput.value : '');
+      });
+    }
+    if (el.planInput) {
+      el.planInput.addEventListener('input', function () { setPlanTip(''); });
+    }
+    [el.pendingPlanList, el.donePlanList].forEach(function (list) {
+      if (!list) return;
+      list.addEventListener('change', function (e) {
+        var checkbox = e.target.closest('[data-plan-toggle]');
+        var row = checkbox && checkbox.closest('[data-plan-id]');
+        if (!checkbox || !row) return;
+        var id = row.getAttribute('data-plan-id');
+        setPlanDone(id, checkbox.checked);
+        focusPlanCheckbox(id);
+      });
+      list.addEventListener('click', function (e) {
+        var button = e.target.closest('[data-plan-delete]');
+        var row = button && button.closest('[data-plan-id]');
+        if (!button || !row) return;
+        var id = row.getAttribute('data-plan-id');
+        var plan = state.plans.filter(function (item) { return item.id === id; })[0];
+        if (!plan) return;
+        var preview = plan.text.length > 60 ? plan.text.slice(0, 60) + '…' : plan.text;
+        if (!window.confirm('删除这项计划？\n' + preview + '\n此操作不可恢复。')) return;
+        removePlan(id);
+        if (el.planInput) el.planInput.focus();
+      });
     });
   }
 
@@ -3764,6 +4222,7 @@
       initCategoryPicker();
       initTimePicker();
       initDefaultFilter();
+      initDrawerWatcher();
       renderFilterCats();
       renderEntryCats();
     } catch (e) {

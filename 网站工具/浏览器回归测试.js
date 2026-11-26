@@ -6,6 +6,7 @@ var path = require('path');
 var http = require('http');
 
 var STORE_KEY = 'xiaozhangben.v1';
+var KEY_JSON = JSON.stringify(STORE_KEY);
 var debugPort = Number(process.env.TALLY_DEBUG_PORT || 9223);
 var pageUrl = 'file:///' + path.join(__dirname, '..', '网站成品', '小账本.html')
   .replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
@@ -26,13 +27,15 @@ function delay(ms) { return new Promise(function (resolve) { setTimeout(resolve,
 
 async function main() {
   var pages = await getJson('http://127.0.0.1:' + debugPort + '/json/list');
-  var page = pages.filter(function (item) { return item.type === 'page' && item.url === 'about:blank'; })[0];
-  if (!page) throw new Error('未找到隔离 Edge 的空白测试页');
+  var page = pages.filter(function (item) { return item.type === 'page'; })[0];
+  if (!page) throw new Error('未找到隔离 Edge 的测试页');
+
   var socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise(function (resolve, reject) {
     socket.addEventListener('open', resolve, { once: true });
     socket.addEventListener('error', reject, { once: true });
   });
+
   var nextId = 0;
   var pending = new Map();
   socket.addEventListener('message', function (event) {
@@ -56,75 +59,485 @@ async function main() {
       returnByValue: true,
       awaitPromise: true
     });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.exception && result.exceptionDetails.exception.description ||
+        result.exceptionDetails.text);
+    }
     return result.result.value;
+  }
+  async function waitFor(expression, timeoutMs) {
+    var end = Date.now() + (timeoutMs || 2500);
+    while (Date.now() < end) {
+      if (await evaluate(expression)) return true;
+      await delay(80);
+    }
+    throw new Error('等待条件超时：' + expression);
   }
   async function navigate() {
     await send('Page.navigate', { url: pageUrl });
-    for (var i = 0; i < 50; i++) {
+    for (var i = 0; i < 60; i++) {
       await delay(100);
-      if (await evaluate('document.readyState === "complete" && !!document.querySelector("#entryForm")')) return;
+      if (await evaluate('document.readyState === "complete" && ' +
+        '!!document.querySelector("#entryForm") && !!document.querySelector("#catRow .cat-chip")')) {
+        await delay(80);
+        return;
+      }
     }
     throw new Error('页面加载超时');
   }
+  async function setViewport(width, height, mobile) {
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: width,
+      height: height,
+      deviceScaleFactor: 1,
+      mobile: mobile
+    });
+    await navigate();
+  }
+  async function seed(raw) {
+    await evaluate('localStorage.clear(); localStorage.setItem(' + KEY_JSON + ', ' + JSON.stringify(raw) + ');');
+    await navigate();
+  }
+  async function injectBackup(backup) {
+    await evaluate('(function () {' +
+      'var file = new File([' + JSON.stringify(JSON.stringify(backup)) + '], "测试备份.json", { type: "application/json" });' +
+      'var transfer = new DataTransfer(); transfer.items.add(file);' +
+      'var input = document.querySelector("#importInput"); input.files = transfer.files;' +
+      'input.dispatchEvent(new Event("change", { bubbles: true }));' +
+    '})()');
+    await delay(250);
+  }
+  async function assertNoOverflow(label) {
+    var size = await evaluate('({sw: document.documentElement.scrollWidth, iw: window.innerWidth})');
+    assert.ok(size.sw <= size.iw, label + ' 出现横向溢出：' + size.sw + ' > ' + size.iw);
+  }
+  async function pressEnter() {
+    await send('Page.bringToFront');
+    await send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown', key: 'Enter', code: 'Enter',
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13
+    });
+    await send('Input.dispatchKeyEvent', {
+      type: 'char', key: 'Enter', code: 'Enter', text: '\r', unmodifiedText: '\r',
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13
+    });
+    await send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'Enter', code: 'Enter',
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13
+    });
+    await delay(100);
+  }
 
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await navigate();
-  var original = JSON.stringify({ v: 3, entries: [{
-    id: 'old', amount: 8, date: '2026-11-23', category: 'food', note: '旧记录', createdAt: 1
-  }], checkins: [] });
-  await evaluate('localStorage.clear(); localStorage.setItem(' + JSON.stringify(STORE_KEY) + ', ' + JSON.stringify(original) + ');');
-  await navigate();
+  try {
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await setViewport(1440, 900, false);
 
-  var attackId = '\"><img src=x onerror="window.__pwned=1">';
-  var backup = { entries: [
-    { id: 'old', amount: 8, date: '2026-11-23' },
-    { id: attackId, amount: 12.34, date: '2026-11-23', note: '安全测试', category: 'food' },
-    { id: 'bad', amount: 1000000.01, date: '2026-11-23' }
-  ], checkins: ['2026-11-23'] };
-  await evaluate('(function () {' +
-    'var file = new File([' + JSON.stringify(JSON.stringify(backup)) + '], "测试备份.json", { type: "application/json" });' +
-    'var transfer = new DataTransfer(); transfer.items.add(file);' +
-    'var input = document.querySelector("#importInput"); input.files = transfer.files;' +
-    'input.dispatchEvent(new Event("change", { bubbles: true }));' +
-  '})()');
-  await delay(250);
-  assert.strictEqual(await evaluate('!document.querySelector("#importModal").hidden'), true);
-  assert.strictEqual(await evaluate('localStorage.getItem(' + JSON.stringify(STORE_KEY) + ') === ' + JSON.stringify(original)), true);
-  assert.strictEqual(await evaluate('document.querySelector("#importModalBody").textContent.includes("新增记录")'), true);
-  await evaluate('document.querySelector("[data-import-close]").click()');
-  assert.strictEqual(await evaluate('localStorage.getItem(' + JSON.stringify(STORE_KEY) + ') === ' + JSON.stringify(original)), true);
-  console.log('✓ 选择文件只预览，取消不修改原账本');
+    var seedV3 = JSON.stringify({
+      v: 3,
+      entries: [{
+        id: 'old', amount: 8, date: '2026-10-05', category: 'food', note: '旧记录', createdAt: 1
+      }],
+      checkins: ['2026-10-05']
+    });
+    await seed(seedV3);
 
-  await evaluate('(function () {' +
-    'var file = new File([' + JSON.stringify(JSON.stringify(backup)) + '], "测试备份.json", { type: "application/json" });' +
-    'var transfer = new DataTransfer(); transfer.items.add(file);' +
-    'var input = document.querySelector("#importInput"); input.files = transfer.files;' +
-    'input.dispatchEvent(new Event("change", { bubbles: true }));' +
-  '})()');
-  await delay(250);
-  await evaluate('document.querySelector("#importRun").click()');
-  var merged = await evaluate('JSON.parse(localStorage.getItem(' + JSON.stringify(STORE_KEY) + '))');
-  assert.strictEqual(merged.entries.length, 2);
-  assert.strictEqual(merged.entries[0].id, 'old');
-  assert.deepStrictEqual(merged.checkins, ['2026-11-23']);
-  assert.strictEqual(await evaluate('document.querySelector("#recordList img") === null'), true);
-  assert.strictEqual(await evaluate('window.__pwned === undefined'), true);
-  console.log('✓ 确认后合并，恶意 ID 不生成元素或执行脚本');
+    var migrated = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    assert.strictEqual(migrated.v, 4);
+    assert.strictEqual(migrated.entries.length, 1);
+    assert.strictEqual(migrated.entries[0].id, 'old');
+    assert.deepStrictEqual(migrated.checkins, ['2026-10-05']);
+    assert.deepStrictEqual(migrated.plans, []);
 
-  await evaluate('localStorage.setItem(' + JSON.stringify(STORE_KEY) + ', "{broken")');
-  await navigate();
-  assert.strictEqual(await evaluate('document.querySelector("#storeNote").textContent.includes("已锁定保存")'), true);
-  await evaluate('document.querySelector("#entryAmount").value = "15";' +
-    'document.querySelector("[data-cat=food]").click();' +
-    'document.querySelector("#entryForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));');
-  assert.strictEqual(await evaluate('localStorage.getItem(' + JSON.stringify(STORE_KEY) + ')'), '{broken');
-  assert.strictEqual(await evaluate('localStorage.getItem(' + JSON.stringify(STORE_KEY + '_recovery') + ')'), '{broken');
-  console.log('✓ 损坏账本锁定保存，原始数据与恢复副本均保留');
+    var desktop = await evaluate('(function () {' +
+      'var side = document.querySelector("#sidebar");' +
+      'var menu = document.querySelector("#btnMenu");' +
+      'return {' +
+        'sidePosition: getComputedStyle(side).position,' +
+        'sideWidth: Math.round(side.getBoundingClientRect().width),' +
+        'sideVisible: getComputedStyle(side).visibility !== "hidden",' +
+        'menuHidden: getComputedStyle(menu).display === "none",' +
+        'ledgerVisible: !document.querySelector("#ledgerView").hidden,' +
+        'plansHidden: document.querySelector("#plansView").hidden,' +
+        'navCount: document.querySelector("#planNavCount").textContent' +
+      '};' +
+    '})()');
+    assert.strictEqual(desktop.sidePosition, 'fixed');
+    assert.strictEqual(desktop.sideWidth, 220);
+    assert.strictEqual(desktop.sideVisible, true);
+    assert.strictEqual(desktop.menuHidden, true);
+    assert.strictEqual(desktop.ledgerVisible, true);
+    assert.strictEqual(desktop.plansHidden, true);
+    assert.strictEqual(desktop.navCount, '0');
+    await assertNoOverflow('桌面账本');
+    console.log('✓ 旧 v3 自动迁移到 v4，桌面侧栏与默认账本视图正确');
 
-  socket.close();
-  console.log('\n浏览器回归测试通过：3/3 项');
+    await setViewport(981, 900, false);
+    var narrowDesktop = await evaluate('(function () {' +
+      'return {' +
+        'sideWidth: Math.round(document.querySelector("#sidebar").getBoundingClientRect().width),' +
+        'sidePosition: getComputedStyle(document.querySelector("#sidebar")).position,' +
+        'menuHidden: getComputedStyle(document.querySelector("#btnMenu")).display === "none"' +
+      '};' +
+    '})()');
+    assert.strictEqual(narrowDesktop.sideWidth, 220);
+    assert.strictEqual(narrowDesktop.sidePosition, 'fixed');
+    assert.strictEqual(narrowDesktop.menuHidden, true);
+    await assertNoOverflow('981px 桌面账本');
+    await setViewport(1440, 900, false);
+    console.log('✓ 981px 桌面断点保持侧栏且无横向溢出');
+
+    await evaluate('document.querySelector("#navPlans").click()');
+    assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#plansView").hidden'), false);
+    assert.strictEqual(await evaluate('document.querySelector("#navPlans").getAttribute("aria-current")'), 'page');
+    assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList .plan-empty").textContent.includes("第一件事")'), true);
+
+    var beforeEmpty = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
+    await evaluate('(function () {' +
+      'var input = document.querySelector("#planInput"); input.value = "   ";' +
+      'document.querySelector("#planForm").requestSubmit();' +
+    '})()');
+    assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), beforeEmpty);
+    assert.strictEqual(await evaluate('document.querySelector("#planFormTip").textContent.length > 0'), true);
+
+    await evaluate('(function () {' +
+      'var input = document.querySelector("#planInput"); input.value = "第一件事";' +
+      'document.querySelector("#btnAddPlan").click();' +
+    '})()');
+    await evaluate('(function () {' +
+      'var input = document.querySelector("#planInput"); input.value = "第二件事"; input.focus();' +
+    '})()');
+    await pressEnter();
+    var planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    assert.deepStrictEqual(planData.plans.map(function (plan) { return plan.text; }), ['第二件事', '第一件事']);
+    assert.strictEqual(await evaluate('document.querySelector("#planNavCount").textContent'), '2');
+
+    var longPlan = Array(106).join('长');
+    await evaluate('(function () {' +
+      'var input = document.querySelector("#planInput"); input.value = ' + JSON.stringify(longPlan) + ';' +
+      'document.querySelector("#btnAddPlan").click();' +
+    '})()');
+    planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    assert.strictEqual(planData.plans[0].text.length, 100);
+    await assertNoOverflow('桌面计划');
+    console.log('✓ 计划空内容拦截、按钮/回车添加、新项置顶与 100 字限长正确');
+
+    await evaluate('(function () {' +
+      'var rows = Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-item"));' +
+      'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
+      'row.querySelector("[data-plan-toggle]").click();' +
+    '})()');
+    planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    var doneEntry = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
+    assert.strictEqual(doneEntry.done, true);
+    assert.ok(doneEntry.completedAt > 0);
+    assert.strictEqual(await evaluate('document.querySelector("#donePlanList .plan-item.is-done .plan-text").textContent'), '第二件事');
+
+    await evaluate('document.querySelector("#donePlanList .plan-item.is-done [data-plan-toggle]").click()');
+    planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    var restored = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
+    assert.strictEqual(restored.done, false);
+    assert.strictEqual(restored.completedAt, null);
+    assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList .plan-item .plan-text").textContent'), longPlan.slice(0, 100));
+
+    var deleteCancel = await evaluate('(function () {' +
+      'window.__origConfirm = window.confirm;' +
+      'window.confirm = function () { return false; };' +
+      'var before = localStorage.getItem(' + KEY_JSON + ');' +
+      'document.querySelector("#pendingPlanList .plan-delete").click();' +
+      'return {same: localStorage.getItem(' + KEY_JSON + ') === before,' +
+        'count: document.querySelectorAll("#pendingPlanList .plan-item").length};' +
+    '})()');
+    assert.strictEqual(deleteCancel.same, true);
+    assert.strictEqual(deleteCancel.count, 3);
+    await evaluate('window.confirm = function () { return true; }; document.querySelector("#pendingPlanList .plan-delete").click();');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#pendingPlanList .plan-item").length'), 2);
+    await evaluate('window.confirm = window.__origConfirm');
+    console.log('✓ 勾选/恢复、删除确认与取消均正确保存');
+
+    await navigate();
+    assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), false);
+    assert.strictEqual(await evaluate('document.querySelector("#plansView").hidden'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#planNavCount").textContent'), '2');
+    await evaluate('document.querySelector("#navPlans").click()');
+    assert.deepStrictEqual(
+      await evaluate('Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-text")).map(function (node) { return node.textContent; })'),
+      ['第二件事', '第一件事']
+    );
+    console.log('✓ 刷新后计划仍在，页面回到默认账本且未持久化当前视图');
+
+    await evaluate('(function () {' +
+      'window.__exportText = "";' +
+      'window.__origCreateObjectURL = URL.createObjectURL;' +
+      'window.__origAnchorClick = HTMLAnchorElement.prototype.click;' +
+      'URL.createObjectURL = function (blob) {' +
+        'blob.text().then(function (text) { window.__exportText = text; });' +
+        'return window.__origCreateObjectURL.call(URL, blob);' +
+      '};' +
+      'HTMLAnchorElement.prototype.click = function () {};' +
+      'document.querySelector("#btnExport").click();' +
+    '})()');
+    await waitFor('typeof window.__exportText === "string" && window.__exportText.length > 0');
+    var exported = JSON.parse(await evaluate('window.__exportText'));
+    assert.strictEqual(exported.version, 4);
+    assert.strictEqual(exported.entries.length, 1);
+    assert.strictEqual(exported.plans.length, 2);
+    await evaluate('URL.createObjectURL = window.__origCreateObjectURL;' +
+      'HTMLAnchorElement.prototype.click = window.__origAnchorClick;');
+    console.log('✓ 导出备份包含计划');
+
+    var existingPlan = exported.plans[1];
+    var planBackup = {
+      v: 4,
+      plans: [
+        {
+          id: existingPlan.id, text: '不应覆盖', done: false,
+          createdAt: existingPlan.createdAt, completedAt: null
+        },
+        {
+          id: 'plan-new', text: '<img src=x onerror="window.__pwned=1">', done: true,
+          createdAt: Date.now(), completedAt: Date.now()
+        },
+        { id: 'bad-plan', text: '', done: false, createdAt: Date.now(), completedAt: null }
+      ]
+    };
+    var beforePreview = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
+    await injectBackup(planBackup);
+    assert.strictEqual(await evaluate('!document.querySelector("#importModal").hidden'), true);
+    assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), beforePreview);
+    var previewText = await evaluate('document.querySelector("#importModalBody").textContent');
+    assert.ok(previewText.indexOf('新增计划') >= 0);
+    assert.ok(previewText.indexOf('重复计划') >= 0);
+    assert.ok(previewText.indexOf('异常计划') >= 0);
+    await evaluate('document.querySelector("[data-import-close]").click()');
+    assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), beforePreview);
+
+    await injectBackup(planBackup);
+    await evaluate('document.querySelector("#importRun").click()');
+    var merged = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    assert.strictEqual(merged.entries.length, 1);
+    assert.deepStrictEqual(merged.checkins, ['2026-10-05']);
+    assert.strictEqual(merged.plans.length, 3);
+    assert.strictEqual(merged.plans.filter(function (plan) { return plan.id === existingPlan.id; })[0].text, existingPlan.text);
+    assert.strictEqual(merged.plans.filter(function (plan) { return plan.id === 'plan-new'; })[0].text,
+      '<img src=x onerror="window.__pwned=1">');
+    assert.strictEqual(await evaluate('document.querySelector("#planForm").closest(".view").querySelector(".plan-list img") === null'), true);
+    assert.strictEqual(await evaluate('window.__pwned === undefined'), true);
+    console.log('✓ 仅含计划的备份可预览合并，重复不覆盖，恶意 HTML 不执行');
+
+    var conflictBase = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
+    var conflictObject = JSON.parse(conflictBase);
+    conflictObject.external = 'other-tab';
+    var externalRaw = JSON.stringify(conflictObject);
+    var beforeConflictCount = await evaluate('document.querySelector("#planNavCount").textContent');
+    await evaluate('localStorage.setItem(' + KEY_JSON + ', ' + JSON.stringify(externalRaw) + ');' +
+      'document.querySelector("#planInput").value = "冲突计划";' +
+      'document.querySelector("#btnAddPlan").click();');
+    await delay(100);
+    assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), externalRaw);
+    assert.strictEqual(await evaluate('document.querySelector("#planNavCount").textContent'), beforeConflictCount);
+    assert.strictEqual(await evaluate('document.querySelector("#planInput").value'), '冲突计划');
+    assert.strictEqual(await evaluate('Array.prototype.slice.call(document.querySelectorAll(".toast")).some(function (node) {' +
+      'return node.textContent.indexOf("已添加计划") >= 0; })'), false);
+
+    await evaluate('document.querySelector("#pendingPlanList [data-plan-toggle]").click()');
+    await delay(100);
+    assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList [data-plan-toggle]").checked'), false);
+    assert.strictEqual(await evaluate('document.querySelector("#planNavCount").textContent'), beforeConflictCount);
+    assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), externalRaw);
+    console.log('✓ 保存冲突时新增与勾选回滚，不显示假成功');
+
+    await navigate();
+    var beforeTx = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
+    var beforeTxCount = await evaluate('document.querySelector("#planNavCount").textContent');
+    var txBackup = {
+      v: 4,
+      entries: [{
+        id: 'tx-entry', amount: 4, date: '2026-11-24',
+        category: 'food', note: '事务测试', createdAt: Date.now()
+      }],
+      plans: [{
+        id: 'tx-plan', text: '事务计划', done: false,
+        createdAt: Date.now(), completedAt: null
+      }]
+    };
+    await injectBackup(txBackup);
+    assert.strictEqual(await evaluate('document.querySelector("#importRun").disabled'), false);
+    await evaluate('window.__origSetItem = Storage.prototype.setItem;' +
+      'Storage.prototype.setItem = function (key, value) {' +
+        'if (key === ' + KEY_JSON + ') throw new DOMException("Quota exceeded", "QuotaExceededError");' +
+        'return window.__origSetItem.call(this, key, value);' +
+      '};');
+    await evaluate('document.querySelector("#importRun").click()');
+    await delay(120);
+    assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), beforeTx);
+    assert.strictEqual(await evaluate('document.querySelector("#planNavCount").textContent'), beforeTxCount);
+    assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList").textContent.indexOf("事务计划")'), -1);
+    assert.strictEqual(await evaluate('document.querySelector("#recordList").textContent.indexOf("事务测试")'), -1);
+    await evaluate('Storage.prototype.setItem = window.__origSetItem;' +
+      'document.querySelector("[data-import-close]").click();');
+    console.log('✓ 导入保存失败时账目、签到和计划整组回滚');
+
+    var beforeClear = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
+    var cancelClear = await evaluate('(function () {' +
+      'window.__origConfirm = window.confirm;' +
+      'window.confirm = function (message) { window.__confirmText = message; return false; };' +
+      'document.querySelector("#btnClear").click();' +
+      'return {' +
+        'same: localStorage.getItem(' + KEY_JSON + ') === ' + JSON.stringify(beforeClear) + ',' +
+        'text: window.__confirmText' +
+      '};' +
+    '})()');
+    assert.strictEqual(cancelClear.same, true);
+    assert.ok(cancelClear.text.indexOf('项计划') >= 0);
+    await evaluate('window.confirm = function () { return true; }; document.querySelector("#btnClear").click();');
+    var cleared = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    assert.deepStrictEqual(cleared.entries, []);
+    assert.deepStrictEqual(cleared.checkins, []);
+    assert.deepStrictEqual(cleared.plans, []);
+    assert.strictEqual(await evaluate('document.querySelector("#planNavCount").textContent'), '0');
+    await evaluate('window.confirm = window.__origConfirm');
+    console.log('✓ 清空取消不修改数据，确认后账目、签到和计划一并清空');
+
+    var mobileSeed = {
+      v: 4,
+      entries: [{
+        id: 'mobile-old', amount: 8, date: '2026-10-05', category: 'food', note: '旧记录', createdAt: 1
+      }],
+      checkins: ['2026-10-05'],
+      plans: [
+        {
+          id: 'mobile-long', text: Array(101).join('长'), done: false,
+          createdAt: 10, completedAt: null
+        },
+        {
+          id: 'mobile-done', text: '已经完成', done: true,
+          createdAt: 5, completedAt: 6
+        }
+      ]
+    };
+    await evaluate('localStorage.setItem(' + KEY_JSON + ', ' + JSON.stringify(JSON.stringify(mobileSeed)) + ');');
+    await setViewport(390, 844, true);
+
+    assert.strictEqual(await evaluate('window.innerWidth'), 390);
+    var mobileLayout = await evaluate('(function () {' +
+      'return {' +
+        'menuWidth: Math.round(document.querySelector("#btnMenu").getBoundingClientRect().width),' +
+        'menuVisible: getComputedStyle(document.querySelector("#btnMenu")).display !== "none",' +
+        'sideInert: document.querySelector("#sidebar").hasAttribute("inert"),' +
+        'sideAriaHidden: document.querySelector("#sidebar").getAttribute("aria-hidden"),' +
+        'sideOffscreen: getComputedStyle(document.querySelector("#sidebar")).transform !== "none",' +
+        'appMargin: parseFloat(getComputedStyle(document.querySelector(".app-main")).marginLeft),' +
+        'navCount: document.querySelector("#planNavCount").textContent' +
+      '};' +
+    '})()');
+    assert.strictEqual(mobileLayout.menuWidth, 44);
+    assert.strictEqual(mobileLayout.menuVisible, true);
+    assert.strictEqual(mobileLayout.sideInert, true);
+    assert.strictEqual(mobileLayout.sideAriaHidden, 'true');
+    assert.strictEqual(mobileLayout.sideOffscreen, true);
+    assert.strictEqual(mobileLayout.appMargin, 0);
+    assert.strictEqual(mobileLayout.navCount, '1');
+    await assertNoOverflow('手机账本');
+
+    await evaluate('(function () {' +
+      'document.querySelector("#entryAmount").value = "12.50";' +
+      'var search = document.querySelector("#searchInput"); search.value = "旧";' +
+      'search.dispatchEvent(new Event("input", { bubbles: true }));' +
+    '})()');
+    await delay(250);
+    await evaluate('document.querySelector(".cat-chip[data-cat=food]").click();' +
+      'document.querySelector("#monthPrev").click();');
+    var monthBefore = await evaluate('document.querySelector("#monthCurrent").textContent');
+
+    await evaluate('document.querySelector("#btnMenu").click()');
+    await delay(80);
+    var drawerState = await evaluate('(function () {' +
+      'return {' +
+        'open: document.querySelector("#sidebar").classList.contains("is-open"),' +
+        'expanded: document.querySelector("#btnMenu").getAttribute("aria-expanded"),' +
+        'scrim: !document.querySelector("#drawerScrim").hidden,' +
+        'locked: document.body.classList.contains("drawer-open") && getComputedStyle(document.body).overflow === "hidden",' +
+        'focus: document.activeElement.id,' +
+        'inert: document.querySelector("#sidebar").hasAttribute("inert"),' +
+        'ariaHidden: document.querySelector("#sidebar").getAttribute("aria-hidden"),' +
+        'closeWidth: Math.round(document.querySelector("#btnSidebarClose").getBoundingClientRect().width)' +
+      '};' +
+    '})()');
+    assert.strictEqual(drawerState.open, true);
+    assert.strictEqual(drawerState.expanded, 'true');
+    assert.strictEqual(drawerState.scrim, true);
+    assert.strictEqual(drawerState.locked, true);
+    assert.strictEqual(drawerState.focus, 'btnSidebarClose');
+    assert.strictEqual(drawerState.inert, false);
+    assert.strictEqual(drawerState.ariaHidden, null);
+    assert.strictEqual(drawerState.closeWidth, 44);
+    await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
+    await delay(80);
+    assert.strictEqual(await evaluate('document.querySelector("#sidebar").classList.contains("is-open")'), false);
+    assert.strictEqual(await evaluate('document.body.classList.contains("drawer-open")'), false);
+    assert.strictEqual(await evaluate('document.querySelector("#sidebar").hasAttribute("inert")'), true);
+    assert.strictEqual(await evaluate('document.activeElement.id'), 'btnMenu');
+
+    await evaluate('document.querySelector("#btnMenu").click()');
+    await delay(60);
+    await evaluate('document.querySelector("#drawerScrim").click()');
+    await delay(60);
+    assert.strictEqual(await evaluate('document.querySelector("#sidebar").classList.contains("is-open")'), false);
+    assert.strictEqual(await evaluate('document.activeElement.id'), 'btnMenu');
+
+    await evaluate('document.querySelector("#btnMenu").click()');
+    await delay(60);
+    await evaluate('document.querySelector("#navPlans").click()');
+    await delay(80);
+    assert.strictEqual(await evaluate('document.querySelector("#plansView").hidden'), false);
+    assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#sidebar").classList.contains("is-open")'), false);
+    assert.strictEqual(await evaluate('document.activeElement.id'), 'btnMenu');
+    await assertNoOverflow('手机计划');
+    var planTargets = await evaluate('(function () {' +
+      'var del = document.querySelector("#pendingPlanList .plan-delete");' +
+      'var item = document.querySelector("#pendingPlanList .plan-item");' +
+      'var text = document.querySelector("#pendingPlanList .plan-text");' +
+      'return {' +
+        'deleteWidth: Math.round(del.getBoundingClientRect().width),' +
+        'deleteHeight: Math.round(del.getBoundingClientRect().height),' +
+        'itemHeight: Math.round(item.getBoundingClientRect().height),' +
+        'textWrapped: text.scrollWidth <= text.clientWidth + 1' +
+      '};' +
+    '})()');
+    assert.strictEqual(planTargets.deleteWidth, 44);
+    assert.strictEqual(planTargets.deleteHeight, 44);
+    assert.ok(planTargets.itemHeight >= 56);
+    assert.strictEqual(planTargets.textWrapped, true);
+
+    await evaluate('document.querySelector("#btnMenu").click()');
+    await delay(60);
+    await evaluate('document.querySelector("#navLedger").click()');
+    await delay(80);
+    var preserved = await evaluate('(function () {' +
+      'return {' +
+        'visible: !document.querySelector("#ledgerView").hidden,' +
+        'amount: document.querySelector("#entryAmount").value,' +
+        'search: document.querySelector("#searchInput").value,' +
+        'category: document.querySelector(".cat-chip[data-cat=food]").getAttribute("aria-pressed"),' +
+        'month: document.querySelector("#monthCurrent").textContent' +
+      '};' +
+    '})()');
+    assert.strictEqual(preserved.visible, true);
+    assert.strictEqual(preserved.amount, '12.50');
+    assert.strictEqual(preserved.search, '旧');
+    assert.strictEqual(preserved.category, 'true');
+    assert.strictEqual(preserved.month, monthBefore);
+    await assertNoOverflow('手机账本切回');
+    console.log('✓ 手机抽屉支持入口/遮罩/Esc 关闭、滚动锁定和焦点恢复');
+    console.log('✓ 手机长计划换行、44px 触控目标及账本表单/筛选/月份状态保留');
+
+    console.log('\n浏览器回归测试通过：13/13 组');
+  } finally {
+    socket.close();
+  }
 }
 
 main().catch(function (error) {

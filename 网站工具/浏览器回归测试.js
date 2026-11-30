@@ -400,6 +400,51 @@ async function main() {
     await evaluate('window.confirm = window.__origConfirm');
     console.log('✓ 清空取消不修改数据，确认后账目、签到和计划一并清空');
 
+    await seed(JSON.stringify({
+      v: 4,
+      entries: [{
+        id: 'legacy-date', amount: 18, date: '2026/10/17',
+        category: 'food', note: '原始备注', createdAt: 1
+      }],
+      checkins: [], plans: []
+    }));
+    await evaluate('document.querySelector(".chip[data-range=all]").click();' +
+      'document.querySelector(".row[data-id=legacy-date]").click();');
+    assert.strictEqual(await evaluate('document.querySelector("#mDate").value'), '2026-10-17');
+    await evaluate('document.querySelector("#mNote").value = "修改后的备注";' +
+      'document.querySelector("#mSave").click();');
+    var legacySaved = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).entries[0]');
+    assert.strictEqual(legacySaved.date, '2026-10-17');
+    assert.strictEqual(legacySaved.note, '修改后的备注');
+    console.log('✓ 历史格式日期在编辑弹窗正确回显并在保存时标准化');
+
+    await injectBackup({
+      v: 4,
+      entries: ['constructor', '__proto__', 'toString'].map(function (category, index) {
+        return {
+          id: 'prototype-category-' + index, amount: 6, date: '2026-11-20',
+          category: category, note: '分类测试', createdAt: index + 2
+        };
+      })
+    });
+    await evaluate('document.querySelector("#importRun").click();');
+    var categoryResult = await evaluate('(function () {' +
+      'var book = JSON.parse(localStorage.getItem(' + KEY_JSON + '));' +
+      'return {' +
+        'categories: book.entries.map(function (entry) { return entry.category; }).sort(),' +
+        'hero: document.querySelector("#heroTopCat").textContent,' +
+        'legend: document.querySelector("#legend").textContent,' +
+        'donut: document.querySelector("#donut").innerHTML,' +
+        'rows: document.querySelector("#recordList").textContent' +
+      '};' +
+    '})()');
+    assert.deepStrictEqual(categoryResult.categories, ['food', 'other', 'other', 'other']);
+    assert.ok(categoryResult.hero.indexOf('Object') < 0);
+    assert.ok(categoryResult.legend.indexOf('NaN') < 0);
+    assert.ok(categoryResult.donut.indexOf('NaN') < 0);
+    assert.ok(categoryResult.rows.indexOf('分类测试') >= 0);
+    console.log('✓ 导入原型键分类归入其他且概览、图例与环形图无异常');
+
     var mobileSeed = {
       v: 4,
       entries: [{
@@ -534,7 +579,7 @@ async function main() {
     console.log('✓ 手机抽屉支持入口/遮罩/Esc 关闭、滚动锁定和焦点恢复');
     console.log('✓ 手机长计划换行、44px 触控目标及账本表单/筛选/月份状态保留');
 
-    console.log('\n浏览器回归测试通过：13/13 组');
+    console.log('\n浏览器回归测试通过：15/15 组');
   } finally {
     socket.close();
   }

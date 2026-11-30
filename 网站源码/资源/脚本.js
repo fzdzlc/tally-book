@@ -23,7 +23,7 @@
     { id: 'gift', name: '人情', color: '#b06ab3' },
     { id: 'other', name: '其他', color: '#7b8aa1' }
   ];
-  var CAT_MAP = {};
+  var CAT_MAP = Object.create(null);
   CATS.forEach(function (c) { CAT_MAP[c.id] = c; });
 
   var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -2038,7 +2038,7 @@
       el.heroTopCat.textContent = isCurrent ? '还没有本月记录' : '该月没有记录';
       return;
     }
-    var byCat = {};
+    var byCat = Object.create(null);
     list.forEach(function (e) {
       byCat[e.category] = (byCat[e.category] || 0) + (Number(e.amount) || 0);
     });
@@ -2239,7 +2239,7 @@
     el.statsTotal.textContent = money(total);
     el.statsCount.textContent = list.length + ' 笔';
 
-    var byCat = {};
+    var byCat = Object.create(null);
     list.forEach(function (e) {
       var c = e.category || 'other';
       byCat[c] = (byCat[c] || 0) + (Number(e.amount) || 0);
@@ -3000,6 +3000,10 @@
     if (raw === null || raw === undefined) return { ok: false, reason: 'missing' };
     if (typeof raw === 'number') {
       if (!isFinite(raw)) return { ok: false, reason: 'unparsable' };
+      if (Number.isInteger(raw) && raw >= 10000000 && raw <= 99999999) {
+        var digits = String(raw);
+        return buildDate(digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 8));
+      }
       return fromTimestamp(Math.abs(raw) > 1e11 ? raw : raw * 1000);   // 10 位当秒，13 位当毫秒
     }
 
@@ -3437,7 +3441,7 @@
     syncCategoryDisplay();
     el.mAmount.value = entry.amount;
     el.mNote.value = entry.note || '';
-    el.mDate.value = entry.date || toISO(new Date());
+    el.mDate.value = entry.date ? entryDate(entry) : toISO(new Date());
     el.mTime.value = entry.time || '';
 
     el.modal.hidden = false;
@@ -3701,7 +3705,7 @@
         merchant: String(e.merchant == null ? '' : e.merchant).trim().slice(0, 200),
         date: date,
         time: time,
-        category: CAT_MAP[e.category] ? e.category : 'other',
+        category: Object.prototype.hasOwnProperty.call(CAT_MAP, e.category) ? e.category : 'other',
         note: String(e.note == null ? '' : e.note).trim().slice(0, 200),
         source: 'manual',
         edited: !!e.edited,

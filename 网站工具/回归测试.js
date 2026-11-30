@@ -19,6 +19,7 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    normalizePlan: normalizePlan,',
   '    normalizePlans: normalizePlans,',
   '    pendingPlanCount: pendingPlanCount,',
+  '    parseEntryDate: parseEntryDate,',
   '    state: state,',
   '    load: load,',
   '    setRaw: function (raw) { lastSavedRaw = raw; },',
@@ -221,6 +222,29 @@ test('原型键 ID 不会被误判为重复', function () {
   var plan = app.api.prepareImport({ entries: [validEntry('__proto__', 5)] }, [validEntry('__proto__', 5)]);
   assert.strictEqual(plan.report.added, 1);
   assert.strictEqual(plan.report.duplicate, 0);
+});
+
+test('数字型 8 位日期按 YYYYMMDD 解析并校验合法性', function () {
+  var app = boot();
+  assert.strictEqual(app.api.parseEntryDate(20261017).date, '2026-10-17');
+  assert.strictEqual(app.api.parseEntryDate('20261017').date, '2026-10-17');
+  assert.strictEqual(app.api.parseEntryDate(20260231).reason, 'invalid');
+  assert.strictEqual(app.api.parseEntryDate(1767225600).ok, true);
+  assert.strictEqual(app.api.parseEntryDate(1767225600000).ok, true);
+});
+
+test('导入未知与原型键分类统一归入其他', function () {
+  var app = boot();
+  var incoming = ['constructor', '__proto__', 'toString', 'unknown', 'food'].map(function (category, index) {
+    var entry = validEntry('cat-' + index, 5);
+    entry.category = category;
+    return entry;
+  });
+  var plan = app.api.prepareImport({ entries: incoming }, incoming);
+  assert.strictEqual(plan.report.added, 5);
+  ['other', 'other', 'other', 'other', 'food'].forEach(function (category, index) {
+    assert.strictEqual(plan.entries[index].category, category);
+  });
 });
 
 test('确认后追加记录与签到，重复 ID 不覆盖旧记录', function () {

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<!-- 单文件版：由 网站工具/构建单文件.js 自动生成，请勿直接编辑。
-     源文件：网站源码/页面.html + 网站源码/资源/样式.css + 网站源码/资源/脚本.js
-     重新构建：node 网站工具/构建单文件.js -->
+<!-- 桌面页面：由 桌面工具/构建单文件.js 自动生成，请勿直接编辑。
+     源文件：桌面端/页面源码/页面.html + 桌面端/页面源码/资源/样式.css + 桌面端/页面源码/资源/脚本.js
+     重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -145,6 +145,10 @@
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
           "Microsoft YaHei", "Source Han Sans SC", sans-serif;
   --font-num: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "PingFang SC", monospace;
+
+  --window-radius: 16px;
+  --window-gutter: 28px;
+  --wco-controls-width: max(0px, calc(100vw - env(titlebar-area-width, 100vw)));
 }
 
 /* 深色令牌：由 <html class="is-dark"> 触发（不再用 media query，方便手动切换） */
@@ -330,6 +334,12 @@ img { display: block; max-width: 100%; }
 .app-shell { min-height: 100vh; }
 .app-main { min-width: 0; min-height: 100vh; margin-left: 252px; }
 
+html.is-desktop {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html.is-desktop::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
 .sidebar {
   --sidebar-gutter: var(--sp-4);
   --sidebar-group-gap: var(--sp-5);
@@ -348,6 +358,8 @@ img { display: block; max-width: 100%; }
   padding: var(--sidebar-gutter);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   border: 1px solid var(--glass-edge);
   border-radius: var(--r-lg);
   background: var(--glass-panel-bg);
@@ -355,6 +367,7 @@ img { display: block; max-width: 100%; }
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
 }
+.sidebar::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 .sidebar-head {
   display: flex;
@@ -436,17 +449,20 @@ img { display: block; max-width: 100%; }
 }
 
 .sidebar-foot {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
+  display: none;
   margin-top: auto;
-  padding: var(--sp-4) 0 0;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: var(--fs-xs);
 }
-.sidebar-foot span { color: var(--text-2); font-weight: 500; }
-.sidebar-foot small { font-size: var(--fs-xs); line-height: 1.55; }
+html.is-desktop .sidebar-foot { display: block; }
+
+.settings-anchor {
+  display: none;
+}
+html.is-desktop .settings-anchor { display: block; }
+.settings-btn {
+  min-height: 40px;
+  padding: 0 10px;
+  font-size: var(--fs-sm);
+}
 
 .drawer-scrim {
   position: fixed;
@@ -470,6 +486,38 @@ img { display: block; max-width: 100%; }
   box-shadow: 0 12px 36px -28px rgba(24, 45, 90, .35),
     inset 0 -1px 0 rgba(255, 255, 255, .28);
 }
+
+/* 桌面端把原生窗口按钮融入玻璃顶栏，并为控件区动态让位 */
+html.is-desktop .topbar {
+  -webkit-app-region: drag;
+  user-select: none;
+  border-top-left-radius: var(--window-radius);
+  border-top-right-radius: var(--window-radius);
+}
+html.is-desktop .topbar button,
+html.is-desktop .topbar .topbar-actions {
+  -webkit-app-region: no-drag;
+}
+html.is-desktop .topbar-inner {
+  padding-right: calc(var(--window-gutter) + var(--wco-controls-width));
+}
+html.is-desktop body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  border: 1px solid color-mix(in srgb, var(--glass-edge) 68%, transparent);
+  border-radius: var(--window-radius);
+  pointer-events: none;
+}
+html.is-desktop.is-window-maximized .topbar {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+html.is-desktop.is-window-maximized body::after {
+  border-radius: 0;
+}
+
 .topbar-inner {
   display: flex;
   align-items: center;
@@ -516,6 +564,21 @@ img { display: block; max-width: 100%; }
   border-color: var(--brand);
   background: var(--brand-soft);
   color: var(--brand-ink);
+}
+.icon-btn.update-btn { position: relative; }
+.icon-btn.update-btn.has-update {
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+.update-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--r-pill);
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--panel-solid);
 }
 
 /* ---------- 主题面板 ---------- */
@@ -629,6 +692,82 @@ img { display: block; max-width: 100%; }
 }
 .theme-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; }
 .theme-hint { font-size: var(--fs-2xs); color: var(--muted); text-align: right; }
+
+.settings-pop {
+  position: fixed;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  z-index: 45;
+  width: 300px;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-control-bg);
+  cursor: pointer;
+}
+.settings-row:hover { border-color: var(--line-strong); }
+.settings-copy {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.settings-copy strong { color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
+.settings-copy small { color: var(--muted); font-size: var(--fs-2xs); line-height: 1.5; }
+.settings-checkbox {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.settings-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--glass-soft);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.settings-switch > span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: var(--muted);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .24);
+  transition: transform var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.settings-checkbox:checked + .settings-switch {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+.settings-checkbox:checked + .settings-switch > span {
+  background: var(--on-brand);
+  transform: translateX(16px);
+}
+.settings-checkbox:focus-visible + .settings-switch {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.settings-hint {
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  line-height: 1.6;
+}
 
 /* ---------- 概览 ---------- */
 .hero {
@@ -1582,7 +1721,13 @@ img { display: block; max-width: 100%; }
 
 /* ---------- 数据 / 帮助 ---------- */
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.data-note { margin-top: 10px; font-size: var(--fs-2xs); color: var(--muted); line-height: 1.55; }
+.data-note {
+  margin-top: 10px;
+  font-size: var(--fs-2xs);
+  color: var(--muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 .help { padding: 4px 20px 10px; }
 .help summary {
   cursor: pointer;
@@ -1672,6 +1817,125 @@ img { display: block; max-width: 100%; }
 .import-note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.7; }
 .import-note:first-child { margin-top: 4px; }
 .import-note:last-child { margin-bottom: 4px; }
+
+.close-confirm-card { max-width: 460px; }
+.close-confirm-copy {
+  margin: 2px 0 14px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.75;
+}
+.close-remember {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  cursor: pointer;
+}
+.close-remember input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--brand);
+}
+.close-remember span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.close-remember small { color: var(--muted); font-size: var(--fs-2xs); }
+
+/* ---------- 软件更新 ---------- */
+.update-card { max-width: 560px; }
+.update-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 4px 0 12px;
+}
+.update-meta > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+}
+.update-meta span { color: var(--muted); font-size: var(--fs-xs); }
+.update-meta strong { font-family: var(--font-num); font-size: var(--fs-md); color: var(--text); }
+.update-status {
+  min-height: 42px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+}
+.update-status.is-error { background: var(--danger-soft); color: var(--danger); }
+.update-status.is-ok { background: var(--ok-soft); color: var(--ok); }
+.update-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.update-progress progress {
+  flex: 1 1 auto;
+  height: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--line);
+}
+.update-progress progress::-webkit-progress-bar {
+  border-radius: var(--r-pill);
+  background: var(--line);
+}
+.update-progress progress::-webkit-progress-value {
+  border-radius: var(--r-pill);
+  background: var(--brand);
+}
+.update-progress span {
+  width: 42px;
+  color: var(--muted);
+  font-family: var(--font-num);
+  font-size: var(--fs-xs);
+  text-align: right;
+}
+.update-notes {
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+}
+.update-notes h3 { margin-bottom: 7px; font-size: var(--fs-sm); color: var(--text-2); }
+.update-notes div {
+  max-height: 190px;
+  overflow: auto;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.75;
+}
+.update-privacy {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.65;
+}
+.update-foot { flex-wrap: wrap; }
 
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -2308,7 +2572,34 @@ html.is-dark .field select { color-scheme: dark; }
 }
 
 @media (max-width: 720px) {
+  :root { --window-gutter: 14px; }
   .wrap { padding: 0 14px; }
+  html.is-desktop .topbar-note { display: none; }
+  html.is-desktop .topbar-actions { gap: 6px; }
+  html.is-desktop .icon-btn.theme-btn {
+    width: 34px;
+    min-width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  html.is-desktop .theme-btn-text { display: none; }
+  html.is-desktop .theme-pop {
+    position: fixed;
+    top: calc(56px + 10px);
+    right: 14px;
+    left: 14px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 82px);
+  }
+  html.is-desktop .settings-pop {
+    top: auto;
+    right: auto;
+    left: auto;
+    width: auto;
+    max-width: none;
+    max-height: none;
+  }
   .hero { padding: 18px 18px 16px 20px; border-radius: 24px; }
   .hero-amount { margin-bottom: 8px; }
   .plans-title { font-size: var(--fs-lg); }
@@ -2392,8 +2683,15 @@ html.is-dark .field select { color-scheme: dark; }
   .hero-metrics dd { font-size: var(--fs-xs); }
   .topbar-note { display: none; }
   .mobile-brand .brand-text small { display: none; }
+  html.is-desktop .topbar-start { gap: 6px; }
+  html.is-desktop .mobile-brand .brand-text { display: none; }
   .form-grid { grid-template-columns: 1fr; }
   .ck-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
+  .update-meta { grid-template-columns: 1fr; }
+  .update-foot .btn { flex: 1 1 auto; }
+  .close-confirm-card .modal-foot { flex-wrap: wrap; }
+  .close-confirm-card .modal-foot .spacer { display: none; }
+  .close-confirm-card .modal-foot > .btn:first-child { margin-right: auto; }
 }
 
 @media (prefers-contrast: more) {
@@ -2446,6 +2744,9 @@ html.is-dark .field select { color-scheme: dark; }
     if (dark) root.className += ' is-dark';
     root.style.colorScheme = dark ? 'dark' : 'light';
   } catch (e) { /* 存储不可用时按默认浅色 */ }
+  if (window.tallyDesktop && window.tallyDesktop.isDesktop) {
+    document.documentElement.className += ' is-desktop';
+  }
 })();
 </script>
 </head>
@@ -2520,8 +2821,18 @@ html.is-dark .field select { color-scheme: dark; }
     </nav>
 
     <div class="sidebar-foot">
-      <span>本机数据</span>
-      <small>账目、签到与计划共用一份备份</small>
+      <div class="settings-anchor">
+        <button type="button" class="side-link settings-btn" id="btnSettings" hidden
+                aria-haspopup="dialog" aria-expanded="false" title="打开设置">
+          <span class="side-link-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-3v-.08A1.7 1.7 0 0 0 10.68 18.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 14.74 1.7 1.7 0 0 0 5.46 13H5v-3h.46a1.7 1.7 0 0 0 1.56-1.03 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 11.71 3.8V3h3v.8a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.88A1.7 1.7 0 0 0 20.96 10H21v3h-.46A1.7 1.7 0 0 0 19.4 15Z"/>
+            </svg>
+          </span>
+          <span>设置</span>
+        </button>
+      </div>
     </div>
   </aside>
 
@@ -2550,6 +2861,17 @@ html.is-dark .field select { color-scheme: dark; }
       </div>
     <div class="topbar-actions">
       <div class="topbar-note" id="storeNote">数据仅保存在本机浏览器</div>
+
+      <button type="button" class="icon-btn theme-btn update-btn" id="btnUpdate" hidden
+              aria-haspopup="dialog" aria-expanded="false" title="检查更新" aria-label="检查软件更新">
+        <span class="theme-btn-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>
+          </svg>
+        </span>
+        <span class="theme-btn-text">更新</span>
+        <span class="update-dot" id="updateDot" hidden aria-hidden="true"></span>
+      </button>
 
       <button type="button" class="icon-btn theme-btn" id="btnTheme" aria-haspopup="dialog"
               aria-expanded="false" title="切换主题" aria-label="主题：跟随系统（点击切换）">
@@ -2799,7 +3121,7 @@ html.is-dark .field select { color-scheme: dark; }
           <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
           <input type="file" id="importInput" accept="application/json,.json" hidden>
         </div>
-        <p class="data-note">账目、签到和计划保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
+        <p class="data-note" id="dataNote">账目、签到和计划保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
       </section>
 
       <section class="card help">
@@ -2817,7 +3139,7 @@ html.is-dark .field select { color-scheme: dark; }
             <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
             <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
             <li>记错了点明细里那一行，就能改金额、分类或日期；编辑金额同样支持 <code>12+8-3</code> 这类加减算式。</li>
-            <li>数据存在本机浏览器里，换设备前记得用「导出备份」（含签到和计划）；导入会先预览，确认后才合并。</li>
+            <li id="helpDataNote">数据存在本机浏览器里，换设备前记得用「导出备份」（含签到和计划）；导入会先预览，确认后才合并。</li>
             <li>账本数据损坏时会锁定保存，避免空账本覆盖原数据；此时「导出备份」会导出原始异常数据供恢复。</li>
             <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
             <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
@@ -2978,6 +3300,82 @@ html.is-dark .field select { color-scheme: dark; }
   </div>
 </div>
 
+<!-- 软件更新：仅在 Windows 桌面版显示 -->
+<div class="modal" id="updateModal" hidden>
+  <div class="modal-card update-card" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <div class="modal-head">
+      <h2 id="updateModalTitle">软件更新</h2>
+      <button type="button" class="icon-btn" data-update-close aria-label="关闭">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="update-meta">
+        <div>
+          <span>当前版本</span>
+          <strong id="updateCurrentVersion">—</strong>
+        </div>
+        <div id="updateLatestMeta" hidden>
+          <span>最新版本</span>
+          <strong id="updateLatestVersion">—</strong>
+        </div>
+      </div>
+      <p class="update-status" id="updateStatusText" role="status">正在读取版本信息…</p>
+      <div class="update-progress" id="updateProgressWrap" hidden>
+        <progress id="updateProgress" max="100" value="0"></progress>
+        <span id="updateProgressText">0%</span>
+      </div>
+      <section class="update-notes" id="updateNotesWrap" hidden>
+        <h3>更新内容</h3>
+        <div id="updateNotesText"></div>
+      </section>
+      <p class="update-privacy">账目仍只保存在这台电脑；只有检查更新和下载更新时会访问 GitHub。</p>
+    </div>
+    <div class="modal-foot update-foot">
+      <button type="button" class="btn btn-ghost" id="updateReleaseBtn">打开发布页</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-ghost" data-update-close>稍后</button>
+      <button type="button" class="btn btn-ghost" id="updateCheckBtn">检查更新</button>
+      <button type="button" class="btn btn-primary" id="updateDownloadBtn" hidden>下载更新</button>
+      <button type="button" class="btn btn-primary" id="updateInstallBtn" hidden>重启并安装</button>
+    </div>
+  </div>
+</div>
+
+<div class="settings-pop theme-pop" id="settingsPop" hidden role="dialog" aria-label="设置">
+  <p class="theme-title">设置</p>
+  <label class="settings-row" for="settingClosePrompt">
+    <span class="settings-copy">
+      <strong>关闭窗口时确认</strong>
+      <small>关闭前可选择最小化到托盘或直接退出</small>
+    </span>
+    <input type="checkbox" class="settings-checkbox" id="settingClosePrompt" checked>
+    <span class="settings-switch" aria-hidden="true"><span></span></span>
+  </label>
+  <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
+</div>
+
+<div class="modal" id="closeConfirmModal" hidden>
+  <div class="modal-card close-confirm-card" role="alertdialog" aria-modal="true"
+       aria-labelledby="closeConfirmTitle" aria-describedby="closeConfirmDesc">
+    <div class="modal-head">
+      <h2 id="closeConfirmTitle">要退出小账本吗？</h2>
+      <button type="button" class="icon-btn" data-close-confirm aria-label="取消关闭">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p class="close-confirm-copy" id="closeConfirmDesc">账目已保存在本机。你可以最小化到系统托盘继续使用，或直接退出。</p>
+      <label class="close-remember" for="closeRemember">
+        <input type="checkbox" id="closeRemember">
+        <span>以后不再提示<small>可在左下角「设置」中恢复</small></span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" data-close-confirm>取消</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-ghost" id="btnCloseMinimize">最小化到托盘</button>
+      <button type="button" class="btn btn-primary" id="btnCloseExit">直接退出</button>
+    </div>
+  </div>
+</div>
+
 <noscript><p class="wrap">此页面需要启用 JavaScript 才能使用。</p></noscript>
 
 <script>
@@ -3013,10 +3411,14 @@ html.is-dark .field select { color-scheme: dark; }
   var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   var STORE_KEY = 'xiaozhangben.v1';
   var RECOVERY_KEY = STORE_KEY + '_recovery';
+  var CLOSE_PREF_KEY = STORE_KEY + '_desktop_close';
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_PLAN_TEXT = 100;
   var RANGE_TEXT = { month: '本月', '7': '近 7 天', '30': '近 30 天', all: '全部', custom: '自定义范围' };
+  var desktopBridge = window.tallyDesktop || null;
+  var desktopInfo = null;
+  var lastDesktopThemeKey = '';
 
   /* ------------------------------------------------------------------ *
    * 工具函数
@@ -3410,7 +3812,6 @@ html.is-dark .field select { color-scheme: dark; }
     el.mDelete = $('#mDelete');
 
     el.toastWrap = $('#toastWrap');
-    el.storeNote = $('#storeNote');
 
     el.sidebar = $('#sidebar');
     el.drawerScrim = $('#drawerScrim');
@@ -3444,6 +3845,35 @@ html.is-dark .field select { color-scheme: dark; }
     el.tcPanelHex = $('#tcPanelHex');
     el.tcAccentHex = $('#tcAccentHex');
     el.tcReset = $('#tcReset');
+
+    el.btnSettings = $('#btnSettings');
+    el.settingsPop = $('#settingsPop');
+    el.settingClosePrompt = $('#settingClosePrompt');
+    el.settingsCloseHint = $('#settingsCloseHint');
+    el.closeConfirmModal = $('#closeConfirmModal');
+    el.closeRemember = $('#closeRemember');
+    el.btnCloseMinimize = $('#btnCloseMinimize');
+    el.btnCloseExit = $('#btnCloseExit');
+
+    el.storeNote = $('#storeNote');
+    el.dataNote = $('#dataNote');
+    el.helpDataNote = $('#helpDataNote');
+    el.btnUpdate = $('#btnUpdate');
+    el.updateDot = $('#updateDot');
+    el.updateModal = $('#updateModal');
+    el.updateCurrentVersion = $('#updateCurrentVersion');
+    el.updateLatestMeta = $('#updateLatestMeta');
+    el.updateLatestVersion = $('#updateLatestVersion');
+    el.updateStatusText = $('#updateStatusText');
+    el.updateProgressWrap = $('#updateProgressWrap');
+    el.updateProgress = $('#updateProgress');
+    el.updateProgressText = $('#updateProgressText');
+    el.updateNotesWrap = $('#updateNotesWrap');
+    el.updateNotesText = $('#updateNotesText');
+    el.updateCheckBtn = $('#updateCheckBtn');
+    el.updateDownloadBtn = $('#updateDownloadBtn');
+    el.updateInstallBtn = $('#updateInstallBtn');
+    el.updateReleaseBtn = $('#updateReleaseBtn');
   }
 
   /* ------------------------------------------------------------------ *
@@ -3644,6 +4074,20 @@ html.is-dark .field select { color-scheme: dark; }
     if (bg) meta.setAttribute('content', bg);
   }
 
+  function syncDesktopWindowTheme() {
+    if (!desktopBridge || typeof desktopBridge.setWindowTheme !== 'function') return;
+    var root = document.documentElement;
+    var dark = root.classList.contains('is-dark');
+    var background = normHex(getComputedStyle(root).getPropertyValue('--bg'),
+      dark ? '#0b1220' : '#eef5ff');
+    var key = (dark ? 'dark:' : 'light:') + background;
+    if (key === lastDesktopThemeKey) return;
+    lastDesktopThemeKey = key;
+    desktopBridge.setWindowTheme({ dark: dark, background: background });
+  }
+
+  var syncDesktopWindowThemeSoon = debounce(syncDesktopWindowTheme, 80);
+
   function applyTheme() {
     var root = document.documentElement;
     var mode = themeState.mode;
@@ -3669,6 +4113,7 @@ html.is-dark .field select { color-scheme: dark; }
     root.setAttribute('data-theme', mode);
     root.style.colorScheme = dark ? 'dark' : 'light';
     updateMetaThemeColor();
+    syncDesktopWindowThemeSoon();
   }
 
   function saveTheme() {
@@ -3795,6 +4240,7 @@ html.is-dark .field select { color-scheme: dark; }
 
   function openThemePop() {
     if (!el.themePop) return;
+    closeSettingsPop(false);
     el.themePop.hidden = false;
     el.btnTheme.setAttribute('aria-expanded', 'true');
     var on = $('.theme-mode[aria-checked="true"]', el.themePop);
@@ -3811,6 +4257,7 @@ html.is-dark .field select { color-scheme: dark; }
     loadTheme();
     applyTheme();
     syncThemeUI();
+    syncDesktopWindowTheme();
     if (!el.btnTheme || !el.themePop) return;
 
     el.btnTheme.addEventListener('click', function (e) {
@@ -7021,6 +7468,8 @@ html.is-dark .field select { color-scheme: dark; }
       }
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
       if (e.key === '/' && el.modal.hidden && el.ckModal.hidden && el.importModal.hidden &&
+          el.updateModal.hidden && el.closeConfirmModal.hidden &&
+          (!el.settingsPop || el.settingsPop.hidden) &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
         e.preventDefault();
         el.searchInput.focus();
@@ -7029,6 +7478,7 @@ html.is-dark .field select { color-scheme: dark; }
       if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
       if (e.key === 'Escape' && !el.ckModal.hidden) closeBackfill();
       if (e.key === 'Escape' && !el.importModal.hidden) closeImport();
+      if (e.key === 'Escape' && !el.updateModal.hidden) closeUpdateModal();
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
     });
     el.mSave.addEventListener('click', saveEditor);
@@ -7189,6 +7639,396 @@ html.is-dark .field select { color-scheme: dark; }
     });
   }
 
+  /* ------------------------------------------------------------------ *
+   * Windows 桌面版：关闭确认与设置
+   *   - 偏好独立存储，不进入账本数据，也不参与导出/清空
+   *   - 用户在确认框勾选「以后不再提示」时，记住本次选择
+   *   - 设置里可随时恢复关闭确认
+   * ------------------------------------------------------------------ */
+
+  var closeUiBound = false;
+  var closePreference = { prompt: true, action: 'exit' };
+  var closeFocusBefore = null;
+
+  function loadClosePreference() {
+    var pref = { prompt: true, action: 'exit' };
+    try {
+      var raw = localStorage.getItem(CLOSE_PREF_KEY);
+      if (!raw) return pref;
+      var saved = JSON.parse(raw);
+      if (saved && typeof saved.prompt === 'boolean') pref.prompt = saved.prompt;
+      if (saved && (saved.action === 'minimize' || saved.action === 'exit')) pref.action = saved.action;
+    } catch (e) {
+      console.warn('关闭偏好读取失败，使用默认设置', e);
+    }
+    return pref;
+  }
+
+  function saveClosePreference(prompt, action) {
+    closePreference = {
+      prompt: !!prompt,
+      action: action === 'minimize' ? 'minimize' : 'exit'
+    };
+    try {
+      localStorage.setItem(CLOSE_PREF_KEY, JSON.stringify(closePreference));
+    } catch (e) {
+      console.warn('关闭偏好保存失败', e);
+    }
+    syncCloseSettingUI();
+  }
+
+  function syncCloseSettingUI() {
+    if (el.settingClosePrompt) el.settingClosePrompt.checked = closePreference.prompt;
+    if (!el.settingsCloseHint) return;
+    if (closePreference.prompt) {
+      el.settingsCloseHint.textContent = '当前：关闭窗口前会弹出确认。';
+    } else {
+      el.settingsCloseHint.textContent = closePreference.action === 'minimize'
+        ? '当前：关闭窗口时直接最小化到托盘。'
+        : '当前：关闭窗口时直接退出。';
+    }
+  }
+
+  function positionSettingsPop() {
+    if (!el.settingsPop || !el.btnSettings) return;
+    var rect = el.btnSettings.getBoundingClientRect();
+    var width = Math.min(300, window.innerWidth - 24);
+    var left = Math.min(Math.max(12, rect.left), window.innerWidth - width - 12);
+    var bottom = Math.max(12, window.innerHeight - rect.top + 10);
+    el.settingsPop.style.width = width + 'px';
+    el.settingsPop.style.left = left + 'px';
+    el.settingsPop.style.bottom = bottom + 'px';
+    el.settingsPop.style.maxHeight = Math.max(160, rect.top - 24) + 'px';
+  }
+
+  function openSettingsPop() {
+    if (!el.settingsPop || !el.btnSettings) return;
+    closeThemePop();
+    positionSettingsPop();
+    el.settingsPop.hidden = false;
+    el.btnSettings.setAttribute('aria-expanded', 'true');
+    if (el.settingClosePrompt) el.settingClosePrompt.focus();
+  }
+
+  function closeSettingsPop(restoreFocus) {
+    if (!el.settingsPop || el.settingsPop.hidden) return;
+    el.settingsPop.hidden = true;
+    if (el.btnSettings) {
+      el.btnSettings.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) el.btnSettings.focus();
+    }
+  }
+
+  function openCloseConfirm() {
+    if (!el.closeConfirmModal || !el.closeConfirmModal.hidden) return;
+    closeThemePop();
+    closeSettingsPop(false);
+    if (el.closeRemember) el.closeRemember.checked = false;
+    closeFocusBefore = document.activeElement;
+    el.closeConfirmModal.hidden = false;
+    if (el.btnCloseMinimize) el.btnCloseMinimize.focus();
+  }
+
+  function closeCloseConfirm(notifyMain, restoreFocus) {
+    if (!el.closeConfirmModal || el.closeConfirmModal.hidden) return;
+    el.closeConfirmModal.hidden = true;
+    if (notifyMain && desktopBridge && typeof desktopBridge.cancelCloseWindow === 'function') {
+      desktopBridge.cancelCloseWindow();
+    }
+    if (restoreFocus && closeFocusBefore && typeof closeFocusBefore.focus === 'function') {
+      closeFocusBefore.focus();
+    }
+    closeFocusBefore = null;
+  }
+
+  function runCloseAction(action, remember) {
+    var target = action === 'minimize' ? 'minimize' : 'exit';
+    if (remember) saveClosePreference(false, target);
+    closeCloseConfirm(false, false);
+    if (!desktopBridge) return;
+    if (target === 'minimize') {
+      if (typeof desktopBridge.minimizeToTray === 'function') desktopBridge.minimizeToTray();
+    } else if (typeof desktopBridge.closeWindow === 'function') {
+      desktopBridge.closeWindow();
+    }
+  }
+
+  function handleDesktopCloseRequest() {
+    if (!desktopBridge) return;
+    if (!closePreference.prompt) {
+      runCloseAction(closePreference.action, false);
+      return;
+    }
+    openCloseConfirm();
+  }
+
+  function bindCloseUi() {
+    if (closeUiBound || !desktopBridge) return;
+    closeUiBound = true;
+    closePreference = loadClosePreference();
+    syncCloseSettingUI();
+
+    if (el.btnSettings) {
+      el.btnSettings.hidden = false;
+      el.btnSettings.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (el.settingsPop && el.settingsPop.hidden) openSettingsPop();
+        else closeSettingsPop(false);
+      });
+    }
+    if (el.settingsPop) {
+      el.settingsPop.addEventListener('click', function (e) { e.stopPropagation(); });
+    }
+    if (el.settingClosePrompt) {
+      el.settingClosePrompt.addEventListener('change', function () {
+        saveClosePreference(el.settingClosePrompt.checked, closePreference.action);
+      });
+    }
+
+    $$('[data-close-confirm]', el.closeConfirmModal).forEach(function (button) {
+      button.addEventListener('click', function () { closeCloseConfirm(true, true); });
+    });
+    if (el.closeConfirmModal) {
+      el.closeConfirmModal.addEventListener('click', function (e) {
+        if (e.target === el.closeConfirmModal) closeCloseConfirm(true, true);
+      });
+      el.closeConfirmModal.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeCloseConfirm(true, true);
+      });
+    }
+    if (el.btnCloseMinimize) {
+      el.btnCloseMinimize.addEventListener('click', function () { runCloseAction('minimize', !!el.closeRemember.checked); });
+    }
+    if (el.btnCloseExit) {
+      el.btnCloseExit.addEventListener('click', function () { runCloseAction('exit', !!el.closeRemember.checked); });
+    }
+
+    document.addEventListener('click', function () { closeSettingsPop(false); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && el.settingsPop && !el.settingsPop.hidden) {
+        closeSettingsPop(true);
+      }
+    });
+    window.addEventListener('resize', function () {
+      if (el.settingsPop && !el.settingsPop.hidden) positionSettingsPop();
+    });
+    if (typeof desktopBridge.onCloseRequested === 'function') {
+      desktopBridge.onCloseRequested(handleDesktopCloseRequest);
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Windows 桌面版：本地数据文案与软件更新
+   * ------------------------------------------------------------------ */
+
+  var updateUiBound = false;
+  var updateUiState = null;
+  var updateAutoPrompted = '';
+
+  function setUpdateStatus(text, tone) {
+    if (!el.updateStatusText) return;
+    el.updateStatusText.textContent = text || '';
+    el.updateStatusText.className = 'update-status' +
+      (tone === 'bad' ? ' is-error' : tone === 'ok' ? ' is-ok' : '');
+  }
+
+  function formatBytes(bytes) {
+    var value = Number(bytes) || 0;
+    if (value < 1024 * 1024) return Math.round(value / 1024) + ' KB';
+    return (value / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  function setUpdateVersion(version) {
+    if (el.updateCurrentVersion) {
+      el.updateCurrentVersion.textContent = version ? 'v' + String(version).replace(/^v/i, '') : '—';
+    }
+  }
+
+  function syncUpdateButtons(state) {
+    var status = state && state.status ? state.status : 'idle';
+    var label = el.btnUpdate && el.btnUpdate.querySelector('.theme-btn-text');
+    if (el.updateLatestMeta) {
+      el.updateLatestMeta.hidden = !(state && state.version);
+    }
+    if (el.updateLatestVersion && state && state.version) {
+      el.updateLatestVersion.textContent = 'v' + String(state.version).replace(/^v/i, '');
+    }
+    if (el.updateDownloadBtn) el.updateDownloadBtn.hidden = status !== 'available';
+    if (el.updateInstallBtn) el.updateInstallBtn.hidden = status !== 'downloaded';
+    if (el.updateCheckBtn) {
+      el.updateCheckBtn.hidden = status === 'checking' || status === 'downloading' || status === 'downloaded';
+      el.updateCheckBtn.disabled = status === 'checking' || status === 'downloading';
+    }
+    if (el.updateProgressWrap) el.updateProgressWrap.hidden = status !== 'downloading';
+    if (el.updateNotesWrap) {
+      var notes = state && state.releaseNotes ? String(state.releaseNotes).trim() : '';
+      el.updateNotesWrap.hidden = !notes;
+      if (el.updateNotesText) el.updateNotesText.textContent = notes;
+    }
+    if (el.updateDot) el.updateDot.hidden = status !== 'available' && status !== 'downloaded';
+    if (el.btnUpdate) {
+      el.btnUpdate.classList.toggle('has-update', status === 'available' || status === 'downloaded');
+      el.btnUpdate.setAttribute('aria-expanded', el.updateModal && !el.updateModal.hidden ? 'true' : 'false');
+    }
+    if (label) {
+      if (status === 'available') label.textContent = '有新版本';
+      else if (status === 'downloaded') label.textContent = '待重启';
+      else if (status === 'downloading') label.textContent = '下载中';
+      else label.textContent = '更新';
+    }
+  }
+
+  function renderUpdateState(state) {
+    if (!state) return;
+    updateUiState = state;
+    setUpdateVersion(state.currentVersion || (desktopInfo && desktopInfo.version));
+
+    var status = state.status || 'idle';
+    var message = state.message || '';
+    if (status === 'idle') message = '点击「检查更新」查看是否有新版本。';
+    if (status === 'checking') message = '正在检查新版本…';
+    if (status === 'not-available') message = '当前已是最新版本。';
+    if (status === 'downloaded') message = '新版本已下载，重启后完成安装。账本数据会保留。';
+    if (status === 'unsupported') message = '当前版本未启用自动更新。';
+    setUpdateStatus(message, status === 'error' ? 'bad' : status === 'not-available' || status === 'downloaded' ? 'ok' : '');
+
+    if (el.updateProgress) {
+      var percent = Math.max(0, Math.min(100, Number(state.percent) || 0));
+      el.updateProgress.value = percent;
+      if (el.updateProgressText) {
+        el.updateProgressText.textContent = Math.round(percent) + '%' +
+          (state.total ? ' · ' + formatBytes(state.transferred) + ' / ' + formatBytes(state.total) : '');
+      }
+    }
+    syncUpdateButtons(state);
+
+    if (status === 'available' && state.source === 'auto' && state.version &&
+        updateAutoPrompted !== state.version) {
+      updateAutoPrompted = state.version;
+      openUpdateModal();
+    }
+  }
+
+  function openUpdateModal() {
+    if (!el.updateModal) return;
+    el.updateModal.hidden = false;
+    if (el.btnUpdate) el.btnUpdate.setAttribute('aria-expanded', 'true');
+    syncUpdateButtons(updateUiState || { status: 'idle' });
+    var preferred = updateUiState && updateUiState.status === 'available'
+      ? el.updateDownloadBtn
+      : updateUiState && updateUiState.status === 'downloaded'
+        ? el.updateInstallBtn
+        : el.updateCheckBtn;
+    if (preferred) setTimeout(function () { preferred.focus(); }, 0);
+  }
+
+  function closeUpdateModal() {
+    if (!el.updateModal || el.updateModal.hidden) return;
+    el.updateModal.hidden = true;
+    if (el.btnUpdate) {
+      el.btnUpdate.setAttribute('aria-expanded', 'false');
+      el.btnUpdate.focus();
+    }
+  }
+
+  function callDesktopUpdate(action) {
+    if (!desktopBridge) return;
+    var result = action();
+    if (result && typeof result.then === 'function') {
+      result.then(function (state) {
+        if (state) renderUpdateState(state);
+      }).catch(function () {
+        setUpdateStatus('更新操作失败，请重试。', 'bad');
+      });
+    }
+  }
+
+  function bindUpdateUi() {
+    if (updateUiBound || !desktopBridge || !el.btnUpdate || !el.updateModal) return;
+    updateUiBound = true;
+
+    el.btnUpdate.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openUpdateModal();
+    });
+    $$('[data-update-close]', el.updateModal).forEach(function (button) {
+      button.addEventListener('click', closeUpdateModal);
+    });
+    el.updateModal.addEventListener('click', function (e) {
+      if (e.target === el.updateModal) closeUpdateModal();
+    });
+    if (el.updateCheckBtn) {
+      el.updateCheckBtn.addEventListener('click', function () {
+        callDesktopUpdate(function () { return desktopBridge.checkForUpdates(); });
+      });
+    }
+    if (el.updateDownloadBtn) {
+      el.updateDownloadBtn.addEventListener('click', function () {
+        callDesktopUpdate(function () { return desktopBridge.downloadUpdate(); });
+      });
+    }
+    if (el.updateInstallBtn) {
+      el.updateInstallBtn.addEventListener('click', function () {
+        callDesktopUpdate(function () { return desktopBridge.installUpdate(); });
+      });
+    }
+    if (el.updateReleaseBtn) {
+      el.updateReleaseBtn.addEventListener('click', function () {
+        Promise.resolve(desktopBridge.openReleasePage()).catch(function () {
+          setUpdateStatus('无法打开发布页，请稍后重试。', 'bad');
+        });
+      });
+    }
+  }
+
+  function initDesktop() {
+    if (!desktopBridge || !desktopBridge.isDesktop) return;
+
+    document.documentElement.classList.add('is-desktop');
+    bindCloseUi();
+    if (el.btnUpdate) el.btnUpdate.hidden = false;
+    if (el.storeNote) el.storeNote.textContent = '账目仅保存在这台电脑，不上传';
+    if (el.dataNote) {
+      el.dataNote.textContent = '账目、签到和计划保存在程序目录旁边的「账本数据」文件夹；覆盖更新或重装小账本不会清空，建议定期导出备份。';
+    }
+    if (el.helpDataNote) {
+      el.helpDataNote.textContent = '账目保存在程序目录旁边的「账本数据」文件夹；更新不会清空，换设备前记得用「导出备份」（含签到和计划）。';
+    }
+
+    bindUpdateUi();
+    var applyWindowState = function (state) {
+      document.documentElement.classList.toggle('is-window-maximized',
+        !!(state && (state.maximized || state.fullScreen)));
+    };
+    if (typeof desktopBridge.getWindowState === 'function') {
+      Promise.resolve(desktopBridge.getWindowState()).then(applyWindowState).catch(function () {});
+    }
+    if (typeof desktopBridge.onWindowState === 'function') {
+      desktopBridge.onWindowState(applyWindowState);
+    }
+    if (typeof desktopBridge.onUpdateState === 'function') {
+      desktopBridge.onUpdateState(renderUpdateState);
+    }
+    desktopBridge.getAppInfo().then(function (info) {
+      desktopInfo = info || {};
+      setUpdateVersion(desktopInfo.version);
+      if (desktopInfo.dataPath && el.dataNote) {
+        var dataMessage = '账目、签到和计划保存在 ' + desktopInfo.dataPath +
+          '；覆盖更新或重装小账本不会清空，建议定期导出备份。';
+        if (desktopInfo.dataMigrated) dataMessage += ' 原数据目录仍保留一份副本。';
+        if (desktopInfo.dataFallback) dataMessage = '安装目录不可写，账本改为保存在 ' +
+          desktopInfo.dataPath + '；建议定期导出备份。';
+        el.dataNote.textContent = dataMessage;
+      }
+      if (desktopInfo.update) renderUpdateState(desktopInfo.update);
+    }).catch(function () {
+      setUpdateStatus('无法读取版本信息。', 'bad');
+    });
+  }
+
   function initStorageSync() {
     window.addEventListener('storage', function (e) {
       // key 为 null 表示另一个标签页执行了 localStorage.clear()
@@ -7200,6 +8040,7 @@ html.is-dark .field select { color-scheme: dark; }
   function init() {
     cacheDom();
     initTheme();
+    initDesktop();
     installErrorReporting();
     load();
     initStorageSync();

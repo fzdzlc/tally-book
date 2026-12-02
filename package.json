@@ -1,0 +1,88 @@
+{
+  "name": "tally-book",
+  "version": "1.1.3",
+  "private": true,
+  "description": "小账本：本地记账与日常计划工具",
+  "homepage": "https://github.com/fzdzlc/tally-book",
+  "author": "fzdzlc",
+  "main": "桌面端/主进程.js",
+  "scripts": {
+    "build:ui": "node 桌面工具/构建单文件.js",
+    "start": "npm run build:ui && electron .",
+    "test": "node 桌面工具/回归测试.js && node 桌面工具/更新器测试.js && node 桌面工具/数据目录测试.js",
+    "test:browser": "node 桌面工具/浏览器回归测试.js",
+    "test:desktop": "node 桌面工具/桌面回归测试.js",
+    "test:desktop-close": "node 桌面工具/关闭回归测试.js",
+    "test:all": "npm test && npm run test:desktop-close && npm run test:desktop",
+    "package:win": "npm run build:ui && electron-builder --win nsis --x64 --publish never && node 桌面工具/发布校验.js",
+    "publish:win": "npm run build:ui && electron-builder --win nsis --x64 --publish always && node 桌面工具/发布校验.js"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.fzdzlc.tallybook",
+    "productName": "小账本",
+    "artifactName": "tally-book-setup-${version}.${ext}",
+    "electronDist": "node_modules/electron/dist",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "fzdzlc",
+        "repo": "tally-book",
+        "releaseType": "release"
+      }
+    ],
+    "asar": true,
+    "compression": "maximum",
+    "directories": {
+      "output": "发布包",
+      "buildResources": "桌面端"
+    },
+    "files": [
+      "桌面端/主进程.js",
+      "桌面端/预加载.js",
+      "桌面端/更新器.js",
+      "桌面端/数据目录.js",
+      "桌面端/图标.png",
+      "桌面端/页面/小账本.html",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "桌面端/图标.png",
+      "executableName": "小账本",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "小账本",
+      "uninstallDisplayName": "小账本",
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "displayLanguageSelector": false,
+      "runAfterFinish": true
+    }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  }
+}

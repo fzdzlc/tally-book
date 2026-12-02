@@ -29,10 +29,14 @@
   var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   var STORE_KEY = 'xiaozhangben.v1';
   var RECOVERY_KEY = STORE_KEY + '_recovery';
+  var CLOSE_PREF_KEY = STORE_KEY + '_desktop_close';
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_PLAN_TEXT = 100;
   var RANGE_TEXT = { month: '本月', '7': '近 7 天', '30': '近 30 天', all: '全部', custom: '自定义范围' };
+  var desktopBridge = window.tallyDesktop || null;
+  var desktopInfo = null;
+  var lastDesktopThemeKey = '';
 
   /* ------------------------------------------------------------------ *
    * 工具函数
@@ -426,7 +430,6 @@
     el.mDelete = $('#mDelete');
 
     el.toastWrap = $('#toastWrap');
-    el.storeNote = $('#storeNote');
 
     el.sidebar = $('#sidebar');
     el.drawerScrim = $('#drawerScrim');
@@ -460,6 +463,35 @@
     el.tcPanelHex = $('#tcPanelHex');
     el.tcAccentHex = $('#tcAccentHex');
     el.tcReset = $('#tcReset');
+
+    el.btnSettings = $('#btnSettings');
+    el.settingsPop = $('#settingsPop');
+    el.settingClosePrompt = $('#settingClosePrompt');
+    el.settingsCloseHint = $('#settingsCloseHint');
+    el.closeConfirmModal = $('#closeConfirmModal');
+    el.closeRemember = $('#closeRemember');
+    el.btnCloseMinimize = $('#btnCloseMinimize');
+    el.btnCloseExit = $('#btnCloseExit');
+
+    el.storeNote = $('#storeNote');
+    el.dataNote = $('#dataNote');
+    el.helpDataNote = $('#helpDataNote');
+    el.btnUpdate = $('#btnUpdate');
+    el.updateDot = $('#updateDot');
+    el.updateModal = $('#updateModal');
+    el.updateCurrentVersion = $('#updateCurrentVersion');
+    el.updateLatestMeta = $('#updateLatestMeta');
+    el.updateLatestVersion = $('#updateLatestVersion');
+    el.updateStatusText = $('#updateStatusText');
+    el.updateProgressWrap = $('#updateProgressWrap');
+    el.updateProgress = $('#updateProgress');
+    el.updateProgressText = $('#updateProgressText');
+    el.updateNotesWrap = $('#updateNotesWrap');
+    el.updateNotesText = $('#updateNotesText');
+    el.updateCheckBtn = $('#updateCheckBtn');
+    el.updateDownloadBtn = $('#updateDownloadBtn');
+    el.updateInstallBtn = $('#updateInstallBtn');
+    el.updateReleaseBtn = $('#updateReleaseBtn');
   }
 
   /* ------------------------------------------------------------------ *
@@ -660,6 +692,20 @@
     if (bg) meta.setAttribute('content', bg);
   }
 
+  function syncDesktopWindowTheme() {
+    if (!desktopBridge || typeof desktopBridge.setWindowTheme !== 'function') return;
+    var root = document.documentElement;
+    var dark = root.classList.contains('is-dark');
+    var background = normHex(getComputedStyle(root).getPropertyValue('--bg'),
+      dark ? '#0b1220' : '#eef5ff');
+    var key = (dark ? 'dark:' : 'light:') + background;
+    if (key === lastDesktopThemeKey) return;
+    lastDesktopThemeKey = key;
+    desktopBridge.setWindowTheme({ dark: dark, background: background });
+  }
+
+  var syncDesktopWindowThemeSoon = debounce(syncDesktopWindowTheme, 80);
+
   function applyTheme() {
     var root = document.documentElement;
     var mode = themeState.mode;
@@ -685,6 +731,7 @@
     root.setAttribute('data-theme', mode);
     root.style.colorScheme = dark ? 'dark' : 'light';
     updateMetaThemeColor();
+    syncDesktopWindowThemeSoon();
   }
 
   function saveTheme() {
@@ -811,6 +858,7 @@
 
   function openThemePop() {
     if (!el.themePop) return;
+    closeSettingsPop(false);
     el.themePop.hidden = false;
     el.btnTheme.setAttribute('aria-expanded', 'true');
     var on = $('.theme-mode[aria-checked="true"]', el.themePop);
@@ -827,6 +875,7 @@
     loadTheme();
     applyTheme();
     syncThemeUI();
+    syncDesktopWindowTheme();
     if (!el.btnTheme || !el.themePop) return;
 
     el.btnTheme.addEventListener('click', function (e) {
@@ -4037,6 +4086,8 @@
       }
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
       if (e.key === '/' && el.modal.hidden && el.ckModal.hidden && el.importModal.hidden &&
+          el.updateModal.hidden && el.closeConfirmModal.hidden &&
+          (!el.settingsPop || el.settingsPop.hidden) &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
         e.preventDefault();
         el.searchInput.focus();
@@ -4045,6 +4096,7 @@
       if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
       if (e.key === 'Escape' && !el.ckModal.hidden) closeBackfill();
       if (e.key === 'Escape' && !el.importModal.hidden) closeImport();
+      if (e.key === 'Escape' && !el.updateModal.hidden) closeUpdateModal();
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
     });
     el.mSave.addEventListener('click', saveEditor);
@@ -4205,6 +4257,396 @@
     });
   }
 
+  /* ------------------------------------------------------------------ *
+   * Windows 桌面版：关闭确认与设置
+   *   - 偏好独立存储，不进入账本数据，也不参与导出/清空
+   *   - 用户在确认框勾选「以后不再提示」时，记住本次选择
+   *   - 设置里可随时恢复关闭确认
+   * ------------------------------------------------------------------ */
+
+  var closeUiBound = false;
+  var closePreference = { prompt: true, action: 'exit' };
+  var closeFocusBefore = null;
+
+  function loadClosePreference() {
+    var pref = { prompt: true, action: 'exit' };
+    try {
+      var raw = localStorage.getItem(CLOSE_PREF_KEY);
+      if (!raw) return pref;
+      var saved = JSON.parse(raw);
+      if (saved && typeof saved.prompt === 'boolean') pref.prompt = saved.prompt;
+      if (saved && (saved.action === 'minimize' || saved.action === 'exit')) pref.action = saved.action;
+    } catch (e) {
+      console.warn('关闭偏好读取失败，使用默认设置', e);
+    }
+    return pref;
+  }
+
+  function saveClosePreference(prompt, action) {
+    closePreference = {
+      prompt: !!prompt,
+      action: action === 'minimize' ? 'minimize' : 'exit'
+    };
+    try {
+      localStorage.setItem(CLOSE_PREF_KEY, JSON.stringify(closePreference));
+    } catch (e) {
+      console.warn('关闭偏好保存失败', e);
+    }
+    syncCloseSettingUI();
+  }
+
+  function syncCloseSettingUI() {
+    if (el.settingClosePrompt) el.settingClosePrompt.checked = closePreference.prompt;
+    if (!el.settingsCloseHint) return;
+    if (closePreference.prompt) {
+      el.settingsCloseHint.textContent = '当前：关闭窗口前会弹出确认。';
+    } else {
+      el.settingsCloseHint.textContent = closePreference.action === 'minimize'
+        ? '当前：关闭窗口时直接最小化到托盘。'
+        : '当前：关闭窗口时直接退出。';
+    }
+  }
+
+  function positionSettingsPop() {
+    if (!el.settingsPop || !el.btnSettings) return;
+    var rect = el.btnSettings.getBoundingClientRect();
+    var width = Math.min(300, window.innerWidth - 24);
+    var left = Math.min(Math.max(12, rect.left), window.innerWidth - width - 12);
+    var bottom = Math.max(12, window.innerHeight - rect.top + 10);
+    el.settingsPop.style.width = width + 'px';
+    el.settingsPop.style.left = left + 'px';
+    el.settingsPop.style.bottom = bottom + 'px';
+    el.settingsPop.style.maxHeight = Math.max(160, rect.top - 24) + 'px';
+  }
+
+  function openSettingsPop() {
+    if (!el.settingsPop || !el.btnSettings) return;
+    closeThemePop();
+    positionSettingsPop();
+    el.settingsPop.hidden = false;
+    el.btnSettings.setAttribute('aria-expanded', 'true');
+    if (el.settingClosePrompt) el.settingClosePrompt.focus();
+  }
+
+  function closeSettingsPop(restoreFocus) {
+    if (!el.settingsPop || el.settingsPop.hidden) return;
+    el.settingsPop.hidden = true;
+    if (el.btnSettings) {
+      el.btnSettings.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) el.btnSettings.focus();
+    }
+  }
+
+  function openCloseConfirm() {
+    if (!el.closeConfirmModal || !el.closeConfirmModal.hidden) return;
+    closeThemePop();
+    closeSettingsPop(false);
+    if (el.closeRemember) el.closeRemember.checked = false;
+    closeFocusBefore = document.activeElement;
+    el.closeConfirmModal.hidden = false;
+    if (el.btnCloseMinimize) el.btnCloseMinimize.focus();
+  }
+
+  function closeCloseConfirm(notifyMain, restoreFocus) {
+    if (!el.closeConfirmModal || el.closeConfirmModal.hidden) return;
+    el.closeConfirmModal.hidden = true;
+    if (notifyMain && desktopBridge && typeof desktopBridge.cancelCloseWindow === 'function') {
+      desktopBridge.cancelCloseWindow();
+    }
+    if (restoreFocus && closeFocusBefore && typeof closeFocusBefore.focus === 'function') {
+      closeFocusBefore.focus();
+    }
+    closeFocusBefore = null;
+  }
+
+  function runCloseAction(action, remember) {
+    var target = action === 'minimize' ? 'minimize' : 'exit';
+    if (remember) saveClosePreference(false, target);
+    closeCloseConfirm(false, false);
+    if (!desktopBridge) return;
+    if (target === 'minimize') {
+      if (typeof desktopBridge.minimizeToTray === 'function') desktopBridge.minimizeToTray();
+    } else if (typeof desktopBridge.closeWindow === 'function') {
+      desktopBridge.closeWindow();
+    }
+  }
+
+  function handleDesktopCloseRequest() {
+    if (!desktopBridge) return;
+    if (!closePreference.prompt) {
+      runCloseAction(closePreference.action, false);
+      return;
+    }
+    openCloseConfirm();
+  }
+
+  function bindCloseUi() {
+    if (closeUiBound || !desktopBridge) return;
+    closeUiBound = true;
+    closePreference = loadClosePreference();
+    syncCloseSettingUI();
+
+    if (el.btnSettings) {
+      el.btnSettings.hidden = false;
+      el.btnSettings.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (el.settingsPop && el.settingsPop.hidden) openSettingsPop();
+        else closeSettingsPop(false);
+      });
+    }
+    if (el.settingsPop) {
+      el.settingsPop.addEventListener('click', function (e) { e.stopPropagation(); });
+    }
+    if (el.settingClosePrompt) {
+      el.settingClosePrompt.addEventListener('change', function () {
+        saveClosePreference(el.settingClosePrompt.checked, closePreference.action);
+      });
+    }
+
+    $$('[data-close-confirm]', el.closeConfirmModal).forEach(function (button) {
+      button.addEventListener('click', function () { closeCloseConfirm(true, true); });
+    });
+    if (el.closeConfirmModal) {
+      el.closeConfirmModal.addEventListener('click', function (e) {
+        if (e.target === el.closeConfirmModal) closeCloseConfirm(true, true);
+      });
+      el.closeConfirmModal.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeCloseConfirm(true, true);
+      });
+    }
+    if (el.btnCloseMinimize) {
+      el.btnCloseMinimize.addEventListener('click', function () { runCloseAction('minimize', !!el.closeRemember.checked); });
+    }
+    if (el.btnCloseExit) {
+      el.btnCloseExit.addEventListener('click', function () { runCloseAction('exit', !!el.closeRemember.checked); });
+    }
+
+    document.addEventListener('click', function () { closeSettingsPop(false); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && el.settingsPop && !el.settingsPop.hidden) {
+        closeSettingsPop(true);
+      }
+    });
+    window.addEventListener('resize', function () {
+      if (el.settingsPop && !el.settingsPop.hidden) positionSettingsPop();
+    });
+    if (typeof desktopBridge.onCloseRequested === 'function') {
+      desktopBridge.onCloseRequested(handleDesktopCloseRequest);
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Windows 桌面版：本地数据文案与软件更新
+   * ------------------------------------------------------------------ */
+
+  var updateUiBound = false;
+  var updateUiState = null;
+  var updateAutoPrompted = '';
+
+  function setUpdateStatus(text, tone) {
+    if (!el.updateStatusText) return;
+    el.updateStatusText.textContent = text || '';
+    el.updateStatusText.className = 'update-status' +
+      (tone === 'bad' ? ' is-error' : tone === 'ok' ? ' is-ok' : '');
+  }
+
+  function formatBytes(bytes) {
+    var value = Number(bytes) || 0;
+    if (value < 1024 * 1024) return Math.round(value / 1024) + ' KB';
+    return (value / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  function setUpdateVersion(version) {
+    if (el.updateCurrentVersion) {
+      el.updateCurrentVersion.textContent = version ? 'v' + String(version).replace(/^v/i, '') : '—';
+    }
+  }
+
+  function syncUpdateButtons(state) {
+    var status = state && state.status ? state.status : 'idle';
+    var label = el.btnUpdate && el.btnUpdate.querySelector('.theme-btn-text');
+    if (el.updateLatestMeta) {
+      el.updateLatestMeta.hidden = !(state && state.version);
+    }
+    if (el.updateLatestVersion && state && state.version) {
+      el.updateLatestVersion.textContent = 'v' + String(state.version).replace(/^v/i, '');
+    }
+    if (el.updateDownloadBtn) el.updateDownloadBtn.hidden = status !== 'available';
+    if (el.updateInstallBtn) el.updateInstallBtn.hidden = status !== 'downloaded';
+    if (el.updateCheckBtn) {
+      el.updateCheckBtn.hidden = status === 'checking' || status === 'downloading' || status === 'downloaded';
+      el.updateCheckBtn.disabled = status === 'checking' || status === 'downloading';
+    }
+    if (el.updateProgressWrap) el.updateProgressWrap.hidden = status !== 'downloading';
+    if (el.updateNotesWrap) {
+      var notes = state && state.releaseNotes ? String(state.releaseNotes).trim() : '';
+      el.updateNotesWrap.hidden = !notes;
+      if (el.updateNotesText) el.updateNotesText.textContent = notes;
+    }
+    if (el.updateDot) el.updateDot.hidden = status !== 'available' && status !== 'downloaded';
+    if (el.btnUpdate) {
+      el.btnUpdate.classList.toggle('has-update', status === 'available' || status === 'downloaded');
+      el.btnUpdate.setAttribute('aria-expanded', el.updateModal && !el.updateModal.hidden ? 'true' : 'false');
+    }
+    if (label) {
+      if (status === 'available') label.textContent = '有新版本';
+      else if (status === 'downloaded') label.textContent = '待重启';
+      else if (status === 'downloading') label.textContent = '下载中';
+      else label.textContent = '更新';
+    }
+  }
+
+  function renderUpdateState(state) {
+    if (!state) return;
+    updateUiState = state;
+    setUpdateVersion(state.currentVersion || (desktopInfo && desktopInfo.version));
+
+    var status = state.status || 'idle';
+    var message = state.message || '';
+    if (status === 'idle') message = '点击「检查更新」查看是否有新版本。';
+    if (status === 'checking') message = '正在检查新版本…';
+    if (status === 'not-available') message = '当前已是最新版本。';
+    if (status === 'downloaded') message = '新版本已下载，重启后完成安装。账本数据会保留。';
+    if (status === 'unsupported') message = '当前版本未启用自动更新。';
+    setUpdateStatus(message, status === 'error' ? 'bad' : status === 'not-available' || status === 'downloaded' ? 'ok' : '');
+
+    if (el.updateProgress) {
+      var percent = Math.max(0, Math.min(100, Number(state.percent) || 0));
+      el.updateProgress.value = percent;
+      if (el.updateProgressText) {
+        el.updateProgressText.textContent = Math.round(percent) + '%' +
+          (state.total ? ' · ' + formatBytes(state.transferred) + ' / ' + formatBytes(state.total) : '');
+      }
+    }
+    syncUpdateButtons(state);
+
+    if (status === 'available' && state.source === 'auto' && state.version &&
+        updateAutoPrompted !== state.version) {
+      updateAutoPrompted = state.version;
+      openUpdateModal();
+    }
+  }
+
+  function openUpdateModal() {
+    if (!el.updateModal) return;
+    el.updateModal.hidden = false;
+    if (el.btnUpdate) el.btnUpdate.setAttribute('aria-expanded', 'true');
+    syncUpdateButtons(updateUiState || { status: 'idle' });
+    var preferred = updateUiState && updateUiState.status === 'available'
+      ? el.updateDownloadBtn
+      : updateUiState && updateUiState.status === 'downloaded'
+        ? el.updateInstallBtn
+        : el.updateCheckBtn;
+    if (preferred) setTimeout(function () { preferred.focus(); }, 0);
+  }
+
+  function closeUpdateModal() {
+    if (!el.updateModal || el.updateModal.hidden) return;
+    el.updateModal.hidden = true;
+    if (el.btnUpdate) {
+      el.btnUpdate.setAttribute('aria-expanded', 'false');
+      el.btnUpdate.focus();
+    }
+  }
+
+  function callDesktopUpdate(action) {
+    if (!desktopBridge) return;
+    var result = action();
+    if (result && typeof result.then === 'function') {
+      result.then(function (state) {
+        if (state) renderUpdateState(state);
+      }).catch(function () {
+        setUpdateStatus('更新操作失败，请重试。', 'bad');
+      });
+    }
+  }
+
+  function bindUpdateUi() {
+    if (updateUiBound || !desktopBridge || !el.btnUpdate || !el.updateModal) return;
+    updateUiBound = true;
+
+    el.btnUpdate.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openUpdateModal();
+    });
+    $$('[data-update-close]', el.updateModal).forEach(function (button) {
+      button.addEventListener('click', closeUpdateModal);
+    });
+    el.updateModal.addEventListener('click', function (e) {
+      if (e.target === el.updateModal) closeUpdateModal();
+    });
+    if (el.updateCheckBtn) {
+      el.updateCheckBtn.addEventListener('click', function () {
+        callDesktopUpdate(function () { return desktopBridge.checkForUpdates(); });
+      });
+    }
+    if (el.updateDownloadBtn) {
+      el.updateDownloadBtn.addEventListener('click', function () {
+        callDesktopUpdate(function () { return desktopBridge.downloadUpdate(); });
+      });
+    }
+    if (el.updateInstallBtn) {
+      el.updateInstallBtn.addEventListener('click', function () {
+        callDesktopUpdate(function () { return desktopBridge.installUpdate(); });
+      });
+    }
+    if (el.updateReleaseBtn) {
+      el.updateReleaseBtn.addEventListener('click', function () {
+        Promise.resolve(desktopBridge.openReleasePage()).catch(function () {
+          setUpdateStatus('无法打开发布页，请稍后重试。', 'bad');
+        });
+      });
+    }
+  }
+
+  function initDesktop() {
+    if (!desktopBridge || !desktopBridge.isDesktop) return;
+
+    document.documentElement.classList.add('is-desktop');
+    bindCloseUi();
+    if (el.btnUpdate) el.btnUpdate.hidden = false;
+    if (el.storeNote) el.storeNote.textContent = '账目仅保存在这台电脑，不上传';
+    if (el.dataNote) {
+      el.dataNote.textContent = '账目、签到和计划保存在程序目录旁边的「账本数据」文件夹；覆盖更新或重装小账本不会清空，建议定期导出备份。';
+    }
+    if (el.helpDataNote) {
+      el.helpDataNote.textContent = '账目保存在程序目录旁边的「账本数据」文件夹；更新不会清空，换设备前记得用「导出备份」（含签到和计划）。';
+    }
+
+    bindUpdateUi();
+    var applyWindowState = function (state) {
+      document.documentElement.classList.toggle('is-window-maximized',
+        !!(state && (state.maximized || state.fullScreen)));
+    };
+    if (typeof desktopBridge.getWindowState === 'function') {
+      Promise.resolve(desktopBridge.getWindowState()).then(applyWindowState).catch(function () {});
+    }
+    if (typeof desktopBridge.onWindowState === 'function') {
+      desktopBridge.onWindowState(applyWindowState);
+    }
+    if (typeof desktopBridge.onUpdateState === 'function') {
+      desktopBridge.onUpdateState(renderUpdateState);
+    }
+    desktopBridge.getAppInfo().then(function (info) {
+      desktopInfo = info || {};
+      setUpdateVersion(desktopInfo.version);
+      if (desktopInfo.dataPath && el.dataNote) {
+        var dataMessage = '账目、签到和计划保存在 ' + desktopInfo.dataPath +
+          '；覆盖更新或重装小账本不会清空，建议定期导出备份。';
+        if (desktopInfo.dataMigrated) dataMessage += ' 原数据目录仍保留一份副本。';
+        if (desktopInfo.dataFallback) dataMessage = '安装目录不可写，账本改为保存在 ' +
+          desktopInfo.dataPath + '；建议定期导出备份。';
+        el.dataNote.textContent = dataMessage;
+      }
+      if (desktopInfo.update) renderUpdateState(desktopInfo.update);
+    }).catch(function () {
+      setUpdateStatus('无法读取版本信息。', 'bad');
+    });
+  }
+
   function initStorageSync() {
     window.addEventListener('storage', function (e) {
       // key 为 null 表示另一个标签页执行了 localStorage.clear()
@@ -4216,6 +4658,7 @@
   function init() {
     cacheDom();
     initTheme();
+    initDesktop();
     installErrorReporting();
     load();
     initStorageSync();

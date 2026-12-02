@@ -8,7 +8,7 @@ var http = require('http');
 var STORE_KEY = 'xiaozhangben.v1';
 var KEY_JSON = JSON.stringify(STORE_KEY);
 var debugPort = Number(process.env.TALLY_DEBUG_PORT || 9223);
-var pageUrl = 'file:///' + path.join(__dirname, '..', '网站成品', '小账本.html')
+var pageUrl = 'file:///' + path.join(__dirname, '..', '桌面端', '页面', '小账本.html')
   .replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
 
 function getJson(url) {

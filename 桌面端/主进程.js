@@ -1,0 +1,723 @@
+'use strict';
+
+var app = require('electron').app;
+var BrowserWindow = require('electron').BrowserWindow;
+var ipcMain = require('electron').ipcMain;
+var Menu = require('electron').Menu;
+var Tray = require('electron').Tray;
+var nativeImage = require('electron').nativeImage;
+var session = require('electron').session;
+var dialog = require('electron').dialog;
+var path = require('node:path');
+var fs = require('node:fs');
+var updater = require('./更新器.js');
+var dataDirectory = require('./数据目录.js');
+
+var APP_ID = 'com.fzdzlc.tallybook';
+var appRoot = path.resolve(__dirname, '..');
+var pagePath = path.join(__dirname, '页面', '小账本.html');
+var iconPath = path.join(__dirname, '图标.png');
+var isCloseTest = process.argv.indexOf('--close-test') !== -1;
+var isSmokeTest = process.argv.indexOf('--smoke-test') !== -1 || isCloseTest;
+var smokeUserData = '';
+var smokeDownloadDir = '';
+var mainWindow = null;
+var dataInfo = null;
+var lastWindowTheme = null;
+var WINDOW_TITLEBAR_HEIGHT = 56;
+var allowMainWindowClose = false;
+var closeRequestPending = false;
+var mainWindowRendererReady = false;
+var smokeCloseRequested = false;
+var tray = null;
+
+process.argv.forEach(function (arg) {
+  if (arg.indexOf('--smoke-user-data=') === 0) smokeUserData = arg.slice('--smoke-user-data='.length);
+});
+
+if (isSmokeTest) {
+  app.disableHardwareAcceleration();
+  dataInfo = dataDirectory.resolveUserDataPath({
+    appData: app.getPath('appData'),
+    execPath: process.execPath,
+    isPackaged: app.isPackaged,
+    isSmokeTest: true,
+    smokePath: smokeUserData
+  });
+  if (smokeUserData) app.setPath('userData', dataInfo.path);
+  smokeDownloadDir = path.join(app.getPath('userData'), 'downloads');
+} else {
+  dataInfo = dataDirectory.resolveUserDataPath({
+    appData: app.getPath('appData'),
+    execPath: process.execPath,
+    isPackaged: app.isPackaged,
+    isSmokeTest: false,
+    smokePath: ''
+  });
+  app.setPath('userData', dataInfo.path);
+}
+
+function denyPermission(requestingWebContents, permission, callback) {
+  callback(false);
+}
+
+function installSecurityPolicy() {
+  var appSession = session.defaultSession;
+  appSession.setPermissionRequestHandler(denyPermission);
+  appSession.setPermissionCheckHandler(function () { return false; });
+  appSession.on('will-download', function (event, item) {
+    if (isSmokeTest) {
+      fs.mkdirSync(smokeDownloadDir, { recursive: true });
+      item.setSavePath(path.join(smokeDownloadDir, item.getFilename()));
+      return;
+    }
+    item.setSaveDialogOptions({
+      title: '保存小账本备份',
+      defaultPath: path.join(app.getPath('documents'), item.getFilename())
+    });
+  });
+}
+
+function protectWindow(window) {
+  var contents = window.webContents;
+  contents.setWindowOpenHandler(function () {
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', function (event, url) {
+    if (url !== contents.getURL()) event.preventDefault();
+  });
+  contents.on('will-attach-webview', function (event) {
+    event.preventDefault();
+  });
+}
+
+function normalizeWindowTheme(theme) {
+  if (!theme || typeof theme.dark !== 'boolean') return null;
+  var background = String(theme.background || '').trim();
+  if (!/^#[0-9a-fA-F]{6}$/.test(background)) return null;
+  return { dark: theme.dark, background: background.toLowerCase() };
+}
+
+function applyWindowTheme(window, theme) {
+  if (!window || window.isDestroyed()) return;
+  var symbolColor = theme.dark ? '#eef5ff' : '#172033';
+  try {
+    window.setBackgroundColor(theme.background);
+    window.setTitleBarOverlay({
+      color: 'rgba(0, 0, 0, 0)',
+      symbolColor: symbolColor,
+      height: WINDOW_TITLEBAR_HEIGHT
+    });
+  } catch (error) {
+    console.warn('窗口主题同步失败：' + (error && error.message ? error.message : error));
+  }
+}
+
+function getWindowState(window) {
+  return {
+    maximized: !!(window && !window.isDestroyed() && window.isMaximized()),
+    fullScreen: !!(window && !window.isDestroyed() && window.isFullScreen())
+  };
+}
+
+function notifyWindowState(window) {
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
+  window.webContents.send('desktop:window-state', getWindowState(window));
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createTray() {
+  if (tray || (isSmokeTest && !isCloseTest)) return;
+  var trayIcon = nativeImage.createFromPath(iconPath);
+  if (trayIcon.isEmpty()) {
+    console.warn('托盘图标加载失败：' + iconPath);
+    return;
+  }
+  tray = new Tray(trayIcon.resize({ width: 16, height: 16 }));
+  tray.setToolTip('小账本');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '打开小账本', click: showMainWindow },
+    { type: 'separator' },
+    {
+      label: '退出小账本',
+      click: function () {
+        allowMainWindowClose = true;
+        app.quit();
+      }
+    }
+  ]));
+  tray.on('click', showMainWindow);
+  tray.on('double-click', showMainWindow);
+}
+
+function isMainWindowSender(event) {
+  return !!(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+}
+
+ipcMain.on('desktop:window-theme', function (event, theme) {
+  if (!isMainWindowSender(event)) return;
+  var normalized = normalizeWindowTheme(theme);
+  if (!normalized) return;
+  lastWindowTheme = normalized;
+  applyWindowTheme(mainWindow, normalized);
+});
+
+ipcMain.handle('desktop:get-window-state', function (event) {
+  if (!isMainWindowSender(event)) return { maximized: false, fullScreen: false };
+  return getWindowState(mainWindow);
+});
+
+ipcMain.on('desktop:window-close', function (event) {
+  if (!isMainWindowSender(event)) return;
+  closeRequestPending = false;
+  if (isSmokeTest) {
+    smokeCloseRequested = true;
+    return;
+  }
+  allowMainWindowClose = true;
+  mainWindow.close();
+});
+
+ipcMain.on('desktop:window-to-tray', function (event) {
+  if (!isMainWindowSender(event)) return;
+  closeRequestPending = false;
+  mainWindow.hide();
+});
+
+ipcMain.on('desktop:window-close-cancel', function (event) {
+  if (!isMainWindowSender(event)) return;
+  closeRequestPending = false;
+});
+
+function waitForLoad(contents) {
+  return new Promise(function (resolve, reject) {
+    function cleanup() {
+      contents.removeListener('did-finish-load', onFinish);
+      contents.removeListener('did-fail-load', onFail);
+    }
+    function onFinish() {
+      cleanup();
+      resolve();
+    }
+    function onFail(event, code, description) {
+      cleanup();
+      reject(new Error('页面加载失败：' + code + ' ' + description));
+    }
+    contents.once('did-finish-load', onFinish);
+    contents.once('did-fail-load', onFail);
+  });
+}
+
+function readStorageSnapshot() {
+  return [
+    'var data = null;',
+    'for (var i = 0; i < localStorage.length; i++) {',
+    '  var key = localStorage.key(i);',
+    '  var raw = localStorage.getItem(key);',
+    '  try {',
+    '    var parsed = JSON.parse(raw);',
+    '    if (parsed && parsed.v === 4 && Array.isArray(parsed.entries) && Array.isArray(parsed.plans)) {',
+    '      data = parsed;',
+    '      break;',
+    '    }',
+    '  } catch (error) {}',
+    '}'
+  ].join('\n');
+}
+
+async function runSmokeTest(window) {
+  var contents = window.webContents;
+
+  try {
+    var firstPass = await contents.executeJavaScript([
+      '(async function () {',
+      '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
+      '  for (var i = 0; i < 60 && !document.querySelector("#catPicker .cat-pick"); i++) await wait(50);',
+      '  var category = document.querySelector("#catPicker .cat-pick");',
+      '  if (!category) throw new Error("分类按钮未加载");',
+      '  category.click();',
+      '  var amount = document.querySelector("#entryAmount");',
+      '  amount.value = "12+8-3";',
+      '  amount.dispatchEvent(new Event("input", { bubbles: true }));',
+      '  document.querySelector("#entryForm").requestSubmit();',
+      '  await wait(150);',
+      '  document.querySelector("#navPlans").click();',
+      '  var planInput = document.querySelector("#planInput");',
+      '  planInput.value = "Windows 桌面冒烟测试";',
+      '  document.querySelector("#planForm").requestSubmit();',
+      '  await wait(150);',
+      '  var overlay = navigator.windowControlsOverlay;',
+      '  var overlayRect = overlay && overlay.getTitlebarAreaRect ? overlay.getTitlebarAreaRect() : null;',
+      '  window.TallyTheme.set("dark");',
+      '  await wait(120);',
+      '  var darkApplied = document.documentElement.classList.contains("is-dark");',
+      '  var darkBackground = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();',
+      '  window.TallyTheme.set("light");',
+      '  await wait(120);',
+      '  var lightApplied = !document.documentElement.classList.contains("is-dark");',
+      '  var scrollBefore = window.scrollY;',
+      '  window.scrollBy(0, 120);',
+      '  var rootScrolls = window.scrollY > scrollBefore;',
+      '  window.scrollTo(0, scrollBefore);',
+      readStorageSnapshot(),
+      '  return {',
+      '    title: document.title,',
+      '    plansViewVisible: !document.querySelector("#plansView").hidden,',
+      '    planText: document.querySelector("#pendingPlanList .plan-text").textContent,',
+      '    desktopBridge: !!(window.tallyDesktop && window.tallyDesktop.isDesktop),',
+      '    storeNote: document.querySelector("#storeNote").textContent,',
+      '    dataNote: document.querySelector("#dataNote").textContent,',
+      '    desktopClass: document.documentElement.classList.contains("is-desktop"),',
+      '    windowControlsOverlayVisible: !!(overlay && overlay.visible),',
+      '    titlebarRect: overlayRect ? {',
+      '      x: overlayRect.x, y: overlayRect.y, width: overlayRect.width, height: overlayRect.height',
+      '    } : null,',
+      '    topbarActionsRight: document.querySelector(".topbar-actions").getBoundingClientRect().right,',
+      '    windowRadius: getComputedStyle(document.documentElement).getPropertyValue("--window-radius").trim(),',
+      '    rootScrollbarHidden: getComputedStyle(document.documentElement).scrollbarWidth === "none",',
+      '    rootScrollable: document.documentElement.scrollHeight > document.documentElement.clientHeight,',
+      '    rootScrolls: rootScrolls,',
+      '    darkApplied: darkApplied,',
+      '    darkBackground: darkBackground,',
+      '    lightApplied: lightApplied,',
+      '    updateButtonVisible: !document.querySelector("#btnUpdate").hidden,',
+      '    updateModalOpens: (function () {',
+      '      document.querySelector("#btnUpdate").click();',
+      '      return !document.querySelector("#updateModal").hidden;',
+      '    })(),',
+      '    data: data',
+      '  };',
+      '})()'
+    ].join('\n'), true);
+
+    if (!firstPass || !firstPass.data) throw new Error('未找到账本本地存储');
+    if (firstPass.data.entries.length !== 1) throw new Error('记账后记录数量不正确');
+    if (firstPass.data.entries[0].amount !== 17) throw new Error('金额算式结果不正确');
+    if (!firstPass.data.checkins.length) throw new Error('记账后未写入签到');
+    if (firstPass.data.plans.length !== 1) throw new Error('计划未写入');
+    if (!firstPass.plansViewVisible) throw new Error('计划视图未显示');
+    if (firstPass.planText !== 'Windows 桌面冒烟测试') throw new Error('计划未显示');
+    if (!firstPass.desktopBridge) throw new Error('桌面安全桥未加载');
+    if (firstPass.storeNote.indexOf('这台电脑') === -1) throw new Error('桌面数据文案未切换');
+    if (firstPass.dataNote.indexOf('账目') === -1) throw new Error('桌面数据说明未切换');
+    if (!firstPass.desktopClass) throw new Error('桌面窗口样式类未加载');
+    if (!firstPass.windowControlsOverlayVisible) throw new Error('窗口控件覆盖层未启用');
+    if (!firstPass.titlebarRect || Math.abs(firstPass.titlebarRect.height - WINDOW_TITLEBAR_HEIGHT) > 1) {
+      throw new Error('窗口控件区高度与顶栏不一致');
+    }
+    if (firstPass.topbarActionsRight > firstPass.titlebarRect.x + firstPass.titlebarRect.width - 2) {
+      throw new Error('顶栏按钮侵入了窗口控件区');
+    }
+    if (firstPass.windowRadius !== '16px') throw new Error('桌面窗口圆角变量未生效');
+    if (!firstPass.rootScrollbarHidden) throw new Error('桌面根滚动条未隐藏');
+    if (!firstPass.rootScrollable || !firstPass.rootScrolls) throw new Error('桌面页面无法滚动');
+    if (!firstPass.darkApplied || firstPass.darkBackground !== '#0b1220') throw new Error('深色主题未生效');
+    if (!firstPass.lightApplied) throw new Error('浅色主题未恢复');
+    if (!lastWindowTheme || lastWindowTheme.dark || lastWindowTheme.background !== '#eef5ff') {
+      throw new Error('窗口标题栏主题未同步');
+    }
+    if (!firstPass.updateButtonVisible) throw new Error('更新入口未显示');
+    if (!firstPass.updateModalOpens) throw new Error('更新窗口无法打开');
+    await contents.executeJavaScript('document.querySelector("[data-update-close]").click()');
+
+    var normalBounds = window.getBounds();
+    window.setPosition(-32000, -32000);
+    window.showInactive();
+    window.setSize(360, 640);
+    await new Promise(function (resolve) { setTimeout(resolve, 300); });
+    var compactPass = await contents.executeJavaScript([
+      '(function () {',
+      '  var overlay = navigator.windowControlsOverlay;',
+      '  var overlayRect = overlay.getTitlebarAreaRect();',
+      '  return {',
+      '    titlebarRight: overlayRect.x + overlayRect.width,',
+      '    actionsRight: document.querySelector(".topbar-actions").getBoundingClientRect().right,',
+      '    noteHidden: getComputedStyle(document.querySelector(".topbar-note")).display === "none",',
+      '    themeTextHidden: getComputedStyle(document.querySelector("#btnTheme .theme-btn-text")).display === "none",',
+      '    menuVisible: getComputedStyle(document.querySelector("#btnMenu")).display !== "none",',
+      '    brandTextHidden: getComputedStyle(document.querySelector(".mobile-brand .brand-text")).display === "none",',
+      '    noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth',
+      '  };',
+      '})()'
+    ].join('\n'), true);
+    if (!compactPass.noteHidden || !compactPass.themeTextHidden) {
+      throw new Error('窄窗口未收起顶栏文字');
+    }
+    if (!compactPass.menuVisible || !compactPass.brandTextHidden) {
+      throw new Error('窄窗口移动端顶栏未正确显示');
+    }
+    if (compactPass.actionsRight > compactPass.titlebarRight - 2) {
+      throw new Error('窄窗口顶栏按钮侵入了窗口控件区：' + JSON.stringify(compactPass));
+    }
+    if (!compactPass.noHorizontalOverflow) throw new Error('窄窗口出现横向溢出');
+    window.maximize();
+    await new Promise(function (resolve) { setTimeout(resolve, 300); });
+    var maximizedClass = await contents.executeJavaScript(
+      'document.documentElement.classList.contains("is-window-maximized")');
+    if (!maximizedClass) throw new Error('最大化状态未同步到页面');
+    window.unmaximize();
+    await new Promise(function (resolve) { setTimeout(resolve, 300); });
+    var restoredClass = await contents.executeJavaScript(
+      'document.documentElement.classList.contains("is-window-maximized")');
+    if (restoredClass) throw new Error('窗口还原后圆角状态未恢复');
+    window.hide();
+    window.setBounds(normalBounds);
+    await new Promise(function (resolve) { setTimeout(resolve, 150); });
+
+    await contents.executeJavaScript('document.querySelector("#btnExport").click()');
+    var exportDeadline = Date.now() + 4000;
+    var exportedFiles = [];
+    while (Date.now() < exportDeadline) {
+      exportedFiles = fs.existsSync(smokeDownloadDir)
+        ? fs.readdirSync(smokeDownloadDir).filter(function (file) { return /\.json$/.test(file); })
+        : [];
+      if (exportedFiles.length) break;
+      await new Promise(function (resolve) { setTimeout(resolve, 100); });
+    }
+    if (!exportedFiles.length) throw new Error('桌面导出没有生成备份文件');
+    var exported = JSON.parse(fs.readFileSync(path.join(smokeDownloadDir, exportedFiles[0]), 'utf8'));
+    if (exported.version !== 4 || exported.entries.length !== 1 || exported.plans.length !== 1) {
+      throw new Error('桌面导出的备份内容不完整');
+    }
+
+    var reloaded = waitForLoad(contents);
+    contents.reload();
+    await reloaded;
+
+    var secondPass = await contents.executeJavaScript([
+      '(async function () {',
+      '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
+      '  for (var i = 0; i < 60 && !document.querySelector("#navPlans"); i++) await wait(50);',
+      '  document.querySelector("#navPlans").click();',
+      '  await wait(80);',
+      readStorageSnapshot(),
+      '  return {',
+      '    planText: document.querySelector("#pendingPlanList .plan-text").textContent,',
+      '    data: data',
+      '  };',
+      '})()'
+    ].join('\n'), true);
+
+    if (!secondPass || !secondPass.data) throw new Error('重启页面后账本丢失');
+    if (secondPass.data.entries.length !== 1) throw new Error('重启页面后记录未保留');
+    if (secondPass.data.plans[0].text !== 'Windows 桌面冒烟测试') throw new Error('重启页面后计划未保留');
+    if (secondPass.planText !== 'Windows 桌面冒烟测试') throw new Error('重启页面后计划未显示');
+
+    console.log('[smoke-ok] ' + JSON.stringify({
+      title: firstPass.title,
+      entries: secondPass.data.entries.length,
+      checkins: secondPass.data.checkins.length,
+      plans: secondPass.data.plans.length,
+      exported: true,
+      persistedAfterReload: true
+    }));
+    app.exit(0);
+  } catch (error) {
+    console.error('[smoke-fail] ' + (error && error.stack ? error.stack : error));
+    app.exit(1);
+  }
+}
+
+async function runCloseUiTest(window) {
+  var contents = window.webContents;
+
+  function wait(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  async function capture(name) {
+    var target = process.env[name];
+    if (!target) return;
+    var image = await contents.capturePage();
+    fs.writeFileSync(target, image.toPNG());
+  }
+
+  try {
+    window.showInactive();
+    await wait(120);
+    if (!tray) throw new Error('系统托盘图标未创建');
+    var initial = await contents.executeJavaScript([
+      '(function () {',
+      '  return {',
+      '    settingsVisible: !!document.querySelector("#btnSettings") && !document.querySelector("#btnSettings").hidden,',
+      '    dialogHidden: document.querySelector("#closeConfirmModal").hidden,',
+      '    promptChecked: document.querySelector("#settingClosePrompt").checked',
+      '  };',
+      '})()'
+    ].join('\n'), true);
+    if (!initial.settingsVisible) throw new Error('左下角设置入口未显示');
+    if (!initial.dialogHidden) throw new Error('关闭确认框初始应收起');
+    if (!initial.promptChecked) throw new Error('关闭确认初始应开启');
+    window.minimize();
+    await wait(180);
+    if (window.isVisible()) throw new Error('原生最小化按钮未隐藏到托盘');
+    showMainWindow();
+    await wait(180);
+    if (!window.isVisible()) throw new Error('原生最小化后无法从托盘恢复');
+
+    await contents.executeJavaScript('document.querySelector("#btnSettings").click()', true);
+    await wait(80);
+    await capture('TALLY_SETTINGS_SCREENSHOT');
+    await contents.executeJavaScript([
+      '(function () {',
+      '  var box = document.querySelector("#settingClosePrompt");',
+      '  box.checked = false;',
+      '  box.dispatchEvent(new Event("change", { bubbles: true }));',
+      '  document.querySelector("#btnSettings").click();',
+      '})()'
+    ].join('\n'), true);
+    var disabled = await contents.executeJavaScript([
+      '(function () {',
+      '  var raw = localStorage.getItem(' + JSON.stringify('xiaozhangben.v1_desktop_close') + ');',
+      '  return { pref: raw ? JSON.parse(raw) : null, hint: document.querySelector("#settingsCloseHint").textContent };',
+      '})()'
+    ].join('\n'), true);
+    if (!disabled.pref || disabled.pref.prompt !== false || disabled.pref.action !== 'exit') {
+      throw new Error('设置关闭确认后偏好未保存');
+    }
+
+    smokeCloseRequested = false;
+    window.close();
+    await wait(180);
+    if (!smokeCloseRequested) throw new Error('关闭确认关闭后未直接执行退出');
+
+    await contents.executeJavaScript([
+      '(function () {',
+      '  document.querySelector("#btnSettings").click();',
+      '  var box = document.querySelector("#settingClosePrompt");',
+      '  box.checked = true;',
+      '  box.dispatchEvent(new Event("change", { bubbles: true }));',
+      '  document.querySelector("#btnSettings").click();',
+      '})()'
+    ].join('\n'), true);
+    smokeCloseRequested = false;
+    window.close();
+    await wait(180);
+    var prompted = await contents.executeJavaScript([
+      '(function () {',
+      '  var modal = document.querySelector("#closeConfirmModal");',
+      '  var style = getComputedStyle(modal);',
+      '  var rect = modal.getBoundingClientRect();',
+      '  return {',
+      '    visible: !modal.hidden,',
+      '    display: style.display,',
+      '    opacity: style.opacity,',
+      '    zIndex: style.zIndex,',
+      '    width: rect.width,',
+      '    height: rect.height,',
+      '    title: document.querySelector("#closeConfirmTitle").textContent,',
+      '    minimizeText: document.querySelector("#btnCloseMinimize").textContent,',
+      '    exitText: document.querySelector("#btnCloseExit").textContent,',
+      '    settingsOpen: !document.querySelector("#settingsPop").hidden',
+      '  };',
+      '})()'
+    ].join('\n'), true);
+    if (!prompted.visible || prompted.settingsOpen) throw new Error('点关闭后未显示主题确认框');
+    if (prompted.display === 'none' || prompted.opacity === '0' || prompted.width <= 0 || prompted.height <= 0) {
+      throw new Error('关闭确认框不可见：' + JSON.stringify(prompted));
+    }
+    if (prompted.minimizeText !== '最小化到托盘' || prompted.exitText !== '直接退出') {
+      throw new Error('关闭确认按钮文案不正确');
+    }
+    await wait(120);
+    await capture('TALLY_CLOSE_SCREENSHOT');
+
+    await contents.executeJavaScript('document.querySelector("[data-close-confirm]").click()', true);
+    await wait(80);
+    var cancelled = await contents.executeJavaScript('document.querySelector("#closeConfirmModal").hidden', true);
+    if (!cancelled) throw new Error('关闭确认取消后仍然显示');
+
+    smokeCloseRequested = false;
+    window.close();
+    await wait(180);
+    await contents.executeJavaScript([
+      '(function () {',
+      '  document.querySelector("#closeRemember").checked = true;',
+      '  document.querySelector("#btnCloseMinimize").click();',
+      '})()'
+    ].join('\n'), true);
+    await wait(250);
+    if (window.isVisible()) throw new Error('关闭确认选择最小化后窗口未隐藏到托盘');
+    var savedMinimize = await contents.executeJavaScript([
+      '(function () {',
+      '  var raw = localStorage.getItem(' + JSON.stringify('xiaozhangben.v1_desktop_close') + ');',
+      '  return { pref: raw ? JSON.parse(raw) : null, visible: !document.querySelector("#closeConfirmModal").hidden };',
+      '})()'
+    ].join('\n'), true);
+    if (!savedMinimize.pref || savedMinimize.pref.prompt !== false ||
+        savedMinimize.pref.action !== 'minimize' || savedMinimize.visible) {
+      throw new Error('以后不再提示未记住最小化选择');
+    }
+    showMainWindow();
+    await wait(180);
+    if (!window.isVisible()) throw new Error('托盘恢复后窗口未显示');
+
+    smokeCloseRequested = false;
+    window.close();
+    await wait(220);
+    if (window.isVisible()) throw new Error('已记住的最小化动作未自动执行');
+    showMainWindow();
+    await wait(180);
+
+    await contents.executeJavaScript([
+      '(function () {',
+      '  document.querySelector("#btnSettings").click();',
+      '  var box = document.querySelector("#settingClosePrompt");',
+      '  box.checked = true;',
+      '  box.dispatchEvent(new Event("change", { bubbles: true }));',
+      '  document.querySelector("#btnSettings").click();',
+      '})()'
+    ].join('\n'), true);
+    smokeCloseRequested = false;
+    window.close();
+    await wait(180);
+    if (smokeCloseRequested) throw new Error('恢复确认后仍直接退出');
+
+    await contents.executeJavaScript([
+      '(function () {',
+      '  document.querySelector("#closeRemember").checked = true;',
+      '  document.querySelector("#btnCloseExit").click();',
+      '})()'
+    ].join('\n'), true);
+    await wait(180);
+    if (!smokeCloseRequested) throw new Error('直接退出未触发关闭动作');
+
+    console.log('[close-smoke-ok] 设置、确认、取消、最小化、记住选择与恢复均通过');
+    app.exit(0);
+  } catch (error) {
+    console.error('[close-smoke-fail] ' + (error && error.stack ? error.stack : error));
+    app.exit(1);
+  }
+}
+
+function createWindow() {
+  if (!fs.existsSync(pagePath)) {
+    var message = '未找到应用页面：' + pagePath + '\n请先运行 npm run build:ui。';
+    if (isSmokeTest) {
+      console.error('[smoke-fail] ' + message);
+      app.exit(1);
+    } else {
+      dialog.showErrorBox('小账本无法启动', message);
+      app.quit();
+    }
+    return;
+  }
+
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 360,
+    minHeight: 640,
+    show: false,
+    backgroundColor: '#eef5ff',
+    autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: 'rgba(0, 0, 0, 0)',
+      symbolColor: '#172033',
+      height: WINDOW_TITLEBAR_HEIGHT
+    },
+    roundedCorners: true,
+    thickFrame: true,
+    icon: iconPath,
+    title: '小账本',
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false,
+      navigateOnDragDrop: false,
+      devTools: !app.isPackaged,
+      preload: path.join(__dirname, '预加载.js')
+    }
+  });
+
+  mainWindow.removeMenu();
+  protectWindow(mainWindow);
+  mainWindowRendererReady = false;
+  ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'].forEach(function (name) {
+    mainWindow.on(name, function () {
+      notifyWindowState(mainWindow);
+    });
+  });
+  mainWindow.webContents.on('did-finish-load', function () {
+    mainWindowRendererReady = true;
+    notifyWindowState(mainWindow);
+  });
+
+  mainWindow.once('ready-to-show', function () {
+    if (!isSmokeTest && mainWindow) mainWindow.show();
+    notifyWindowState(mainWindow);
+  });
+  mainWindow.on('close', function (event) {
+    if (allowMainWindowClose || !mainWindowRendererReady) return;
+    event.preventDefault();
+    if (closeRequestPending) return;
+    closeRequestPending = true;
+    mainWindow.webContents.send('desktop:close-requested');
+  });
+  mainWindow.on('query-session-end', function () {
+    allowMainWindowClose = true;
+  });
+  mainWindow.on('minimize', function () {
+    mainWindow.hide();
+  });
+  mainWindow.on('closed', function () {
+    mainWindow = null;
+  });
+  createTray();
+
+  mainWindow.loadFile(pagePath)
+    .then(function () {
+      if (isCloseTest && mainWindow) runCloseUiTest(mainWindow);
+      else if (isSmokeTest && mainWindow) runSmokeTest(mainWindow);
+    })
+    .catch(function (error) {
+      console.error('[load-fail] ' + (error && error.stack ? error.stack : error));
+      if (isSmokeTest) app.exit(1);
+    });
+}
+
+var hasSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', function () {
+    if (!mainWindow) return;
+    showMainWindow();
+  });
+
+  app.whenReady().then(function () {
+    app.setAppUserModelId(APP_ID);
+    Menu.setApplicationMenu(null);
+    installSecurityPolicy();
+    updater.register({
+      getWindow: function () { return mainWindow; },
+      prepareToClose: function () { allowMainWindowClose = true; },
+      smokeTest: isSmokeTest,
+      dataInfo: dataInfo
+    });
+    createWindow();
+  }).catch(function (error) {
+    console.error('[startup-fail] ' + (error && error.stack ? error.stack : error));
+    app.exit(1);
+  });
+
+  app.on('before-quit', function () {
+    allowMainWindowClose = true;
+  });
+  app.on('before-quit-for-update', function () {
+    allowMainWindowClose = true;
+  });
+  app.on('window-all-closed', function () {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}

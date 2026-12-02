@@ -6,7 +6,7 @@ var path = require('path');
 var vm = require('vm');
 
 var STORE_KEY = 'xiaozhangben.v1';
-var source = fs.readFileSync(path.join(__dirname, '..', '网站源码', '资源', '脚本.js'), 'utf8');
+var source = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '资源', '脚本.js'), 'utf8');
 source = source.replace(/\}\)\(\);\s*$/, [
   '  globalThis.__test = {',
   '    save: save,',
@@ -19,6 +19,8 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    normalizePlan: normalizePlan,',
   '    normalizePlans: normalizePlans,',
   '    pendingPlanCount: pendingPlanCount,',
+  '    loadClosePreference: loadClosePreference,',
+  '    saveClosePreference: saveClosePreference,',
   '    parseEntryDate: parseEntryDate,',
   '    state: state,',
   '    load: load,',
@@ -259,11 +261,43 @@ test('确认后追加记录与签到，重复 ID 不覆盖旧记录', function (
   assert.deepStrictEqual(saved.checkins, ['2026-11-23']);
 });
 
+test('桌面关闭偏好独立保存，非法值回退到安全默认', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  assert.strictEqual(JSON.stringify(app.api.loadClosePreference()), JSON.stringify({ prompt: true, action: 'exit' }));
+
+  app.api.saveClosePreference(false, 'minimize');
+  assert.strictEqual(JSON.stringify(app.api.loadClosePreference()), JSON.stringify({ prompt: false, action: 'minimize' }));
+  assert.strictEqual(app.values[STORE_KEY + '_desktop_close'],
+    JSON.stringify({ prompt: false, action: 'minimize' }));
+
+  app.values[STORE_KEY + '_desktop_close'] = JSON.stringify({ prompt: false, action: 'invalid' });
+  assert.strictEqual(JSON.stringify(app.api.loadClosePreference()), JSON.stringify({ prompt: false, action: 'exit' }));
+  assert.ok(app.values[STORE_KEY], '关闭偏好不应覆盖账本数据');
+});
+
+test('桌面关闭确认界面、设置入口与主进程握手完整', function () {
+  var html = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '页面.html'), 'utf8');
+  var main = fs.readFileSync(path.join(__dirname, '..', '桌面端', '主进程.js'), 'utf8');
+  var preload = fs.readFileSync(path.join(__dirname, '..', '桌面端', '预加载.js'), 'utf8');
+
+  assert.ok(html.indexOf('id="btnSettings"') !== -1);
+  assert.ok(html.indexOf('id="sidebarDataLabel"') === -1);
+  assert.ok(html.indexOf('id="sidebarDataHint"') === -1);
+  assert.ok(source.indexOf('电脑本地数据') === -1);
+  assert.ok(source.indexOf('账本与程序位于同一总目录') === -1);
+  assert.ok(html.indexOf('id="closeConfirmModal"') !== -1);
+  assert.ok(html.indexOf('id="closeRemember"') !== -1);
+  assert.ok(main.indexOf("'desktop:close-requested'") !== -1);
+  assert.ok(main.indexOf("'desktop:window-to-tray'") !== -1);
+  assert.ok(main.indexOf("new Tray(") !== -1);
+  assert.ok(preload.indexOf('onCloseRequested') !== -1);
+});
+
 test('生成 HTML 中转义记录 ID 且包含导入预览', function () {
   assert.ok(/data-id="' \+ escapeHTML\(e\.id\)/.test(source));
   assert.ok(/escapeHTML\(plan\.text\)/.test(source));
   assert.ok(/data-plan-id="' \+\s*escapeHTML\(plan\.id\)/.test(source));
-  var dist = fs.readFileSync(path.join(__dirname, '..', '网站成品', '小账本.html'), 'utf8');
+  var dist = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面', '小账本.html'), 'utf8');
   assert.ok(dist.indexOf('id="importModal"') >= 0);
   assert.ok(dist.indexOf('这里只是预览，尚未修改账本') >= 0);
   assert.ok(dist.indexOf('id="plansView"') >= 0);

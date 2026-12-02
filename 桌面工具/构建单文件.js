@@ -1,7 +1,7 @@
 /* ==========================================================================
-   构建单文件版：把 网站源码/页面.html + 网站源码/资源/* 合并成一个自包含的 HTML
-   用法：node 网站工具/构建单文件.js
-   产物：网站成品/小账本.html（可直接单独复制到任意位置，双击即用）
+   构建桌面页面：把 桌面端/页面源码/页面.html + 桌面端/页面源码/资源/* 合并成一个自包含的 HTML
+   用法：node 桌面工具/构建单文件.js
+   产物：桌面端/页面/小账本.html（由 Electron 桌面端加载）
    ========================================================================== */
 'use strict';
 
@@ -9,8 +9,8 @@ var fs = require('fs');
 var path = require('path');
 
 var ROOT = path.resolve(__dirname, '..');
-var SRC = path.join(ROOT, '网站源码');     // 源码：页面.html + 资源/
-var DIST = path.join(ROOT, '网站成品');   // 产物：单文件 HTML
+var SRC = path.join(ROOT, '桌面端', '页面源码');   // 源码：页面.html + 资源/
+var DIST = path.join(ROOT, '桌面端', '页面');      // 产物：单文件 HTML
 var OUT_NAME = '小账本.html';
 
 function read(rel) {
@@ -58,9 +58,9 @@ if (guardRe.test(html)) {
 
 // 4) 顶部加生成说明
 html = html.replace('<!DOCTYPE html>',
-  '<!DOCTYPE html>\n<!-- 单文件版：由 网站工具/构建单文件.js 自动生成，请勿直接编辑。\n' +
-  '     源文件：网站源码/页面.html + 网站源码/资源/样式.css + 网站源码/资源/脚本.js\n' +
-  '     重新构建：node 网站工具/构建单文件.js -->');
+  '<!DOCTYPE html>\n<!-- 桌面页面：由 桌面工具/构建单文件.js 自动生成，请勿直接编辑。\n' +
+  '     源文件：桌面端/页面源码/页面.html + 桌面端/页面源码/资源/样式.css + 桌面端/页面源码/资源/脚本.js\n' +
+  '     重新构建：node 桌面工具/构建单文件.js -->');
 
 // 5) 产物自检
 var leftovers = html.match(/="(?:assets|资源)\//g) || [];
@@ -74,4 +74,4 @@ fs.writeFileSync(outPath, html, 'utf8');
 
 report.forEach(function (r) { console.log('  ✓ ' + r); });
 console.log('\n产物：' + OUT_NAME + '（' + (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1) + ' KB）');
-console.log('外链残留：0 处，可单文件随意复制。');
+console.log('外链残留：0 处，桌面端可直接加载。');

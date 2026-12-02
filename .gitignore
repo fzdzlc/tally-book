@@ -1,2 +1,13 @@
 # 本地临时目录（不入库）
 .workbuddy/
+
+# Electron 开发与打包产物
+node_modules/
+发布包/
+.npm-cache/
+npm-debug.log*
+yarn-error.log*
+
+# 系统与编辑器临时文件
+.DS_Store
+Thumbs.db

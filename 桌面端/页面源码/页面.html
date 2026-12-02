@@ -34,6 +34,9 @@
     if (dark) root.className += ' is-dark';
     root.style.colorScheme = dark ? 'dark' : 'light';
   } catch (e) { /* 存储不可用时按默认浅色 */ }
+  if (window.tallyDesktop && window.tallyDesktop.isDesktop) {
+    document.documentElement.className += ' is-desktop';
+  }
 })();
 </script>
 </head>
@@ -108,8 +111,18 @@
     </nav>
 
     <div class="sidebar-foot">
-      <span>本机数据</span>
-      <small>账目、签到与计划共用一份备份</small>
+      <div class="settings-anchor">
+        <button type="button" class="side-link settings-btn" id="btnSettings" hidden
+                aria-haspopup="dialog" aria-expanded="false" title="打开设置">
+          <span class="side-link-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-3v-.08A1.7 1.7 0 0 0 10.68 18.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 14.74 1.7 1.7 0 0 0 5.46 13H5v-3h.46a1.7 1.7 0 0 0 1.56-1.03 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 11.71 3.8V3h3v.8a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.88A1.7 1.7 0 0 0 20.96 10H21v3h-.46A1.7 1.7 0 0 0 19.4 15Z"/>
+            </svg>
+          </span>
+          <span>设置</span>
+        </button>
+      </div>
     </div>
   </aside>
 
@@ -138,6 +151,17 @@
       </div>
     <div class="topbar-actions">
       <div class="topbar-note" id="storeNote">数据仅保存在本机浏览器</div>
+
+      <button type="button" class="icon-btn theme-btn update-btn" id="btnUpdate" hidden
+              aria-haspopup="dialog" aria-expanded="false" title="检查更新" aria-label="检查软件更新">
+        <span class="theme-btn-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>
+          </svg>
+        </span>
+        <span class="theme-btn-text">更新</span>
+        <span class="update-dot" id="updateDot" hidden aria-hidden="true"></span>
+      </button>
 
       <button type="button" class="icon-btn theme-btn" id="btnTheme" aria-haspopup="dialog"
               aria-expanded="false" title="切换主题" aria-label="主题：跟随系统（点击切换）">
@@ -387,7 +411,7 @@
           <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
           <input type="file" id="importInput" accept="application/json,.json" hidden>
         </div>
-        <p class="data-note">账目、签到和计划保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
+        <p class="data-note" id="dataNote">账目、签到和计划保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
       </section>
 
       <section class="card help">
@@ -405,7 +429,7 @@
             <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
             <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
             <li>记错了点明细里那一行，就能改金额、分类或日期；编辑金额同样支持 <code>12+8-3</code> 这类加减算式。</li>
-            <li>数据存在本机浏览器里，换设备前记得用「导出备份」（含签到和计划）；导入会先预览，确认后才合并。</li>
+            <li id="helpDataNote">数据存在本机浏览器里，换设备前记得用「导出备份」（含签到和计划）；导入会先预览，确认后才合并。</li>
             <li>账本数据损坏时会锁定保存，避免空账本覆盖原数据；此时「导出备份」会导出原始异常数据供恢复。</li>
             <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
             <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
@@ -562,6 +586,82 @@
       <button type="button" class="btn btn-ghost" data-import-close>取消</button>
       <div class="spacer"></div>
       <button type="button" class="btn btn-primary" id="importRun">确认合并</button>
+    </div>
+  </div>
+</div>
+
+<!-- 软件更新：仅在 Windows 桌面版显示 -->
+<div class="modal" id="updateModal" hidden>
+  <div class="modal-card update-card" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <div class="modal-head">
+      <h2 id="updateModalTitle">软件更新</h2>
+      <button type="button" class="icon-btn" data-update-close aria-label="关闭">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="update-meta">
+        <div>
+          <span>当前版本</span>
+          <strong id="updateCurrentVersion">—</strong>
+        </div>
+        <div id="updateLatestMeta" hidden>
+          <span>最新版本</span>
+          <strong id="updateLatestVersion">—</strong>
+        </div>
+      </div>
+      <p class="update-status" id="updateStatusText" role="status">正在读取版本信息…</p>
+      <div class="update-progress" id="updateProgressWrap" hidden>
+        <progress id="updateProgress" max="100" value="0"></progress>
+        <span id="updateProgressText">0%</span>
+      </div>
+      <section class="update-notes" id="updateNotesWrap" hidden>
+        <h3>更新内容</h3>
+        <div id="updateNotesText"></div>
+      </section>
+      <p class="update-privacy">账目仍只保存在这台电脑；只有检查更新和下载更新时会访问 GitHub。</p>
+    </div>
+    <div class="modal-foot update-foot">
+      <button type="button" class="btn btn-ghost" id="updateReleaseBtn">打开发布页</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-ghost" data-update-close>稍后</button>
+      <button type="button" class="btn btn-ghost" id="updateCheckBtn">检查更新</button>
+      <button type="button" class="btn btn-primary" id="updateDownloadBtn" hidden>下载更新</button>
+      <button type="button" class="btn btn-primary" id="updateInstallBtn" hidden>重启并安装</button>
+    </div>
+  </div>
+</div>
+
+<div class="settings-pop theme-pop" id="settingsPop" hidden role="dialog" aria-label="设置">
+  <p class="theme-title">设置</p>
+  <label class="settings-row" for="settingClosePrompt">
+    <span class="settings-copy">
+      <strong>关闭窗口时确认</strong>
+      <small>关闭前可选择最小化到托盘或直接退出</small>
+    </span>
+    <input type="checkbox" class="settings-checkbox" id="settingClosePrompt" checked>
+    <span class="settings-switch" aria-hidden="true"><span></span></span>
+  </label>
+  <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
+</div>
+
+<div class="modal" id="closeConfirmModal" hidden>
+  <div class="modal-card close-confirm-card" role="alertdialog" aria-modal="true"
+       aria-labelledby="closeConfirmTitle" aria-describedby="closeConfirmDesc">
+    <div class="modal-head">
+      <h2 id="closeConfirmTitle">要退出小账本吗？</h2>
+      <button type="button" class="icon-btn" data-close-confirm aria-label="取消关闭">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p class="close-confirm-copy" id="closeConfirmDesc">账目已保存在本机。你可以最小化到系统托盘继续使用，或直接退出。</p>
+      <label class="close-remember" for="closeRemember">
+        <input type="checkbox" id="closeRemember">
+        <span>以后不再提示<small>可在左下角「设置」中恢复</small></span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" data-close-confirm>取消</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-ghost" id="btnCloseMinimize">最小化到托盘</button>
+      <button type="button" class="btn btn-primary" id="btnCloseExit">直接退出</button>
     </div>
   </div>
 </div>

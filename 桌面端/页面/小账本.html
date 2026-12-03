@@ -698,7 +698,7 @@ html.is-desktop.is-window-maximized body::after {
   top: auto;
   right: auto;
   bottom: auto;
-  z-index: 45;
+  z-index: 65;
   width: 300px;
 }
 .settings-row {
@@ -767,6 +767,82 @@ html.is-desktop.is-window-maximized body::after {
   color: var(--muted);
   font-size: var(--fs-2xs);
   line-height: 1.6;
+}
+.settings-divider {
+  height: 1px;
+  margin: 12px 0;
+  background: var(--line);
+}
+.sound-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sound-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.sound-preset {
+  height: 34px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-control-bg);
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease),
+              color var(--dur) var(--ease);
+}
+.sound-preset:hover { border-color: var(--line-strong); }
+.sound-preset[aria-checked="true"] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+.sound-preset:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.sound-volume {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+}
+.sound-volume input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.sound-volume-value {
+  font-family: var(--font-num);
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sound-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sound-preview {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding-inline: 10px;
+}
+.sound-hint {
+  flex: 1 1 auto;
+  margin: 0;
+  text-align: right;
 }
 
 /* ---------- 概览 ---------- */
@@ -1066,6 +1142,33 @@ html.is-desktop.is-window-maximized body::after {
   color: var(--muted);
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
+}
+@keyframes planDoneGlow {
+  0% {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent),
+      inset 0 1px 0 var(--glass-sheen);
+  }
+  55% {
+    border-color: color-mix(in srgb, var(--brand) 46%, var(--line));
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--brand) 7%, transparent),
+      inset 0 1px 0 var(--glass-sheen);
+  }
+  100% {
+    border-color: var(--line);
+    box-shadow: 0 0 0 10px transparent, inset 0 1px 0 var(--glass-sheen);
+  }
+}
+@keyframes planCheckPop {
+  0% { transform: scale(.82); }
+  58% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.plan-item.just-completed {
+  animation: planDoneGlow .72s var(--ease);
+}
+.plan-item.just-completed .plan-check input {
+  animation: planCheckPop .48s var(--ease);
 }
 .plan-delete {
   display: inline-grid;
@@ -3130,6 +3233,7 @@ html.is-dark .field select { color-scheme: dark; }
           <ol>
             <li>左侧导航可在「小账本」和「计划」之间切换；计划入口会显示未完成数量，手机端从左上角菜单打开。</li>
             <li>计划只记录事项和完成状态，不设置日期、分类或提醒；勾选后移入「已完成」，取消勾选即可恢复。</li>
+            <li>完成任务时可以播放轻提示音；在左下角「设置」里可开关音效、切换风铃 / 木琴 / 星光、调整音量或试听。</li>
             <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
             <li>金额可以直接算加减，例如输入 <code>12+8-3</code>，输入框右侧会显示结果，失焦或保存时自动结算。</li>
             <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
@@ -3351,6 +3455,46 @@ html.is-dark .field select { color-scheme: dark; }
     <span class="settings-switch" aria-hidden="true"><span></span></span>
   </label>
   <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
+
+  <div class="settings-divider" aria-hidden="true"></div>
+
+  <div class="sound-settings">
+    <label class="settings-row" for="settingSoundEnabled">
+      <span class="settings-copy">
+        <strong>任务完成音效</strong>
+        <small>完成计划时播放，给自己一点正反馈</small>
+      </span>
+      <input type="checkbox" class="settings-checkbox" id="settingSoundEnabled" checked>
+      <span class="settings-switch" aria-hidden="true"><span></span></span>
+    </label>
+
+    <div class="sound-presets" id="soundPresets" role="radiogroup" aria-label="音色">
+      <button type="button" class="sound-preset" data-sound-preset="chime"
+              role="radio" aria-checked="true">风铃</button>
+      <button type="button" class="sound-preset" data-sound-preset="wood"
+              role="radio" aria-checked="false">木琴</button>
+      <button type="button" class="sound-preset" data-sound-preset="star"
+              role="radio" aria-checked="false">星光</button>
+    </div>
+
+    <label class="sound-volume" for="settingSoundVolume">
+      <span>音量</span>
+      <input type="range" id="settingSoundVolume" min="0" max="100" step="1" value="60">
+      <span class="sound-volume-value" id="settingsSoundVolumeText">60%</span>
+    </label>
+
+    <div class="sound-actions">
+      <button type="button" class="btn btn-ghost btn-sm sound-preview" id="btnPreviewSound">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/>
+          <path d="M15 9.3a4 4 0 0 1 0 5.4M17.7 6.6a8 8 0 0 1 0 10.8"/>
+        </svg>
+        <span>试听</span>
+      </button>
+      <p class="settings-hint sound-hint" id="settingsSoundHint">当前：完成计划时播放「风铃」，音量 60%。</p>
+    </div>
+  </div>
 </div>
 
 <div class="modal" id="closeConfirmModal" hidden>
@@ -3412,10 +3556,37 @@ html.is-dark .field select { color-scheme: dark; }
   var STORE_KEY = 'xiaozhangben.v1';
   var RECOVERY_KEY = STORE_KEY + '_recovery';
   var CLOSE_PREF_KEY = STORE_KEY + '_desktop_close';
+  var SOUND_PREF_KEY = STORE_KEY + '_sound';
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_PLAN_TEXT = 100;
   var RANGE_TEXT = { month: '本月', '7': '近 7 天', '30': '近 30 天', all: '全部', custom: '自定义范围' };
+  var SOUND_PRESET_IDS = ['chime', 'wood', 'star'];
+  var SOUND_PRESET_NAMES = { chime: '风铃', wood: '木琴', star: '星光' };
+  var SOUND_PRESETS = {
+    chime: {
+      notes: [
+        { at: 0, freq: 1046.5, duration: 1.35, gain: .16, wave: 'sine', harmonic: true },
+        { at: .08, freq: 1318.51, duration: 1.18, gain: .13, wave: 'sine', harmonic: true },
+        { at: .16, freq: 1567.98, duration: 1.02, gain: .1, wave: 'sine', harmonic: true }
+      ]
+    },
+    wood: {
+      notes: [
+        { at: 0, freq: 523.25, duration: .48, gain: .17, wave: 'triangle' },
+        { at: .08, freq: 659.25, duration: .55, gain: .15, wave: 'triangle' },
+        { at: .17, freq: 783.99, duration: .64, gain: .13, wave: 'triangle' },
+        { at: .26, freq: 1046.5, duration: .78, gain: .09, wave: 'sine' }
+      ]
+    },
+    star: {
+      notes: [
+        { at: 0, freq: 1318.51, duration: 1.12, gain: .12, wave: 'sine', harmonic: true },
+        { at: .07, freq: 1567.98, duration: 1.02, gain: .1, wave: 'sine', harmonic: true },
+        { at: .14, freq: 2093, duration: .92, gain: .075, wave: 'sine', harmonic: true }
+      ]
+    }
+  };
   var desktopBridge = window.tallyDesktop || null;
   var desktopInfo = null;
   var lastDesktopThemeKey = '';
@@ -3850,6 +4021,12 @@ html.is-dark .field select { color-scheme: dark; }
     el.settingsPop = $('#settingsPop');
     el.settingClosePrompt = $('#settingClosePrompt');
     el.settingsCloseHint = $('#settingsCloseHint');
+    el.settingSoundEnabled = $('#settingSoundEnabled');
+    el.settingsSoundHint = $('#settingsSoundHint');
+    el.soundPresets = $('#soundPresets');
+    el.settingSoundVolume = $('#settingSoundVolume');
+    el.settingsSoundVolumeText = $('#settingsSoundVolumeText');
+    el.btnPreviewSound = $('#btnPreviewSound');
     el.closeConfirmModal = $('#closeConfirmModal');
     el.closeRemember = $('#closeRemember');
     el.btnCloseMinimize = $('#btnCloseMinimize');
@@ -6088,7 +6265,12 @@ html.is-dark .field select { color-scheme: dark; }
       createdAt: old.createdAt,
       completedAt: nextDone ? Date.now() : null
     };
-    return commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
+    var ok = commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
+    if (ok && nextDone) {
+      markPlanJustCompleted(id);
+      playCompletionSound();
+    }
+    return ok;
   }
 
   function removePlan(id) {
@@ -6098,7 +6280,7 @@ html.is-dark .field select { color-scheme: dark; }
     return commitPlanState(next, '已删除计划');
   }
 
-  function focusPlanCheckbox(id) {
+  function planRowById(id) {
     var lists = [el.pendingPlanList, el.donePlanList];
     var row = null;
     lists.forEach(function (list) {
@@ -6107,6 +6289,20 @@ html.is-dark .field select { color-scheme: dark; }
         return node.getAttribute('data-plan-id') === String(id);
       })[0] || null;
     });
+    return row;
+  }
+
+  function markPlanJustCompleted(id) {
+    var row = planRowById(id);
+    if (!row) return;
+    row.classList.add('just-completed');
+    setTimeout(function () {
+      row.classList.remove('just-completed');
+    }, 720);
+  }
+
+  function focusPlanCheckbox(id) {
+    var row = planRowById(id);
     var box = row && row.querySelector('[data-plan-toggle]');
     if (box) box.focus();
   }
@@ -7640,15 +7836,17 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   /* ------------------------------------------------------------------ *
-   * Windows 桌面版：关闭确认与设置
+   * Windows 桌面版：关闭确认、任务音效与设置
    *   - 偏好独立存储，不进入账本数据，也不参与导出/清空
    *   - 用户在确认框勾选「以后不再提示」时，记住本次选择
-   *   - 设置里可随时恢复关闭确认
+   *   - 设置里可随时恢复关闭确认、调整任务完成音效
    * ------------------------------------------------------------------ */
 
   var closeUiBound = false;
   var closePreference = { prompt: true, action: 'exit' };
   var closeFocusBefore = null;
+  var soundPreference = { enabled: true, preset: 'chime', volume: 60 };
+  var soundContext = null;
 
   function loadClosePreference() {
     var pref = { prompt: true, action: 'exit' };
@@ -7689,10 +7887,149 @@ html.is-dark .field select { color-scheme: dark; }
     }
   }
 
+  function normalizeSoundPreference(raw) {
+    var pref = { enabled: true, preset: 'chime', volume: 60 };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return pref;
+    if (typeof raw.enabled === 'boolean') pref.enabled = raw.enabled;
+    if (SOUND_PRESET_IDS.indexOf(raw.preset) >= 0) pref.preset = raw.preset;
+    var volume = Number(raw.volume);
+    if (isFinite(volume)) pref.volume = Math.round(Math.max(0, Math.min(100, volume)));
+    return pref;
+  }
+
+  function loadSoundPreference() {
+    try {
+      var raw = localStorage.getItem(SOUND_PREF_KEY);
+      return normalizeSoundPreference(raw ? JSON.parse(raw) : null);
+    } catch (e) {
+      console.warn('音效偏好读取失败，使用默认设置', e);
+      return { enabled: true, preset: 'chime', volume: 60 };
+    }
+  }
+
+  function persistSoundPreference() {
+    try {
+      localStorage.setItem(SOUND_PREF_KEY, JSON.stringify(soundPreference));
+    } catch (e) {
+      console.warn('音效偏好保存失败', e);
+    }
+  }
+
+  function updateSoundPreference(changes) {
+    var next = {
+      enabled: soundPreference.enabled,
+      preset: soundPreference.preset,
+      volume: soundPreference.volume
+    };
+    if (changes && typeof changes === 'object') {
+      if (Object.prototype.hasOwnProperty.call(changes, 'enabled')) next.enabled = changes.enabled;
+      if (Object.prototype.hasOwnProperty.call(changes, 'preset')) next.preset = changes.preset;
+      if (Object.prototype.hasOwnProperty.call(changes, 'volume')) next.volume = changes.volume;
+    }
+    soundPreference = normalizeSoundPreference(next);
+    persistSoundPreference();
+    syncSoundSettingUI();
+    return soundPreference;
+  }
+
+  function syncSoundSettingUI() {
+    if (el.settingSoundEnabled) el.settingSoundEnabled.checked = soundPreference.enabled;
+    if (el.soundPresets) {
+      $$('[data-sound-preset]', el.soundPresets).forEach(function (button) {
+        button.setAttribute('aria-checked',
+          button.getAttribute('data-sound-preset') === soundPreference.preset ? 'true' : 'false');
+      });
+    }
+    if (el.settingSoundVolume) el.settingSoundVolume.value = String(soundPreference.volume);
+    if (el.settingsSoundVolumeText) el.settingsSoundVolumeText.textContent = soundPreference.volume + '%';
+    if (!el.settingsSoundHint) return;
+    if (soundPreference.enabled) {
+      el.settingsSoundHint.textContent = '当前：完成计划时播放「' +
+        (SOUND_PRESET_NAMES[soundPreference.preset] || '风铃') +
+        '」，音量 ' + soundPreference.volume + '%。';
+    } else {
+      el.settingsSoundHint.textContent = '当前：任务完成音效已关闭。';
+    }
+  }
+
+  function getSoundContext() {
+    var AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    if (soundContext && soundContext.state === 'closed') soundContext = null;
+    if (soundContext) return soundContext;
+    try {
+      soundContext = new AudioCtor();
+    } catch (e) {
+      console.warn('当前环境无法创建音效', e);
+      soundContext = null;
+    }
+    return soundContext;
+  }
+
+  function scheduleSoundNote(ctx, frequency, start, duration, peak, wave) {
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    osc.type = wave || 'sine';
+    osc.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.03);
+  }
+
+  function playSoundPreset(presetId, force) {
+    if ((!force && !soundPreference.enabled) || soundPreference.volume <= 0) return false;
+    var id = SOUND_PRESET_IDS.indexOf(presetId) >= 0 ? presetId : soundPreference.preset;
+    var preset = SOUND_PRESETS[id];
+    var ctx = preset && getSoundContext();
+    if (!ctx) return false;
+
+    var volume = soundPreference.volume / 100;
+    function schedule() {
+      try {
+        var base = (Number(ctx.currentTime) || 0) + 0.012;
+        preset.notes.forEach(function (note) {
+          var peak = note.gain * volume;
+          scheduleSoundNote(ctx, note.freq, base + note.at, note.duration, peak, note.wave);
+          if (note.harmonic) {
+            scheduleSoundNote(ctx, note.freq * 2.01, base + note.at,
+              note.duration * 0.7, peak * 0.16, 'sine');
+          }
+        });
+      } catch (e) {
+        console.warn('音效播放失败', e);
+      }
+    }
+
+    // 首次播放通常发生在用户点击里；若上下文被浏览器挂起，恢复后再排程。
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      try {
+        var resumed = ctx.resume();
+        if (resumed && typeof resumed.then === 'function') {
+          resumed.then(schedule).catch(function () {});
+          return true;
+        }
+      } catch (e) {
+        console.warn('音效上下文恢复失败', e);
+        return false;
+      }
+      return false;
+    }
+    schedule();
+    return true;
+  }
+
+  function playCompletionSound() {
+    return playSoundPreset(soundPreference.preset, false);
+  }
+
   function positionSettingsPop() {
     if (!el.settingsPop || !el.btnSettings) return;
     var rect = el.btnSettings.getBoundingClientRect();
-    var width = Math.min(300, window.innerWidth - 24);
+    var width = Math.min(318, window.innerWidth - 24);
     var left = Math.min(Math.max(12, rect.left), window.innerWidth - width - 12);
     var bottom = Math.max(12, window.innerHeight - rect.top + 10);
     el.settingsPop.style.width = width + 'px';
@@ -7766,7 +8103,9 @@ html.is-dark .field select { color-scheme: dark; }
     if (closeUiBound || !desktopBridge) return;
     closeUiBound = true;
     closePreference = loadClosePreference();
+    soundPreference = loadSoundPreference();
     syncCloseSettingUI();
+    syncSoundSettingUI();
 
     if (el.btnSettings) {
       el.btnSettings.hidden = false;
@@ -7782,6 +8121,44 @@ html.is-dark .field select { color-scheme: dark; }
     if (el.settingClosePrompt) {
       el.settingClosePrompt.addEventListener('change', function () {
         saveClosePreference(el.settingClosePrompt.checked, closePreference.action);
+      });
+    }
+    if (el.settingSoundEnabled) {
+      el.settingSoundEnabled.addEventListener('change', function () {
+        updateSoundPreference({ enabled: el.settingSoundEnabled.checked });
+      });
+    }
+    if (el.soundPresets) {
+      el.soundPresets.addEventListener('click', function (e) {
+        var button = e.target.closest('[data-sound-preset]');
+        if (!button) return;
+        var preset = button.getAttribute('data-sound-preset');
+        updateSoundPreference({ preset: preset });
+        playSoundPreset(preset, true);
+      });
+      el.soundPresets.addEventListener('keydown', function (e) {
+        if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].indexOf(e.key) < 0) return;
+        e.preventDefault();
+        var items = $$('[data-sound-preset]', el.soundPresets);
+        var idx = items.indexOf(document.activeElement);
+        if (idx < 0) idx = 0;
+        var step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+        var next = items[(idx + step + items.length) % items.length];
+        if (!next) return;
+        var preset = next.getAttribute('data-sound-preset');
+        updateSoundPreference({ preset: preset });
+        playSoundPreset(preset, true);
+        next.focus();
+      });
+    }
+    if (el.settingSoundVolume) {
+      el.settingSoundVolume.addEventListener('input', function () {
+        updateSoundPreference({ volume: el.settingSoundVolume.value });
+      });
+    }
+    if (el.btnPreviewSound) {
+      el.btnPreviewSound.addEventListener('click', function () {
+        playSoundPreset(soundPreference.preset, true);
       });
     }
 

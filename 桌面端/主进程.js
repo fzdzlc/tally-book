@@ -447,13 +447,19 @@ async function runCloseUiTest(window) {
       '  return {',
       '    settingsVisible: !!document.querySelector("#btnSettings") && !document.querySelector("#btnSettings").hidden,',
       '    dialogHidden: document.querySelector("#closeConfirmModal").hidden,',
-      '    promptChecked: document.querySelector("#settingClosePrompt").checked',
+      '    promptChecked: document.querySelector("#settingClosePrompt").checked,',
+      '    soundEnabled: document.querySelector("#settingSoundEnabled").checked,',
+      '    soundPreset: document.querySelector("#soundPresets [aria-checked=\\"true\\"]").getAttribute("data-sound-preset"),',
+      '    soundVolume: document.querySelector("#settingSoundVolume").value',
       '  };',
       '})()'
     ].join('\n'), true);
     if (!initial.settingsVisible) throw new Error('左下角设置入口未显示');
     if (!initial.dialogHidden) throw new Error('关闭确认框初始应收起');
     if (!initial.promptChecked) throw new Error('关闭确认初始应开启');
+    if (!initial.soundEnabled || initial.soundPreset !== 'chime' || initial.soundVolume !== '60') {
+      throw new Error('任务完成音效初始设置不正确');
+    }
     window.minimize();
     await wait(180);
     if (window.isVisible()) throw new Error('原生最小化按钮未隐藏到托盘');
@@ -462,25 +468,138 @@ async function runCloseUiTest(window) {
     if (!window.isVisible()) throw new Error('原生最小化后无法从托盘恢复');
 
     await contents.executeJavaScript('document.querySelector("#btnSettings").click()', true);
-    await wait(80);
+    await wait(160);
+    var settingsPanel = await contents.executeJavaScript([
+      '(function () {',
+      '  var panel = document.querySelector("#settingsPop");',
+      '  var rect = panel.getBoundingClientRect();',
+      '  return {',
+      '    hidden: panel.hidden,',
+      '    width: rect.width,',
+      '    height: rect.height,',
+      '    left: rect.left,',
+      '    right: rect.right,',
+      '    top: rect.top,',
+      '    bottom: rect.bottom,',
+      '    viewport: window.innerHeight,',
+      '    viewportWidth: window.innerWidth,',
+      '    zIndex: getComputedStyle(panel).zIndex,',
+      '    scrollable: panel.scrollHeight > panel.clientHeight,',
+      '    onTop: (function () {',
+      '      var hit = document.elementFromPoint(rect.left + 16, rect.top + 16);',
+      '      return !!hit && panel.contains(hit);',
+      '    })()',
+      '  };',
+      '})()'
+    ].join('\n'), true);
+    if (settingsPanel.hidden || settingsPanel.width <= 0 || settingsPanel.height <= 0) {
+      throw new Error('左下角设置弹层未显示：' + JSON.stringify(settingsPanel));
+    }
+    if (settingsPanel.top < 0 || settingsPanel.bottom > settingsPanel.viewport + 1) {
+      throw new Error('左下角设置弹层超出窗口：' + JSON.stringify(settingsPanel));
+    }
+    if (settingsPanel.left < 0 || settingsPanel.right > settingsPanel.viewportWidth + 1) {
+      throw new Error('左下角设置弹层横向超出窗口：' + JSON.stringify(settingsPanel));
+    }
+    if (!settingsPanel.onTop) throw new Error('左下角设置弹层被其他界面遮挡');
     await capture('TALLY_SETTINGS_SCREENSHOT');
     await contents.executeJavaScript([
       '(function () {',
       '  var box = document.querySelector("#settingClosePrompt");',
       '  box.checked = false;',
       '  box.dispatchEvent(new Event("change", { bubbles: true }));',
+      '  var volume = document.querySelector("#settingSoundVolume");',
+      '  volume.value = "0";',
+      '  volume.dispatchEvent(new Event("input", { bubbles: true }));',
+      '  document.querySelector("[data-sound-preset=\\"star\\"]").click();',
+      '  volume.value = "30";',
+      '  volume.dispatchEvent(new Event("input", { bubbles: true }));',
+      '  var soundBox = document.querySelector("#settingSoundEnabled");',
+      '  soundBox.checked = false;',
+      '  soundBox.dispatchEvent(new Event("change", { bubbles: true }));',
       '  document.querySelector("#btnSettings").click();',
       '})()'
     ].join('\n'), true);
     var disabled = await contents.executeJavaScript([
       '(function () {',
       '  var raw = localStorage.getItem(' + JSON.stringify('xiaozhangben.v1_desktop_close') + ');',
-      '  return { pref: raw ? JSON.parse(raw) : null, hint: document.querySelector("#settingsCloseHint").textContent };',
+      '  var closeKey = ' + JSON.stringify('xiaozhangben.v1_desktop_close') + ';',
+      '  var soundRaw = localStorage.getItem(closeKey.replace(/_desktop_close$/, "_sound"));',
+      '  return {',
+      '    pref: raw ? JSON.parse(raw) : null,',
+      '    hint: document.querySelector("#settingsCloseHint").textContent,',
+      '    soundPref: soundRaw ? JSON.parse(soundRaw) : null,',
+      '    soundHint: document.querySelector("#settingsSoundHint").textContent,',
+      '    volumeText: document.querySelector("#settingsSoundVolumeText").textContent',
+      '  };',
       '})()'
     ].join('\n'), true);
     if (!disabled.pref || disabled.pref.prompt !== false || disabled.pref.action !== 'exit') {
       throw new Error('设置关闭确认后偏好未保存');
     }
+    if (!disabled.soundPref || disabled.soundPref.enabled !== false ||
+        disabled.soundPref.preset !== 'star' || disabled.soundPref.volume !== 30) {
+      throw new Error('任务完成音效偏好未保存');
+    }
+    if (disabled.soundHint.indexOf('已关闭') === -1 || disabled.volumeText !== '30%') {
+      throw new Error('任务完成音效设置提示未同步');
+    }
+
+    var audioProbe = await contents.executeJavaScript([
+      '(function () {',
+      '  var Ctor = window.AudioContext || window.webkitAudioContext;',
+      '  if (!Ctor || !Ctor.prototype || typeof Ctor.prototype.createOscillator !== "function") {',
+      '    return Promise.resolve({ available: false, count: 0 });',
+      '  }',
+      '  var original = Ctor.prototype.createOscillator;',
+      '  var count = 0;',
+      '  Ctor.prototype.createOscillator = function () {',
+      '    count++;',
+      '    return original.apply(this, arguments);',
+      '  };',
+      '  var volume = document.querySelector("#settingSoundVolume");',
+      '  volume.value = "1";',
+      '  volume.dispatchEvent(new Event("input", { bubbles: true }));',
+      '  document.querySelector("#btnPreviewSound").click();',
+      '  return new Promise(function (resolve) {',
+      '    setTimeout(function () {',
+      '      Ctor.prototype.createOscillator = original;',
+      '      volume.value = "30";',
+      '      volume.dispatchEvent(new Event("input", { bubbles: true }));',
+      '      resolve({ available: true, count: count });',
+      '    }, 300);',
+      '  });',
+      '})()'
+    ].join('\n'), true);
+    if (!audioProbe.available || audioProbe.count <= 0) {
+      throw new Error('真实音频上下文未创建提示音：' + JSON.stringify(audioProbe));
+    }
+
+    var planFeedback = await contents.executeJavaScript([
+      '(function () {',
+      '  document.querySelector("#navPlans").click();',
+      '  var input = document.querySelector("#planInput");',
+      '  input.value = "任务完成动效测试";',
+      '  document.querySelector("#planForm").requestSubmit();',
+      '  var row = document.querySelector("#pendingPlanList [data-plan-id]");',
+      '  var toggle = row && row.querySelector("[data-plan-toggle]");',
+      '  if (!toggle) return { ok: false };',
+      '  toggle.click();',
+      '  var done = document.querySelector("#donePlanList .plan-item.just-completed");',
+      '  return {',
+      '    ok: true,',
+      '    animated: !!done,',
+      '    text: done ? done.querySelector(".plan-text").textContent : ""',
+      '  };',
+      '})()'
+    ].join('\n'), true);
+    if (!planFeedback.ok || !planFeedback.animated || planFeedback.text !== '任务完成动效测试') {
+      throw new Error('完成任务后未显示勾选动效');
+    }
+    await wait(1800);
+    var animationCleared = await contents.executeJavaScript(
+      'document.querySelectorAll("#donePlanList .plan-item.just-completed").length === 0', true);
+    if (!animationCleared) throw new Error('任务完成动效未自动清除');
 
     smokeCloseRequested = false;
     window.close();
@@ -579,6 +698,53 @@ async function runCloseUiTest(window) {
     await wait(180);
     if (smokeCloseRequested) throw new Error('恢复确认后仍直接退出');
 
+    await contents.executeJavaScript('document.querySelector("[data-close-confirm]").click()', true);
+    await wait(80);
+    window.setSize(360, 640);
+    await wait(350);
+    await contents.executeJavaScript('document.querySelector("#btnMenu").click()', true);
+    await wait(300);
+    await contents.executeJavaScript('document.querySelector("#btnSettings").click()', true);
+    await wait(180);
+    await capture('TALLY_COMPACT_SETTINGS_SCREENSHOT');
+    var compactSettings = await contents.executeJavaScript([
+      '(function () {',
+      '  var panel = document.querySelector("#settingsPop");',
+      '  var rect = panel.getBoundingClientRect();',
+      '  return {',
+      '    hidden: panel.hidden,',
+      '    width: rect.width,',
+      '    height: rect.height,',
+      '    left: rect.left,',
+      '    right: rect.right,',
+      '    top: rect.top,',
+      '    bottom: rect.bottom,',
+      '    viewportWidth: window.innerWidth,',
+      '    viewportHeight: window.innerHeight,',
+      '    overflowX: document.documentElement.scrollWidth > window.innerWidth,',
+      '    scrollable: panel.scrollHeight > panel.clientHeight,',
+      '    onTop: (function () {',
+      '      var hit = document.elementFromPoint(rect.left + 16, rect.top + 16);',
+      '      return !!hit && panel.contains(hit);',
+      '    })()',
+      '  };',
+      '})()'
+    ].join('\n'), true);
+    if (compactSettings.hidden || compactSettings.left < 0 ||
+        compactSettings.right > compactSettings.viewportWidth + 1 ||
+        compactSettings.top < 0 || compactSettings.bottom > compactSettings.viewportHeight + 1 ||
+        compactSettings.overflowX || !compactSettings.onTop) {
+      throw new Error('360px 窗口下设置弹层溢出：' + JSON.stringify(compactSettings));
+    }
+    await contents.executeJavaScript(
+      'document.querySelector("#btnSettings").click(); document.querySelector("#btnSidebarClose").click();', true);
+    await wait(240);
+
+    smokeCloseRequested = false;
+    window.close();
+    await wait(180);
+    if (smokeCloseRequested) throw new Error('窄窗口恢复确认后仍直接退出');
+
     await contents.executeJavaScript([
       '(function () {',
       '  document.querySelector("#closeRemember").checked = true;',
@@ -588,7 +754,7 @@ async function runCloseUiTest(window) {
     await wait(180);
     if (!smokeCloseRequested) throw new Error('直接退出未触发关闭动作');
 
-    console.log('[close-smoke-ok] 设置、确认、取消、最小化、记住选择与恢复均通过');
+    console.log('[close-smoke-ok] 设置、音效、完成动效、确认、取消、最小化、记住选择与恢复均通过');
     app.exit(0);
   } catch (error) {
     console.error('[close-smoke-fail] ' + (error && error.stack ? error.stack : error));

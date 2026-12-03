@@ -30,10 +30,37 @@
   var STORE_KEY = 'xiaozhangben.v1';
   var RECOVERY_KEY = STORE_KEY + '_recovery';
   var CLOSE_PREF_KEY = STORE_KEY + '_desktop_close';
+  var SOUND_PREF_KEY = STORE_KEY + '_sound';
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_PLAN_TEXT = 100;
   var RANGE_TEXT = { month: '本月', '7': '近 7 天', '30': '近 30 天', all: '全部', custom: '自定义范围' };
+  var SOUND_PRESET_IDS = ['chime', 'wood', 'star'];
+  var SOUND_PRESET_NAMES = { chime: '风铃', wood: '木琴', star: '星光' };
+  var SOUND_PRESETS = {
+    chime: {
+      notes: [
+        { at: 0, freq: 1046.5, duration: 1.35, gain: .16, wave: 'sine', harmonic: true },
+        { at: .08, freq: 1318.51, duration: 1.18, gain: .13, wave: 'sine', harmonic: true },
+        { at: .16, freq: 1567.98, duration: 1.02, gain: .1, wave: 'sine', harmonic: true }
+      ]
+    },
+    wood: {
+      notes: [
+        { at: 0, freq: 523.25, duration: .48, gain: .17, wave: 'triangle' },
+        { at: .08, freq: 659.25, duration: .55, gain: .15, wave: 'triangle' },
+        { at: .17, freq: 783.99, duration: .64, gain: .13, wave: 'triangle' },
+        { at: .26, freq: 1046.5, duration: .78, gain: .09, wave: 'sine' }
+      ]
+    },
+    star: {
+      notes: [
+        { at: 0, freq: 1318.51, duration: 1.12, gain: .12, wave: 'sine', harmonic: true },
+        { at: .07, freq: 1567.98, duration: 1.02, gain: .1, wave: 'sine', harmonic: true },
+        { at: .14, freq: 2093, duration: .92, gain: .075, wave: 'sine', harmonic: true }
+      ]
+    }
+  };
   var desktopBridge = window.tallyDesktop || null;
   var desktopInfo = null;
   var lastDesktopThemeKey = '';
@@ -468,6 +495,12 @@
     el.settingsPop = $('#settingsPop');
     el.settingClosePrompt = $('#settingClosePrompt');
     el.settingsCloseHint = $('#settingsCloseHint');
+    el.settingSoundEnabled = $('#settingSoundEnabled');
+    el.settingsSoundHint = $('#settingsSoundHint');
+    el.soundPresets = $('#soundPresets');
+    el.settingSoundVolume = $('#settingSoundVolume');
+    el.settingsSoundVolumeText = $('#settingsSoundVolumeText');
+    el.btnPreviewSound = $('#btnPreviewSound');
     el.closeConfirmModal = $('#closeConfirmModal');
     el.closeRemember = $('#closeRemember');
     el.btnCloseMinimize = $('#btnCloseMinimize');
@@ -2706,7 +2739,12 @@
       createdAt: old.createdAt,
       completedAt: nextDone ? Date.now() : null
     };
-    return commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
+    var ok = commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
+    if (ok && nextDone) {
+      markPlanJustCompleted(id);
+      playCompletionSound();
+    }
+    return ok;
   }
 
   function removePlan(id) {
@@ -2716,7 +2754,7 @@
     return commitPlanState(next, '已删除计划');
   }
 
-  function focusPlanCheckbox(id) {
+  function planRowById(id) {
     var lists = [el.pendingPlanList, el.donePlanList];
     var row = null;
     lists.forEach(function (list) {
@@ -2725,6 +2763,20 @@
         return node.getAttribute('data-plan-id') === String(id);
       })[0] || null;
     });
+    return row;
+  }
+
+  function markPlanJustCompleted(id) {
+    var row = planRowById(id);
+    if (!row) return;
+    row.classList.add('just-completed');
+    setTimeout(function () {
+      row.classList.remove('just-completed');
+    }, 720);
+  }
+
+  function focusPlanCheckbox(id) {
+    var row = planRowById(id);
     var box = row && row.querySelector('[data-plan-toggle]');
     if (box) box.focus();
   }
@@ -4258,15 +4310,17 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * Windows 桌面版：关闭确认与设置
+   * Windows 桌面版：关闭确认、任务音效与设置
    *   - 偏好独立存储，不进入账本数据，也不参与导出/清空
    *   - 用户在确认框勾选「以后不再提示」时，记住本次选择
-   *   - 设置里可随时恢复关闭确认
+   *   - 设置里可随时恢复关闭确认、调整任务完成音效
    * ------------------------------------------------------------------ */
 
   var closeUiBound = false;
   var closePreference = { prompt: true, action: 'exit' };
   var closeFocusBefore = null;
+  var soundPreference = { enabled: true, preset: 'chime', volume: 60 };
+  var soundContext = null;
 
   function loadClosePreference() {
     var pref = { prompt: true, action: 'exit' };
@@ -4307,10 +4361,149 @@
     }
   }
 
+  function normalizeSoundPreference(raw) {
+    var pref = { enabled: true, preset: 'chime', volume: 60 };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return pref;
+    if (typeof raw.enabled === 'boolean') pref.enabled = raw.enabled;
+    if (SOUND_PRESET_IDS.indexOf(raw.preset) >= 0) pref.preset = raw.preset;
+    var volume = Number(raw.volume);
+    if (isFinite(volume)) pref.volume = Math.round(Math.max(0, Math.min(100, volume)));
+    return pref;
+  }
+
+  function loadSoundPreference() {
+    try {
+      var raw = localStorage.getItem(SOUND_PREF_KEY);
+      return normalizeSoundPreference(raw ? JSON.parse(raw) : null);
+    } catch (e) {
+      console.warn('音效偏好读取失败，使用默认设置', e);
+      return { enabled: true, preset: 'chime', volume: 60 };
+    }
+  }
+
+  function persistSoundPreference() {
+    try {
+      localStorage.setItem(SOUND_PREF_KEY, JSON.stringify(soundPreference));
+    } catch (e) {
+      console.warn('音效偏好保存失败', e);
+    }
+  }
+
+  function updateSoundPreference(changes) {
+    var next = {
+      enabled: soundPreference.enabled,
+      preset: soundPreference.preset,
+      volume: soundPreference.volume
+    };
+    if (changes && typeof changes === 'object') {
+      if (Object.prototype.hasOwnProperty.call(changes, 'enabled')) next.enabled = changes.enabled;
+      if (Object.prototype.hasOwnProperty.call(changes, 'preset')) next.preset = changes.preset;
+      if (Object.prototype.hasOwnProperty.call(changes, 'volume')) next.volume = changes.volume;
+    }
+    soundPreference = normalizeSoundPreference(next);
+    persistSoundPreference();
+    syncSoundSettingUI();
+    return soundPreference;
+  }
+
+  function syncSoundSettingUI() {
+    if (el.settingSoundEnabled) el.settingSoundEnabled.checked = soundPreference.enabled;
+    if (el.soundPresets) {
+      $$('[data-sound-preset]', el.soundPresets).forEach(function (button) {
+        button.setAttribute('aria-checked',
+          button.getAttribute('data-sound-preset') === soundPreference.preset ? 'true' : 'false');
+      });
+    }
+    if (el.settingSoundVolume) el.settingSoundVolume.value = String(soundPreference.volume);
+    if (el.settingsSoundVolumeText) el.settingsSoundVolumeText.textContent = soundPreference.volume + '%';
+    if (!el.settingsSoundHint) return;
+    if (soundPreference.enabled) {
+      el.settingsSoundHint.textContent = '当前：完成计划时播放「' +
+        (SOUND_PRESET_NAMES[soundPreference.preset] || '风铃') +
+        '」，音量 ' + soundPreference.volume + '%。';
+    } else {
+      el.settingsSoundHint.textContent = '当前：任务完成音效已关闭。';
+    }
+  }
+
+  function getSoundContext() {
+    var AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    if (soundContext && soundContext.state === 'closed') soundContext = null;
+    if (soundContext) return soundContext;
+    try {
+      soundContext = new AudioCtor();
+    } catch (e) {
+      console.warn('当前环境无法创建音效', e);
+      soundContext = null;
+    }
+    return soundContext;
+  }
+
+  function scheduleSoundNote(ctx, frequency, start, duration, peak, wave) {
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    osc.type = wave || 'sine';
+    osc.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.03);
+  }
+
+  function playSoundPreset(presetId, force) {
+    if ((!force && !soundPreference.enabled) || soundPreference.volume <= 0) return false;
+    var id = SOUND_PRESET_IDS.indexOf(presetId) >= 0 ? presetId : soundPreference.preset;
+    var preset = SOUND_PRESETS[id];
+    var ctx = preset && getSoundContext();
+    if (!ctx) return false;
+
+    var volume = soundPreference.volume / 100;
+    function schedule() {
+      try {
+        var base = (Number(ctx.currentTime) || 0) + 0.012;
+        preset.notes.forEach(function (note) {
+          var peak = note.gain * volume;
+          scheduleSoundNote(ctx, note.freq, base + note.at, note.duration, peak, note.wave);
+          if (note.harmonic) {
+            scheduleSoundNote(ctx, note.freq * 2.01, base + note.at,
+              note.duration * 0.7, peak * 0.16, 'sine');
+          }
+        });
+      } catch (e) {
+        console.warn('音效播放失败', e);
+      }
+    }
+
+    // 首次播放通常发生在用户点击里；若上下文被浏览器挂起，恢复后再排程。
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      try {
+        var resumed = ctx.resume();
+        if (resumed && typeof resumed.then === 'function') {
+          resumed.then(schedule).catch(function () {});
+          return true;
+        }
+      } catch (e) {
+        console.warn('音效上下文恢复失败', e);
+        return false;
+      }
+      return false;
+    }
+    schedule();
+    return true;
+  }
+
+  function playCompletionSound() {
+    return playSoundPreset(soundPreference.preset, false);
+  }
+
   function positionSettingsPop() {
     if (!el.settingsPop || !el.btnSettings) return;
     var rect = el.btnSettings.getBoundingClientRect();
-    var width = Math.min(300, window.innerWidth - 24);
+    var width = Math.min(318, window.innerWidth - 24);
     var left = Math.min(Math.max(12, rect.left), window.innerWidth - width - 12);
     var bottom = Math.max(12, window.innerHeight - rect.top + 10);
     el.settingsPop.style.width = width + 'px';
@@ -4384,7 +4577,9 @@
     if (closeUiBound || !desktopBridge) return;
     closeUiBound = true;
     closePreference = loadClosePreference();
+    soundPreference = loadSoundPreference();
     syncCloseSettingUI();
+    syncSoundSettingUI();
 
     if (el.btnSettings) {
       el.btnSettings.hidden = false;
@@ -4400,6 +4595,44 @@
     if (el.settingClosePrompt) {
       el.settingClosePrompt.addEventListener('change', function () {
         saveClosePreference(el.settingClosePrompt.checked, closePreference.action);
+      });
+    }
+    if (el.settingSoundEnabled) {
+      el.settingSoundEnabled.addEventListener('change', function () {
+        updateSoundPreference({ enabled: el.settingSoundEnabled.checked });
+      });
+    }
+    if (el.soundPresets) {
+      el.soundPresets.addEventListener('click', function (e) {
+        var button = e.target.closest('[data-sound-preset]');
+        if (!button) return;
+        var preset = button.getAttribute('data-sound-preset');
+        updateSoundPreference({ preset: preset });
+        playSoundPreset(preset, true);
+      });
+      el.soundPresets.addEventListener('keydown', function (e) {
+        if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].indexOf(e.key) < 0) return;
+        e.preventDefault();
+        var items = $$('[data-sound-preset]', el.soundPresets);
+        var idx = items.indexOf(document.activeElement);
+        if (idx < 0) idx = 0;
+        var step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+        var next = items[(idx + step + items.length) % items.length];
+        if (!next) return;
+        var preset = next.getAttribute('data-sound-preset');
+        updateSoundPreference({ preset: preset });
+        playSoundPreset(preset, true);
+        next.focus();
+      });
+    }
+    if (el.settingSoundVolume) {
+      el.settingSoundVolume.addEventListener('input', function () {
+        updateSoundPreference({ volume: el.settingSoundVolume.value });
+      });
+    }
+    if (el.btnPreviewSound) {
+      el.btnPreviewSound.addEventListener('click', function () {
+        playSoundPreset(soundPreference.preset, true);
       });
     }
 

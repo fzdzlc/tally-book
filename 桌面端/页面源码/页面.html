@@ -420,6 +420,7 @@
           <ol>
             <li>左侧导航可在「小账本」和「计划」之间切换；计划入口会显示未完成数量，手机端从左上角菜单打开。</li>
             <li>计划只记录事项和完成状态，不设置日期、分类或提醒；勾选后移入「已完成」，取消勾选即可恢复。</li>
+            <li>完成任务时可以播放轻提示音；在左下角「设置」里可开关音效、切换风铃 / 木琴 / 星光、调整音量或试听。</li>
             <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
             <li>金额可以直接算加减，例如输入 <code>12+8-3</code>，输入框右侧会显示结果，失焦或保存时自动结算。</li>
             <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
@@ -641,6 +642,46 @@
     <span class="settings-switch" aria-hidden="true"><span></span></span>
   </label>
   <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
+
+  <div class="settings-divider" aria-hidden="true"></div>
+
+  <div class="sound-settings">
+    <label class="settings-row" for="settingSoundEnabled">
+      <span class="settings-copy">
+        <strong>任务完成音效</strong>
+        <small>完成计划时播放，给自己一点正反馈</small>
+      </span>
+      <input type="checkbox" class="settings-checkbox" id="settingSoundEnabled" checked>
+      <span class="settings-switch" aria-hidden="true"><span></span></span>
+    </label>
+
+    <div class="sound-presets" id="soundPresets" role="radiogroup" aria-label="音色">
+      <button type="button" class="sound-preset" data-sound-preset="chime"
+              role="radio" aria-checked="true">风铃</button>
+      <button type="button" class="sound-preset" data-sound-preset="wood"
+              role="radio" aria-checked="false">木琴</button>
+      <button type="button" class="sound-preset" data-sound-preset="star"
+              role="radio" aria-checked="false">星光</button>
+    </div>
+
+    <label class="sound-volume" for="settingSoundVolume">
+      <span>音量</span>
+      <input type="range" id="settingSoundVolume" min="0" max="100" step="1" value="60">
+      <span class="sound-volume-value" id="settingsSoundVolumeText">60%</span>
+    </label>
+
+    <div class="sound-actions">
+      <button type="button" class="btn btn-ghost btn-sm sound-preview" id="btnPreviewSound">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/>
+          <path d="M15 9.3a4 4 0 0 1 0 5.4M17.7 6.6a8 8 0 0 1 0 10.8"/>
+        </svg>
+        <span>试听</span>
+      </button>
+      <p class="settings-hint sound-hint" id="settingsSoundHint">当前：完成计划时播放「风铃」，音量 60%。</p>
+    </div>
+  </div>
 </div>
 
 <div class="modal" id="closeConfirmModal" hidden>

@@ -6,6 +6,7 @@ var path = require('path');
 var vm = require('vm');
 
 var STORE_KEY = 'xiaozhangben.v1';
+var SOUND_PREF_KEY = STORE_KEY + '_sound';
 var source = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '资源', '脚本.js'), 'utf8');
 source = source.replace(/\}\)\(\);\s*$/, [
   '  globalThis.__test = {',
@@ -21,6 +22,10 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    pendingPlanCount: pendingPlanCount,',
   '    loadClosePreference: loadClosePreference,',
   '    saveClosePreference: saveClosePreference,',
+  '    loadSoundPreference: loadSoundPreference,',
+  '    updateSoundPreference: updateSoundPreference,',
+  '    playSoundPreset: playSoundPreset,',
+  '    playCompletionSound: playCompletionSound,',
   '    parseEntryDate: parseEntryDate,',
   '    state: state,',
   '    load: load,',
@@ -34,9 +39,42 @@ source = source.replace(/\}\)\(\);\s*$/, [
 var tests = [];
 function test(name, fn) { tests.push({ name: name, fn: fn }); }
 
-function boot(raw) {
+function createAudioStats() {
+  var stats = { contexts: 0, oscillators: 0, started: 0 };
+  function param() {
+    return {
+      value: 0,
+      setValueAtTime: function () {},
+      exponentialRampToValueAtTime: function () {}
+    };
+  }
+  stats.AudioContext = function () {
+    stats.contexts++;
+    this.state = 'running';
+    this.currentTime = 0;
+    this.destination = {};
+    this.createOscillator = function () {
+      stats.oscillators++;
+      return {
+        type: 'sine',
+        frequency: param(),
+        connect: function () {},
+        start: function () { stats.started++; },
+        stop: function () {}
+      };
+    };
+    this.createGain = function () {
+      return { gain: param(), connect: function () {} };
+    };
+    this.resume = function () { return Promise.resolve(); };
+  };
+  return stats;
+}
+
+function boot(raw, options) {
   var values = {};
   if (raw !== undefined) values[STORE_KEY] = raw;
+  var audio = options && options.audio ? createAudioStats() : null;
   var storage = {
     getItem: function (key) { return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : null; },
     setItem: function (key, value) { values[key] = String(value); },
@@ -46,7 +84,10 @@ function boot(raw) {
     console: { warn: function () {}, error: function () {}, log: function () {} },
     localStorage: storage,
     document: { readyState: 'loading', addEventListener: function () {} },
-    window: { addEventListener: function () {} },
+    window: {
+      addEventListener: function () {},
+      AudioContext: audio ? audio.AudioContext : undefined
+    },
     setTimeout: function () {},
     clearTimeout: function () {},
     setInterval: function () {},
@@ -59,7 +100,7 @@ function boot(raw) {
   vm.createContext(context);
   vm.runInContext(source, context);
   context.__test.load();
-  return { api: context.__test, values: values };
+  return { api: context.__test, values: values, audio: audio };
 }
 
 function validEntry(id, amount) {
@@ -189,13 +230,14 @@ test('保存冲突时计划新增与勾选回滚且不写假数据', function ()
     checkins: [],
     plans: [{ id: 'keep', text: '原有计划', done: false, createdAt: 1, completedAt: null }]
   };
-  var app = boot(JSON.stringify(seeded));
+  var app = boot(JSON.stringify(seeded), { audio: true });
   app.values[STORE_KEY] = 'other-tab';
   assert.strictEqual(app.api.addPlan('不应保存'), false);
   assert.strictEqual(app.api.state.plans.length, 1);
   assert.strictEqual(app.api.setPlanDone('keep', true), false);
   assert.strictEqual(app.api.state.plans[0].done, false);
   assert.strictEqual(app.values[STORE_KEY], 'other-tab');
+  assert.strictEqual(app.audio.started, 0);
 });
 
 test('导入按 ID 合并计划，统计新增、重复、异常并支持仅计划备份', function () {
@@ -275,6 +317,69 @@ test('桌面关闭偏好独立保存，非法值回退到安全默认', function
   assert.ok(app.values[STORE_KEY], '关闭偏好不应覆盖账本数据');
 });
 
+test('任务完成音效默认开启，非法偏好回退并限制音量', function () {
+  var book = JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] });
+  var app = boot(book);
+  assert.strictEqual(JSON.stringify(app.api.loadSoundPreference()),
+    JSON.stringify({ enabled: true, preset: 'chime', volume: 60 }));
+
+  app.values[SOUND_PREF_KEY] = '{broken';
+  assert.strictEqual(JSON.stringify(app.api.loadSoundPreference()),
+    JSON.stringify({ enabled: true, preset: 'chime', volume: 60 }));
+
+  app.values[SOUND_PREF_KEY] = JSON.stringify({ enabled: false, preset: 'star', volume: 140.6 });
+  assert.strictEqual(JSON.stringify(app.api.loadSoundPreference()),
+    JSON.stringify({ enabled: false, preset: 'star', volume: 100 }));
+
+  app.values[SOUND_PREF_KEY] = JSON.stringify({ enabled: 'yes', preset: 'constructor', volume: -4 });
+  assert.strictEqual(JSON.stringify(app.api.loadSoundPreference()),
+    JSON.stringify({ enabled: true, preset: 'chime', volume: 0 }));
+  assert.strictEqual(app.values[STORE_KEY], book, '音效偏好不应改写账本');
+  assert.strictEqual(app.api.playSoundPreset('chime', true), false);
+});
+
+test('任务音效偏好独立保存且不受账本改写影响', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  app.api.updateSoundPreference({ enabled: false, preset: 'wood', volume: 35 });
+  assert.strictEqual(app.values[SOUND_PREF_KEY],
+    JSON.stringify({ enabled: false, preset: 'wood', volume: 35 }));
+  assert.strictEqual(JSON.stringify(app.api.loadSoundPreference()),
+    JSON.stringify({ enabled: false, preset: 'wood', volume: 35 }));
+
+  app.api.updateSoundPreference({ volume: 0 });
+  app.values[STORE_KEY] = JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] });
+  assert.strictEqual(JSON.stringify(app.api.loadSoundPreference()),
+    JSON.stringify({ enabled: false, preset: 'wood', volume: 0 }));
+});
+
+test('仅成功完成计划时播放音效，恢复与关闭后不重复', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }), { audio: true });
+  assert.strictEqual(app.api.addPlan('完成时听一声'), true);
+  assert.strictEqual(app.audio.started, 0);
+
+  var id = app.api.state.plans[0].id;
+  assert.strictEqual(app.api.setPlanDone(id, true), true);
+  assert.ok(app.audio.started > 0, '完成计划后应创建并启动提示音');
+  var afterComplete = app.audio.started;
+
+  assert.strictEqual(app.api.setPlanDone(id, false), true);
+  assert.strictEqual(app.audio.started, afterComplete, '恢复待完成不应播放');
+
+  app.api.updateSoundPreference({ enabled: false });
+  assert.strictEqual(app.api.setPlanDone(id, true), true);
+  assert.strictEqual(app.audio.started, afterComplete, '关闭音效后完成计划不应播放');
+});
+
+test('三种内置音色均可生成提示音', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }), { audio: true });
+  ['chime', 'wood', 'star'].forEach(function (preset) {
+    var before = app.audio.started;
+    assert.strictEqual(app.api.playSoundPreset(preset, true), true);
+    assert.ok(app.audio.started > before, preset + ' 应生成提示音');
+  });
+  assert.strictEqual(app.audio.contexts, 1, '多次播放应复用同一个音频上下文');
+});
+
 test('桌面关闭确认界面、设置入口与主进程握手完整', function () {
   var html = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '页面.html'), 'utf8');
   var main = fs.readFileSync(path.join(__dirname, '..', '桌面端', '主进程.js'), 'utf8');
@@ -287,6 +392,11 @@ test('桌面关闭确认界面、设置入口与主进程握手完整', function
   assert.ok(source.indexOf('账本与程序位于同一总目录') === -1);
   assert.ok(html.indexOf('id="closeConfirmModal"') !== -1);
   assert.ok(html.indexOf('id="closeRemember"') !== -1);
+  assert.ok(html.indexOf('id="settingSoundEnabled"') !== -1);
+  assert.ok(html.indexOf('id="soundPresets"') !== -1);
+  assert.ok(html.indexOf('id="settingSoundVolume"') !== -1);
+  assert.ok(html.indexOf('id="btnPreviewSound"') !== -1);
+  assert.ok(source.indexOf('playCompletionSound') !== -1);
   assert.ok(main.indexOf("'desktop:close-requested'") !== -1);
   assert.ok(main.indexOf("'desktop:window-to-tray'") !== -1);
   assert.ok(main.indexOf("new Tray(") !== -1);
@@ -302,6 +412,8 @@ test('生成 HTML 中转义记录 ID 且包含导入预览', function () {
   assert.ok(dist.indexOf('这里只是预览，尚未修改账本') >= 0);
   assert.ok(dist.indexOf('id="plansView"') >= 0);
   assert.ok(dist.indexOf('新增计划') >= 0);
+  assert.ok(dist.indexOf('id="settingSoundEnabled"') >= 0);
+  assert.ok(dist.indexOf('id="btnPreviewSound"') >= 0);
 });
 
 var passed = 0;

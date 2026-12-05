@@ -460,12 +460,17 @@ async function runCloseUiTest(window) {
     if (!initial.soundEnabled || initial.soundPreset !== 'chime' || initial.soundVolume !== '60') {
       throw new Error('任务完成音效初始设置不正确');
     }
+    var minimizedToTray = false;
+    function onMinimizeHide() { minimizedToTray = true; }
+    window.once('hide', onMinimizeHide);
     window.minimize();
     await wait(180);
-    if (window.isVisible()) throw new Error('原生最小化按钮未隐藏到托盘');
+    window.removeListener('hide', onMinimizeHide);
+    if (!window.isMinimized()) throw new Error('标题栏最小化按钮未最小化窗口');
+    if (minimizedToTray) throw new Error('最小化后窗口被隐藏，任务栏图标会消失');
     showMainWindow();
     await wait(180);
-    if (!window.isVisible()) throw new Error('原生最小化后无法从托盘恢复');
+    if (window.isMinimized() || !window.isVisible()) throw new Error('最小化后无法恢复窗口');
 
     await contents.executeJavaScript('document.querySelector("#btnSettings").click()', true);
     await wait(160);
@@ -754,7 +759,7 @@ async function runCloseUiTest(window) {
     await wait(180);
     if (!smokeCloseRequested) throw new Error('直接退出未触发关闭动作');
 
-    console.log('[close-smoke-ok] 设置、音效、完成动效、确认、取消、最小化、记住选择与恢复均通过');
+    console.log('[close-smoke-ok] 设置、音效、完成动效、确认、取消、标题栏最小化保留任务栏、关闭后最小化到托盘、记住选择与恢复均通过');
     app.exit(0);
   } catch (error) {
     console.error('[close-smoke-fail] ' + (error && error.stack ? error.stack : error));
@@ -831,9 +836,6 @@ function createWindow() {
   });
   mainWindow.on('query-session-end', function () {
     allowMainWindowClose = true;
-  });
-  mainWindow.on('minimize', function () {
-    mainWindow.hide();
   });
   mainWindow.on('closed', function () {
     mainWindow = null;

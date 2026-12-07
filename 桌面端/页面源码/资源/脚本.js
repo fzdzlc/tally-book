@@ -166,7 +166,6 @@
 
   var state = {
     entries: [],                 // 已入账记录
-    checkins: [],                // 签到日期（YYYY-MM-DD），去重升序：一天最多一条
     plans: [],                   // 日常计划：{ id, text, done, createdAt, completedAt }
     entryCat: '',                // 记一笔表单当前选中的分类
     filter: { range: 'month', month: '', from: '', to: '', cats: [], q: '' },
@@ -183,9 +182,6 @@
   var pendingImport = null;           // 已预览、尚未确认写入的导入计划
   var entryDatePinned = false;        // 用户手动选了历史日期后，跨零点不自动改
   var monthPinned = false;            // 用户手动翻到历史月份后，跨月不自动改
-
-  var backfillMode = 'preview';       // 补签弹窗状态：preview（预演）/ done（已出结果）
-  var lastBackfillReport = null;      // 最近一次补签结果（升级时的自动补签也会记在这里）
 
   // 统一签到日期：只认 YYYY-MM-DD，去重后升序 —— "同一天只算一次"从数据层保证
   function normalizeCheckins(list) {
@@ -266,16 +262,10 @@
           return e && typeof e === 'object' && isFinite(Number(e.amount)) && Number(e.amount) > 0;
         });
       }
-      if (data && Array.isArray(data.checkins)) {
-        var normalized = normalizeCheckins(data.checkins);
-        // 存的是脏数据（重复 / 非法日期 / 乱序）就顺手写回干净版本
-        if (normalized.join(',') !== data.checkins.join(',')) migrated = true;
-        state.checkins = normalized;
-      } else if (data && Array.isArray(data.entries)) {
-        // 老账本（v2 及以前）没有签到字段：按历史记录里的日期自动补签一次，
-        // 免得升级后出现"记了几个月账，签到却从今天开始"。
-        var autoReport = backfillCheckins({ dryRun: false });
-        if (autoReport.addedDays) lastBackfillReport = autoReport;
+      // 签到不再单独维护：哪天有账目，哪天就算签到。
+      // 旧版存下来的 checkins 和账目对不上时重写一次（没有账目的旧签到会消失）。
+      if (!Array.isArray(data.checkins) ||
+          normalizeCheckins(data.checkins).join(',') !== checkinDates().join(',')) {
         migrated = true;
       }
       if (data && Array.isArray(data.plans)) {
@@ -293,7 +283,6 @@
       bookLocked = true;
       recoveryRaw = raw;
       state.entries = [];
-      state.checkins = [];
       state.plans = [];
       try { localStorage.setItem(RECOVERY_KEY, raw); } catch (backupError) { /* 原始主键保持不变 */ }
       if (el.storeNote) {
@@ -310,7 +299,7 @@
   }
 
   function serializeBook() {
-    return JSON.stringify({ v: 4, entries: state.entries, checkins: state.checkins, plans: state.plans });
+    return JSON.stringify({ v: 4, entries: state.entries, checkins: checkinDates(), plans: state.plans });
   }
 
   function warnStorageConflict() {
@@ -434,11 +423,6 @@
     el.ckTotal = $('#ckTotal');
     el.ckMonth = $('#ckMonth');
     el.ckBest = $('#ckBest');
-    el.btnBackfill = $('#btnBackfill');
-    el.ckModal = $('#ckModal');
-    el.ckModalBody = $('#ckModalBody');
-    el.ckModalTitle = $('#ckModalTitle');
-    el.ckRun = $('#ckRun');
     el.importModal = $('#importModal');
     el.importModalBody = $('#importModalBody');
     el.importModalTitle = $('#importModalTitle');
@@ -2229,9 +2213,7 @@
       }).join('');
 
       return '<div class="day-group">' +
-        '<div class="day-head"><span>' + escapeHTML(gLabel) +
-          (gDate && state.checkins.indexOf(gDate) >= 0 ? '<i class="ck-mark" title="该日已签到">已签到</i>' : '') +
-        '</span>' +
+        '<div class="day-head"><span>' + escapeHTML(gLabel) + '</span>' +
         '<span class="d-total">' + money(g.total) + '</span></div>' +
         '<ul class="rows">' + rows + '</ul>' +
       '</div>';
@@ -2880,15 +2862,28 @@
 
   /* ------------------------------------------------------------------ *
    * 每日签到
-   *   规则：当天成功入账任意一条记录 → 当天签到成功
-   *   幂等：签到状态按"日期"存储，同一天反复入账/重复导入只保留一条，不重复计数
-   *   注意：签到日 = 执行入账的那一天（自然日），不是记录里填的日期；
-   *        补记昨天的账，签的仍然是今天。
+   *   规则：账目日期是哪天，哪天就算签到（自动识别，不用手动点击）
+   *   派生：签到不单独存储，每次从 entries[].date 算出来；
+   *        改日期、删除记录后自动跟着变，同一天多笔只算一次
+   *   限制：未来日期、无法解析的日期不算签到
    * ------------------------------------------------------------------ */
+
+  function checkinDates() {
+    var today = todayISO();
+    var seen = {};
+    var dates = [];
+    state.entries.forEach(function (entry) {
+      var date = entryDate(entry);
+      if (!date || date > today || seen[date]) return;
+      seen[date] = true;
+      dates.push(date);
+    });
+    return dates.sort();
+  }
 
   function checkinSet() {
     var set = {};
-    state.checkins.forEach(function (d) { set[d] = true; });
+    checkinDates().forEach(function (date) { set[date] = true; });
     return set;
   }
 
@@ -2914,21 +2909,6 @@
       return parsed;
     }
     return checkinDateOf(raw);
-  }
-
-  // 记某天签到；已存在则原样返回 isNew:false（幂等的关键）
-  function recordCheckin(dateISO) {
-    var date = isISODate(dateISO) ? dateISO : todayISO();
-    if (state.checkins.indexOf(date) >= 0) return { isNew: false, date: date };
-    state.checkins.push(date);
-    state.checkins.sort();
-    return { isNew: true, date: date };
-  }
-
-  // 仅用于入账存储失败时回滚，撤销"刚签上的今天"
-  function dropCheckin(dateISO) {
-    var i = state.checkins.indexOf(dateISO);
-    if (i >= 0) state.checkins.splice(i, 1);
   }
 
   function summarize(list) {
@@ -2967,12 +2947,11 @@
     };
   }
 
-  function checkinSummary() { return summarize(state.checkins); }
+  function checkinSummary() { return summarize(checkinDates()); }
 
   /* ---- 本月实际记账天数 ----
      日均 = 本月支出 ÷ 本月有消费记录的自然日数。
-     直接数 entries 里的日期，不依赖签到数据；这样删除记录或导入
-     不带签到历史的备份后，日均仍然和账目保持一致。 */
+     直接数 entries 里的日期；签到也按同一套日期推导，两者口径一致。 */
   function entryDaysInMonth(ym) {
     var month = ym || selectedMonth();
     var seen = {};
@@ -2995,7 +2974,7 @@
     el.checkinBadge.className = 'checkin-badge' + (s.checkedToday ? ' is-on' : '');
     el.checkinHint.textContent = s.checkedToday
       ? '今天已记过账，明天再来继续'
-      : '今天记一笔，自动完成签到';
+      : '记一笔今天的账，自动完成签到';
     el.checkinStreak.textContent = String(s.streak);
     el.ckTotal.textContent = String(s.total);
     el.ckMonth.textContent = String(s.monthCount);
@@ -3045,12 +3024,12 @@
       // 不传参数 = 查今天；传了但不是合法日期 → false（不静默当成今天）
       isCheckedIn: function (dateISO) {
         if (dateISO === undefined || dateISO === null || dateISO === '') {
-          return state.checkins.indexOf(todayISO()) >= 0;
+          return checkinSet()[todayISO()] === true;
         }
-        return isISODate(dateISO) && state.checkins.indexOf(dateISO) >= 0;
+        return isISODate(dateISO) && checkinSet()[dateISO] === true;
       },
       history: function (limit) {
-        var list = state.checkins.slice().reverse();   // 已升序，反转即新 → 旧
+        var list = checkinDates().reverse();   // 已升序，反转即新 → 旧
         return (typeof limit === 'number' && limit > 0) ? list.slice(0, limit) : list;
       },
       stats: function () {
@@ -3065,21 +3044,16 @@
           monthCount: s.monthCount
         };
       },
-      // 按历史记录批量补签；dryRun:true 只预演不改数据
-      backfill: function (opts) { return backfillCheckins(opts || {}); },
       // 单独验证某条日期字符串能被识别成什么，便于排查导入数据
       parseDate: function (raw) { return parseEntryDate(raw); }
     };
   }
 
   /* ------------------------------------------------------------------ *
-   * 历史记录补签
-   *   数据来源：本地账本 state.entries[].date（即 localStorage 里 xiaozhangben.v1 的 entries）
+   * 日期解析（导入、编辑、签到共用）
    *   识别格式：YYYY-MM-DD / YYYY/M/D / YYYY.M.D / YYYY年M月D日 / 上述写法带时间
    *             / 8 位数字 YYYYMMDD / 10 位(秒) 与 13 位(毫秒) 时间戳
    *             / 只有月日（M月D日、M-D、M/D）→ 按"最近一次"归年
-   *   异常处理：缺失 / 无法识别 / 日期不存在 → 失败；未来日期、早于 2000 年 → 跳过或失败
-   *   幂等：同一天多条记录只成功一次，其余记为"该日期已签到"
    * ------------------------------------------------------------------ */
 
   function buildDate(y, mo, da) {
@@ -3131,220 +3105,6 @@
     }
 
     return { ok: false, reason: 'unparsable' };
-  }
-
-  function backfillCheckins(opts) {
-    opts = opts || {};
-    var dryRun = !!opts.dryRun;
-    var today = todayISO();
-
-    var report = {
-      at: Date.now(),
-      dryRun: dryRun,
-      totalEntries: 0,
-      totalDates: 0,
-      success: [],
-      skipped: [],
-      failed: [],
-      addedDays: 0,
-      existedDays: 0,
-      futureDays: 0
-    };
-
-    var seen = {};
-    state.checkins.forEach(function (d) { seen[d] = true; });
-    var dateSeen = {};
-
-    // 按入账时间升序：同一天多条记录时，第一条算"成功"，其余算"该日期已签到"
-    var list = state.entries.slice().sort(function (a, b) {
-      return (a.createdAt || 0) - (b.createdAt || 0);
-    });
-
-    list.forEach(function (entry) {
-      report.totalEntries++;
-      var item = {
-        id: entry.id || '',
-        raw: entry.date === undefined || entry.date === null ? '' : String(entry.date),
-        amount: Number(entry.amount) || 0,
-        category: (CAT_MAP[entry.category] || CAT_MAP.other).name,
-        note: entry.note || ''
-      };
-
-      var parsed = parseEntryDate(entry.date);
-      if (!parsed.ok) {
-        item.reason = parsed.reason === 'missing' ? '日期缺失'
-          : (parsed.reason === 'invalid' ? '日期不存在（如 2 月 31 日）' : '无法识别的日期格式');
-        report.failed.push(item);
-        return;
-      }
-
-      item.date = parsed.date;
-      if (!dateSeen[parsed.date]) {
-        dateSeen[parsed.date] = true;
-        report.totalDates++;
-      }
-
-      if (parsed.date > today) {
-        item.reason = '未来日期，不能提前签到';
-        report.futureDays++;
-        report.skipped.push(item);
-        return;
-      }
-      if (parsed.date < '2000-01-01') {
-        item.reason = '早于 2000 年，疑似异常数据';
-        report.failed.push(item);
-        return;
-      }
-      if (seen[parsed.date]) {
-        item.reason = '该日期已签到';
-        report.existedDays++;
-        report.skipped.push(item);
-        return;
-      }
-
-      seen[parsed.date] = true;
-      if (!dryRun) recordCheckin(parsed.date);
-      report.addedDays++;
-      report.success.push(item);
-    });
-
-    // 预演时按"假设已写入"算一次结果，方便看补签后的连续天数
-    var after = dryRun ? state.checkins.concat(report.success.map(function (it) { return it.date; })) : state.checkins;
-    report.after = summarize(after);
-    return report;
-  }
-
-  /* ------------------------------------------------------------------ *
-   * 补签报告
-   * ------------------------------------------------------------------ */
-
-  function stampText(ms) {
-    var d = new Date(ms || Date.now());
-    return (d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-  }
-
-  function reportGroup(title, items, hint) {
-    if (!items.length) return '';
-    // 按日期倒序展示，最多展开 20 条，避免一次塞太多 DOM
-    var sorted = items.slice().sort(function (a, b) {
-      var da = a.date || a.raw || '';
-      var db = b.date || b.raw || '';
-      return da < db ? 1 : (da > db ? -1 : 0);
-    });
-    var shown = sorted.slice(0, 20);
-    var html = '<div class="ck-group"><h3><span>' + title + '</span><em>' + items.length +
-      ' 条</em></h3><ul class="ck-list">';
-
-    shown.forEach(function (it) {
-      var left = it.date || it.raw || '（空）';
-      var right = [];
-      if (it.category) right.push(it.category);
-      right.push(money(it.amount));
-      if (it.reason) right.push(it.reason);
-      else if (hint) right.push(hint);
-      if (it.raw && it.date && it.raw !== it.date) right.push('原值 ' + it.raw);
-      var text = right.join(' · ');
-      html += '<li><span class="d">' + escapeHTML(left) + '</span>' +
-        '<span class="r" title="' + escapeHTML(text) + '">' + escapeHTML(text) + '</span></li>';
-    });
-
-    html += '</ul>';
-    if (items.length > shown.length) {
-      html += '<p class="ck-more">只展开最近 ' + shown.length + ' 条，另有 ' + (items.length - shown.length) + ' 条省略</p>';
-    }
-    return html + '</div>';
-  }
-
-  function renderBackfillReport(report, mode) {
-    var preview = mode === 'preview';
-    el.ckModalTitle.textContent = preview ? '历史记录补签 · 预演' : '签到结果汇总';
-
-    var html = '<p class="ck-src">数据来源：本地账本 <code>entries[].date</code>，共 ' + report.totalEntries +
-      ' 条消费记录、' + report.totalDates + ' 个有效日期。<br>' +
-      '识别格式：<code>YYYY-MM-DD</code>、<code>YYYY/M/D</code>、<code>YYYY年M月D日</code>、上述写法带时间、' +
-      '8 位数字、10/13 位时间戳；只写月日时按最近一次归年。</p>';
-
-    if (!report.totalEntries) {
-      html += '<div class="empty"><strong>账本里还没有记录</strong>先记几笔账，再回来补签历史日期</div>';
-      el.ckModalBody.innerHTML = html;
-      return;
-    }
-
-    html += '<div class="ck-sum">' +
-      '<div class="is-ok"><b>' + report.addedDays + '</b><span>' + (preview ? '待补签' : '补签成功') + '</span></div>' +
-      '<div class="is-skip"><b>' + report.existedDays + '</b><span>已签到跳过</span></div>' +
-      '<div class="is-skip"><b>' + report.futureDays + '</b><span>未来日期跳过</span></div>' +
-      '<div class="is-fail"><b>' + report.failed.length + '</b><span>日期异常</span></div>' +
-      '</div>';
-
-    if (!preview) html += '<p class="ck-at">执行时间：' + escapeHTML(stampText(report.at)) + '</p>';
-
-    html += reportGroup('成功', report.success, preview ? '将补签' : '已补签');
-    html += reportGroup('跳过', report.skipped);
-    html += reportGroup('失败', report.failed);
-
-    html += '<p class="ck-after">补签后：累计 <b>' + report.after.total + '</b> 天 · 连续 <b>' +
-      report.after.streak + '</b> 天 · 最长 <b>' + report.after.best + '</b> 天</p>';
-
-    el.ckModalBody.innerHTML = html;
-  }
-
-  function syncBackfillButton(report) {
-    if (backfillMode === 'done') {
-      el.ckRun.disabled = false;
-      el.ckRun.textContent = '重新扫描';
-      return;
-    }
-    el.ckRun.disabled = !report || !report.addedDays;
-    el.ckRun.textContent = (report && report.addedDays) ? '执行补签 ' + report.addedDays + ' 天' : '无需补签';
-  }
-
-  function openBackfill() {
-    // 本次会话里已经跑过（含升级时自动跑）就直接看结果，否则先预演
-    backfillMode = lastBackfillReport ? 'done' : 'preview';
-    var report = lastBackfillReport || backfillCheckins({ dryRun: true });
-    renderBackfillReport(report, backfillMode);
-    syncBackfillButton(report);
-    el.ckModal.hidden = false;
-    if (!el.ckRun.disabled) el.ckRun.focus();
-  }
-
-  function closeBackfill() {
-    el.ckModal.hidden = true;
-  }
-
-  function runBackfill() {
-    // 已出结果时按钮变成"重新扫描"，只预演不动数据
-    if (backfillMode === 'done') {
-      lastBackfillReport = null;
-      var preview = backfillCheckins({ dryRun: true });
-      backfillMode = 'preview';
-      renderBackfillReport(preview, 'preview');
-      syncBackfillButton(preview);
-      return;
-    }
-
-    var beforeCheckins = state.checkins.slice();
-    var report = backfillCheckins({ dryRun: false });
-    if (!save()) {
-      state.checkins = beforeCheckins;
-      lastBackfillReport = null;
-      backfillMode = 'preview';
-      var preview = backfillCheckins({ dryRun: true });
-      renderAll();
-      renderBackfillReport(preview, 'preview');
-      syncBackfillButton(preview);
-      return;
-    }
-    renderAll();
-
-    lastBackfillReport = report;
-    backfillMode = 'done';
-    renderBackfillReport(report, 'done');
-    syncBackfillButton(report);
-
-    toast('补签完成：成功 ' + report.addedDays + ' 天，跳过 ' +
-      (report.existedDays + report.futureDays) + ' 条，失败 ' + report.failed.length + ' 条');
   }
 
   /* ------------------------------------------------------------------ *
@@ -3481,6 +3241,8 @@
 
     var dateVal = (el.entryDate && el.entryDate.value) || toISO(new Date());
     var note = (el.entryNote && el.entryNote.value || '').trim();
+    var entryIso = checkinDateOf(dateVal);
+    var wasChecked = !!(entryIso && checkinSet()[entryIso]);   // 这一笔的日期之前有没有账
 
     var newId = uid();
     state.entries.push({
@@ -3497,12 +3259,8 @@
     lastAddedId = newId;
     setTimeout(function () { if (lastAddedId === newId) lastAddedId = ''; }, 1200);
 
-    // 入账成功即视为当日签到；同一天再记多笔，这里返回 isNew:false，不会重复计数
-    var ck = recordCheckin();
-
     if (!save()) {
       state.entries.pop();                // 存储失败就不要留下"幽灵记录"
-      if (ck.isNew) dropCheckin(ck.date); // 签到状态一起回滚，避免"没记上却签到了"
       renderAll();
       return;
     }
@@ -3517,8 +3275,11 @@
     if (el.entryAmount) el.entryAmount.focus();
 
     toast('已记 ' + money(amount) + ' · ' + (CAT_MAP[state.entryCat] || CAT_MAP.other).name);
-    if (ck.isNew) {
-      toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
+    if (entryIso && !wasChecked && checkinSet()[entryIso]) {
+      var dateText = entryIso === todayISO()
+        ? '今天'
+        : Number(entryIso.slice(5, 7)) + '月' + Number(entryIso.slice(8, 10)) + '日';
+      toast('已自动签到 ' + dateText + ' · 连续 ' + checkinSummary().streak + ' 天');
       flashCheckin();
     }
   }
@@ -3657,7 +3418,7 @@
       version: 4,
       exportedAt: new Date().toISOString(),
       entries: state.entries,
-      checkins: state.checkins,
+      checkins: checkinDates(),
       plans: state.plans
     };
     var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -3754,7 +3515,7 @@
       duplicate: 0,
       invalid: 0,
       repaired: 0,
-      touchToday: false,
+      addedCheckins: 0,
       plansAdded: 0,
       plansDuplicate: 0,
       plansInvalid: 0
@@ -3814,7 +3575,15 @@
       });
       exist[id] = true;
       report.added++;
-      if (date === today) report.touchToday = true;
+    });
+
+    // 签到按账目日期派生：只统计这批新记录会新增的签到日
+    var checked = checkinSet();
+    entries.forEach(function (entry) {
+      if (entry.date <= today && !checked[entry.date]) {
+        checked[entry.date] = true;
+        report.addedCheckins++;
+      }
     });
 
     if (incomingPlans === undefined) {
@@ -3845,20 +3614,10 @@
       report.plansAdded++;
     });
 
-    var checkins = state.checkins.slice();
-    if (data && Array.isArray(data.checkins)) {
-      checkins = normalizeCheckins(checkins.concat(data.checkins));
-    }
-    report.mergedCheckins = checkins.length - state.checkins.length;
-    if (report.touchToday && checkins.indexOf(today) < 0) {
-      checkins.push(today);
-      checkins.sort();
-    }
     return {
       raw: lastSavedRaw,
       entries: entries,
       plans: plans,
-      checkins: checkins,
       report: report
     };
   }
@@ -3867,7 +3626,7 @@
     var r = plan.report;
     el.importModalTitle.textContent = '导入备份 · 确认合并';
     el.importModalBody.innerHTML =
-      '<p class="import-note">这里只是预览，尚未修改账本。确认后会追加新记录与计划并合并签到，不会清空现有内容。</p>' +
+      '<p class="import-note">这里只是预览，尚未修改账本。确认后会追加新记录与计划，签到按账目日期自动更新，不会清空现有内容。</p>' +
       '<div class="ck-sum">' +
         '<div class="is-ok"><b>' + r.added + '</b><span>新增记录</span></div>' +
         '<div class="is-skip"><b>' + r.duplicate + '</b><span>重复跳过</span></div>' +
@@ -3879,9 +3638,9 @@
         '<div class="is-skip"><b>' + r.plansDuplicate + '</b><span>重复计划</span></div>' +
         '<div class="is-fail"><b>' + r.plansInvalid + '</b><span>异常计划</span></div>' +
       '</div>' +
-      '<p class="import-note">将新增 ' + r.mergedCheckins + ' 天签到；记录金额须大于 0 且不超过 ¥1,000,000。' +
+      '<p class="import-note">将新增 ' + r.addedCheckins + ' 天签到；记录金额须大于 0 且不超过 ¥1,000,000。' +
       (r.invalid || r.plansInvalid ? '<br>异常内容会被跳过，其余有效内容仍可确认导入。' : '') + '</p>';
-    el.importRun.disabled = !r.added && !r.mergedCheckins && !r.touchToday && !r.plansAdded;
+    el.importRun.disabled = !r.added && !r.plansAdded;
     el.importRun.textContent = el.importRun.disabled ? '没有可合并内容' : '确认合并';
     el.importModal.hidden = false;
     if (!el.importRun.disabled) el.importRun.focus();
@@ -3903,16 +3662,12 @@
     }
 
     var beforeEntries = state.entries;
-    var beforeCheckins = state.checkins;
     var beforePlans = state.plans;
     var r = plan.report;
-    var hadToday = state.checkins.indexOf(todayISO()) >= 0;
     state.entries = state.entries.concat(plan.entries);
-    state.checkins = plan.checkins.slice();
     state.plans = state.plans.concat(plan.plans);
     if (!save()) {
       state.entries = beforeEntries;
-      state.checkins = beforeCheckins;
       state.plans = beforePlans;
       renderAll();
       return;
@@ -3930,12 +3685,8 @@
     if (r.plansDuplicate) extra.push('跳过 ' + r.plansDuplicate + ' 项重复计划');
     if (r.plansInvalid) extra.push('跳过 ' + r.plansInvalid + ' 项异常计划');
     if (r.repaired) extra.push('修正 ' + r.repaired + ' 条日期');
-    if (r.mergedCheckins) extra.push('合并 ' + r.mergedCheckins + ' 天签到');
+    if (r.addedCheckins) extra.push('新增 ' + r.addedCheckins + ' 天签到');
     toast(msg + (extra.length ? ' · ' + extra.join(' · ') : ''), (r.invalid || r.plansInvalid) ? 'warn' : '');
-    if (r.touchToday && !hadToday) {
-      toast('今日签到成功 · 连续 ' + checkinSummary().streak + ' 天');
-      flashCheckin();
-    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -4137,7 +3888,7 @@
         trapDrawerFocus(e);
       }
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
-      if (e.key === '/' && el.modal.hidden && el.ckModal.hidden && el.importModal.hidden &&
+      if (e.key === '/' && el.modal.hidden && el.importModal.hidden &&
           el.updateModal.hidden && el.closeConfirmModal.hidden &&
           (!el.settingsPop || el.settingsPop.hidden) &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
@@ -4146,7 +3897,6 @@
         return;
       }
       if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
-      if (e.key === 'Escape' && !el.ckModal.hidden) closeBackfill();
       if (e.key === 'Escape' && !el.importModal.hidden) closeImport();
       if (e.key === 'Escape' && !el.updateModal.hidden) closeUpdateModal();
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
@@ -4172,39 +3922,25 @@
       if (e.target === el.importModal) closeImport();
     });
     $('#btnClear').addEventListener('click', function () {
-      if (!state.entries.length && !state.checkins.length && !state.plans.length) {
+      if (!state.entries.length && !state.plans.length) {
         toast('数据已经是空的了');
         return;
       }
       var ok = window.confirm('确定清空全部 ' + state.entries.length + ' 条记录和 ' +
-        state.checkins.length + ' 天签到记录，以及 ' + state.plans.length +
-        ' 项计划？\n此操作不可恢复，建议先导出备份。');
+        state.plans.length + ' 项计划？\n此操作不可恢复，建议先导出备份。');
       if (!ok) return;
       var beforeEntries = state.entries;
-      var beforeCheckins = state.checkins;
       var beforePlans = state.plans;
       state.entries = [];
-      state.checkins = [];
       state.plans = [];
       if (!save()) {
         state.entries = beforeEntries;
-        state.checkins = beforeCheckins;
         state.plans = beforePlans;
         renderAll();
         return;
       }
       renderAll();
       toast('已清空账目、签到与计划');
-    });
-
-    // ---- 历史记录补签 ----
-    el.btnBackfill.addEventListener('click', openBackfill);
-    el.ckRun.addEventListener('click', runBackfill);
-    $$('[data-ck-close]', el.ckModal).forEach(function (b) {
-      b.addEventListener('click', closeBackfill);
-    });
-    el.ckModal.addEventListener('click', function (e) {
-      if (e.target === el.ckModal) closeBackfill();
     });
 
     // ---- 页面导航与移动抽屉 ----
@@ -4914,13 +4650,6 @@
     renderAll();
     exposeCheckinApi();
     watchDayRollover();
-
-    // 升级时按历史记录自动补签过就提示一下（明细见「历史补签」）
-    if (lastBackfillReport) {
-      setTimeout(function () {
-        toast('已按历史记录自动补签 ' + lastBackfillReport.addedDays + ' 天');
-      }, 600);
-    }
 
     if (el.entryAmount) el.entryAmount.focus();
 

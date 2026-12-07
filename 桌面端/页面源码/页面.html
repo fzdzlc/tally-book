@@ -370,7 +370,7 @@
         </div>
       </section>
 
-      <!-- 每日签到：当天成功入账任意一条记录即算签到 -->
+      <!-- 每日签到：账目日期是哪天，哪天就自动算签到 -->
       <section class="card checkin" id="checkinCard" aria-labelledby="checkinTitle">
         <div class="card-head">
           <h2 id="checkinTitle">每日签到</h2>
@@ -380,7 +380,7 @@
         <div class="checkin-top">
           <div class="checkin-state">
             <span class="checkin-badge" id="checkinBadge">今日未签到</span>
-            <p class="checkin-hint" id="checkinHint">今天记一笔，自动完成签到</p>
+            <p class="checkin-hint" id="checkinHint">记一笔今天的账，自动完成签到</p>
           </div>
           <p class="checkin-streak">
             <strong id="checkinStreak">0</strong>
@@ -396,11 +396,6 @@
           <li><b id="ckMonth">0</b><span>本月签到</span></li>
           <li><b id="ckBest">0</b><span>最长连续</span></li>
         </ul>
-
-        <div class="checkin-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="btnBackfill">历史补签</button>
-          <span class="checkin-actions-note">按消费记录里的日期批量签到</span>
-        </div>
       </section>
 
       <section class="card data-card">
@@ -423,12 +418,11 @@
             <li>完成任务时可以播放轻提示音；在左下角「设置」里可开关音效、切换风铃 / 木琴 / 星光、调整音量或试听。</li>
             <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
             <li>金额可以直接算加减，例如输入 <code>12+8-3</code>，输入框右侧会显示结果，失焦或保存时自动结算。</li>
-            <li>日期默认是今天，记昨天的花销点一下日期框改掉即可。</li>
+            <li>日期默认是今天，记昨天的花销点一下日期框改掉即可；签到会跟着账目日期走。</li>
             <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
-            <li>当天记下任意一笔就算完成签到，同一天记多笔也只算一次。</li>
+            <li>账目日期是哪天，哪天就算签到，不用手动操作；同一天记多笔也只算一次。</li>
             <li>顶部「记账日均」= 所选月份支出 ÷ 该月实际有消费记录的天数；该月没有消费记录时显示 —。</li>
             <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
-            <li>以前的账想补上签到，点签到卡片里的「历史补签」，会先预演、确认后执行。</li>
             <li>记错了点明细里那一行，就能改金额、分类或日期；编辑金额同样支持 <code>12+8-3</code> 这类加减算式。</li>
             <li id="helpDataNote">数据存在本机浏览器里，换设备前记得用「导出备份」（含签到和计划）；导入会先预览，确认后才合并。</li>
             <li>账本数据损坏时会锁定保存，避免空账本覆盖原数据；此时「导出备份」会导出原始异常数据供恢复。</li>
@@ -559,22 +553,6 @@
 </div>
 
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
-
-<!-- 历史补签：预演 → 执行 → 结果汇总 -->
-<div class="modal" id="ckModal" hidden>
-  <div class="modal-card ck-report" role="dialog" aria-modal="true" aria-labelledby="ckModalTitle">
-    <div class="modal-head">
-      <h2 id="ckModalTitle">历史记录补签</h2>
-      <button type="button" class="icon-btn" data-ck-close aria-label="关闭">&times;</button>
-    </div>
-    <div class="modal-body" id="ckModalBody"></div>
-    <div class="modal-foot">
-      <button type="button" class="btn btn-ghost" data-ck-close>关闭</button>
-      <div class="spacer"></div>
-      <button type="button" class="btn btn-primary" id="ckRun">执行补签</button>
-    </div>
-  </div>
-</div>
 
 <div class="modal" id="importModal" hidden>
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">

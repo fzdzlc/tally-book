@@ -148,6 +148,9 @@ async function main() {
     assert.strictEqual(migrated.entries[0].id, 'old');
     assert.deepStrictEqual(migrated.checkins, ['2026-10-05']);
     assert.deepStrictEqual(migrated.plans, []);
+    assert.strictEqual(await evaluate('TallyCheckin.stats().total'), 1);
+    assert.strictEqual(await evaluate('document.querySelector("#btnBackfill") === null'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#ckModal") === null'), true);
 
     var desktop = await evaluate('(function () {' +
       'var side = document.querySelector("#sidebar");' +

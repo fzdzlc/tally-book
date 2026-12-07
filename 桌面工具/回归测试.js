@@ -27,6 +27,7 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    playSoundPreset: playSoundPreset,',
   '    playCompletionSound: playCompletionSound,',
   '    parseEntryDate: parseEntryDate,',
+  '    checkinDates: checkinDates,',
   '    state: state,',
   '    load: load,',
   '    setRaw: function (raw) { lastSavedRaw = raw; },',
@@ -107,6 +108,14 @@ function validEntry(id, amount) {
   return { id: id, amount: amount, date: '2026-11-23', category: 'food', note: '测试', createdAt: 1 };
 }
 
+function isoDay(offset) {
+  var d = new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() + offset);
+  var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+
 test('损坏账本禁止覆盖并保留原始数据', function () {
   var app = boot('{broken');
   assert.strictEqual(app.api.isLocked(), true);
@@ -166,14 +175,14 @@ test('预览不写存储且处理重复、异常、超额与危险 ID', function
   assert.strictEqual(plan.report.added, 1);
   assert.strictEqual(plan.report.duplicate, 1);
   assert.strictEqual(plan.report.invalid, 3);
-  assert.strictEqual(plan.report.mergedCheckins, 1);
+  assert.strictEqual(plan.report.addedCheckins, 0);
 });
 
-test('旧 v3 账本补 plans 并保留账目与签到', function () {
+test('旧 v3 账本补 plans 并按账目日期识别签到', function () {
   var app = boot(JSON.stringify({ v: 3, entries: [validEntry('old', 8)], checkins: ['2026-11-23'] }));
   assert.strictEqual(app.api.state.plans.length, 0);
   assert.strictEqual(app.api.state.entries[0].id, 'old');
-  assert.strictEqual(app.api.state.checkins.join(','), '2026-11-23');
+  assert.strictEqual(app.api.checkinDates().join(','), '2026-11-23');
   var saved = JSON.parse(app.values[STORE_KEY]);
   assert.strictEqual(saved.v, 4);
   assert.strictEqual(saved.entries[0].id, 'old');
@@ -291,16 +300,77 @@ test('导入未知与原型键分类统一归入其他', function () {
   });
 });
 
-test('确认后追加记录与签到，重复 ID 不覆盖旧记录', function () {
+test('确认后追加记录并自动签到，备份里的旧签到不采纳', function () {
   var app = boot(JSON.stringify({ v: 3, entries: [validEntry('old', 8)], checkins: [] }));
-  var plan = app.api.prepareImport({ entries: [validEntry('new', 6)], checkins: ['2026-11-23'] }, [validEntry('new', 6)]);
+  var plan = app.api.prepareImport({ entries: [validEntry('new', 6)], checkins: ['2020-01-01'] }, [validEntry('new', 6)]);
   app.api.state.entries = app.api.state.entries.concat(plan.entries);
-  app.api.state.checkins = plan.checkins;
   assert.strictEqual(app.api.save(), true);
   var saved = JSON.parse(app.values[STORE_KEY]);
   assert.strictEqual(saved.entries.length, 2);
   assert.strictEqual(saved.entries[0].id, 'old');
   assert.deepStrictEqual(saved.checkins, ['2026-11-23']);
+});
+
+test('签到按账目日期自动识别，同一天多笔只算一次', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  var earlier = isoDay(-3);
+  var yesterday = isoDay(-1);
+  var first = validEntry('same-day-a', 3);
+  var second = validEntry('same-day-b', 4);
+  var older = validEntry('older', 5);
+  first.date = yesterday;
+  second.date = yesterday;
+  older.date = earlier;
+  app.api.state.entries.push(first, second, older);
+  assert.strictEqual(app.api.checkinDates().join(','), earlier + ',' + yesterday);
+});
+
+test('补记历史日期自动签到，删除后该天签到消失', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  var day = isoDay(-2);
+  var entry = validEntry('backdated', 6);
+  entry.date = day;
+  app.api.state.entries.push(entry);
+  assert.strictEqual(app.api.save(), true);
+  assert.deepStrictEqual(JSON.parse(app.values[STORE_KEY]).checkins, [day]);
+
+  app.api.state.entries = [];
+  assert.strictEqual(app.api.checkinDates().join(','), '');
+  assert.strictEqual(app.api.save(), true);
+  assert.deepStrictEqual(JSON.parse(app.values[STORE_KEY]).checkins, []);
+});
+
+test('未来日期与无法解析的日期不算签到', function () {
+  var app = boot();
+  var future = validEntry('future', 1);
+  var broken = validEntry('broken', 2);
+  future.date = isoDay(1);
+  broken.date = '不是日期';
+  app.api.state.entries.push(future, broken);
+  assert.strictEqual(app.api.checkinDates().join(','), '');
+});
+
+test('旧账本里没有账目的签到日期会被重写掉', function () {
+  var app = boot(JSON.stringify({
+    v: 4,
+    entries: [validEntry('only', 8)],
+    checkins: ['2026-11-23', '2020-01-01'],
+    plans: []
+  }));
+  assert.strictEqual(app.api.checkinDates().join(','), '2026-11-23');
+  assert.deepStrictEqual(JSON.parse(app.values[STORE_KEY]).checkins, ['2026-11-23']);
+});
+
+test('导入预览按账目日期统计将新增的签到天数', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  var day = isoDay(-4);
+  var first = validEntry('import-a', 3);
+  var second = validEntry('import-b', 4);
+  first.date = day;
+  second.date = day;
+  var plan = app.api.prepareImport({ entries: [first, second], checkins: ['2020-01-01'] }, [first, second]);
+  assert.strictEqual(plan.report.added, 2);
+  assert.strictEqual(plan.report.addedCheckins, 1);
 });
 
 test('桌面关闭偏好独立保存，非法值回退到安全默认', function () {

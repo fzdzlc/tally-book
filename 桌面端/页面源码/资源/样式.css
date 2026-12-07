@@ -3,7 +3,7 @@
    设计方向：冰蓝白玻璃 —— 浅蓝天空 + 冷白玻璃 + 深蓝文字 +
              靛蓝点缀 + 透明玻璃层
    结构：令牌 → 基础 → 顶栏 → 概览 → 布局/卡片 → 记一笔 → 按钮/表单
-        → 筛选 → 明细 → 统计 → 签到 → 补签报告 → 数据/帮助 → 弹窗 → Toast → 响应式
+        → 筛选 → 明细 → 统计 → 签到 → 数据/帮助 → 弹窗 → Toast → 响应式
    约定：颜色/字号/圆角/间距/动效全部走令牌，不在组件里写魔法数字
    ========================================================================== */
 
@@ -295,7 +295,7 @@ img { display: block; max-width: 100%; }
 
 /* 数字统一等宽，避免跳动 */
 .num, .hero-amount, .stats-total strong, .row-amt, .checkin-streak strong,
-.ck-sum b, .ck-after b, .checkin-stats b { font-variant-numeric: tabular-nums; }
+.ck-sum b, .checkin-stats b { font-variant-numeric: tabular-nums; }
 
 .wrap {
   width: 100%;
@@ -1470,19 +1470,6 @@ html.is-desktop.is-window-maximized body::after {
 }
 .day-head .d-total { font-variant-numeric: tabular-nums; color: var(--text-2); font-weight: 500; }
 
-.ck-mark {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: var(--r-pill);
-  background: var(--ok-soft);
-  color: var(--ok);
-  font-size: var(--fs-2xs);
-  font-style: normal;
-  font-weight: 600;
-  vertical-align: 1px;
-  white-space: nowrap;
-}
-
 .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .row {
   display: grid;
@@ -1722,21 +1709,6 @@ html.is-desktop.is-window-maximized body::after {
 }
 .checkin.just-checked .checkin-badge { animation: ckPop .65s var(--ease); }
 
-.checkin-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-.checkin-actions-note { font-size: var(--fs-2xs); color: var(--muted); }
-
-/* ---------- 补签报告 ---------- */
-.ck-report { max-width: 580px; }
-.ck-report .modal-body { max-height: 64vh; overflow: auto; }
-
-.ck-src { font-size: var(--fs-xs); color: var(--muted); line-height: 1.7; }
-
 .ck-sum {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1754,59 +1726,6 @@ html.is-desktop.is-window-maximized body::after {
 .ck-sum .is-skip b { color: var(--warn); }
 .ck-sum .is-fail b { color: var(--danger); }
 .ck-sum-plans { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
-
-.ck-at { margin-top: 8px; font-size: var(--fs-2xs); color: var(--muted); }
-
-.ck-group { margin-top: 14px; }
-.ck-group h3 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 0 6px;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--text-2);
-}
-.ck-group h3 em { font-style: normal; font-weight: 400; font-size: var(--fs-2xs); color: var(--muted); }
-
-.ck-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.ck-list li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-xs);
-  background: var(--glass-soft);
-  font-size: var(--fs-xs);
-}
-.ck-list .d { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ck-list .r {
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--fs-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ck-more { margin-top: 6px; font-size: var(--fs-2xs); color: var(--muted); }
-
-.ck-after {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
-.ck-after b { color: var(--text); font-weight: 600; }
 
 /* ---------- 数据 / 帮助 ---------- */
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1830,7 +1749,7 @@ html.is-desktop.is-window-maximized body::after {
 .help summary::after { content: "+"; float: right; color: var(--muted); font-weight: 400; }
 .help details[open] summary::after { content: "−"; }
 .help ol { margin: 0 0 12px; font-size: var(--fs-xs); color: var(--muted); line-height: 1.75; }
-.help code, .ck-src code {
+.help code {
   padding: 0 4px;
   border-radius: 4px;
   border: 1px solid var(--line);
@@ -2652,9 +2571,8 @@ html.is-dark .field select { color-scheme: dark; }
   }
   .checkin .card-head { grid-column: 1 / -1; }
   .checkin-top { grid-column: 2; grid-row: 2; }
-  .ck-grid { grid-column: 1; grid-row: 2 / span 3; }
+  .ck-grid { grid-column: 1; grid-row: 2 / span 2; }
   .checkin-stats { grid-column: 2; grid-row: 3; }
-  .checkin-actions { grid-column: 2; grid-row: 4; }
 
   .donut-wrap { justify-content: flex-start; }
   .legend { max-width: 260px; }
@@ -2759,7 +2677,6 @@ html.is-dark .field select { color-scheme: dark; }
   .legend { width: 100%; max-width: 320px; }
   .modal-card { max-height: calc(100dvh - 24px); }
   .form-grid { grid-template-columns: 1fr 1fr; }
-  .ck-report .modal-body { max-height: 70vh; }
 }
 
 @media (max-width: 360px) {

@@ -1,0 +1,259 @@
+'use strict';
+
+var assert = require('assert');
+var fs = require('node:fs');
+var os = require('node:os');
+var path = require('node:path');
+
+var bookStoreModule = require('../桌面端/账本存储.js');
+var tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tally-book-store-'));
+
+function entry(id, amount, note) {
+  return {
+    id: id,
+    amount: amount,
+    merchant: '',
+    date: '2026-11-23',
+    time: '12:30',
+    category: 'food',
+    note: note || '测试',
+    source: 'manual',
+    edited: false,
+    createdAt: 1
+  };
+}
+
+function plan(id, text) {
+  return { id: id, text: text, done: false, createdAt: 1, completedAt: null };
+}
+
+function storeAt(name) {
+  return bookStoreModule.createBookStore({ filePath: path.join(tempRoot, name, '账本.json') });
+}
+
+try {
+  var store = storeAt('基础');
+  assert.strictEqual(store.read().exists, false);
+  var initialized = store.initialize({
+    v: 4,
+    entries: [entry('old', 8)],
+    checkins: [],
+    plans: [plan('plan-old', '旧计划')]
+  });
+  assert.strictEqual(initialized.revision, 1);
+  assert.deepStrictEqual(initialized.book.checkins, ['2026-11-23']);
+  assert.deepStrictEqual(initialized.deletedEntries, []);
+  assert.deepStrictEqual(initialized.deletedPlans, []);
+  assert.ok(fs.existsSync(store.filePath + '.bak') === false, '首次建库不应产生无意义的旧版备份');
+
+  var untouched = store.initialize({
+    v: 4,
+    entries: [],
+    checkins: [],
+    plans: []
+  });
+  assert.strictEqual(untouched.revision, 1);
+  assert.strictEqual(untouched.book.entries.length, 1, '已有账本不能被再次初始化覆盖');
+
+  var added = store.applyPatch({
+    entries: {
+      add: [{ value: entry('a', 10, '手机新增') }],
+      update: [],
+      remove: []
+    },
+    plans: {
+      add: [{ value: plan('plan-a', '手机计划') }],
+      update: [],
+      remove: []
+    }
+  });
+  assert.strictEqual(added.changed, true);
+  assert.strictEqual(added.revision, 2);
+  assert.strictEqual(added.effects.added.length, 2);
+  assert.strictEqual(added.book.entries.length, 2);
+  assert.strictEqual(added.book.plans.length, 2);
+  assert.ok(fs.existsSync(store.filePath + '.bak'), '变更后应保留上一版备份');
+
+  var baseA = bookStoreModule.fingerprint(added.book.entries.filter(function (item) {
+    return item.id === 'a';
+  })[0]);
+  var concurrent = store.applyPatch({
+    entries: {
+      add: [{ value: entry('b', 20, '电脑新增') }],
+      update: [],
+      remove: []
+    },
+    plans: { add: [], update: [], remove: [] }
+  });
+  assert.strictEqual(concurrent.revision, 3);
+  assert.strictEqual(concurrent.book.entries.length, 3, '两端新增的不同记录应一起保留');
+
+  var overwritten = store.applyPatch({
+    entries: {
+      add: [],
+      update: [{ id: 'a', value: entry('a', 99, '最后保存'), baseHash: '旧指纹' }],
+      remove: []
+    },
+    plans: { add: [], update: [], remove: [] }
+  });
+  assert.strictEqual(overwritten.book.entries.filter(function (item) {
+    return item.id === 'a';
+  })[0].amount, 99);
+  assert.strictEqual(overwritten.effects.overwritten.length, 1, '同一记录被远端改过时应报告覆盖');
+  assert.notStrictEqual(baseA, '旧指纹');
+
+  var missingEdit = store.applyPatch({
+    entries: {
+      add: [],
+      update: [{ id: 'does-not-exist', value: entry('does-not-exist', 5), baseHash: '' }],
+      remove: []
+    },
+    plans: { add: [], update: [], remove: [] }
+  });
+  assert.strictEqual(missingEdit.changed, false);
+  assert.strictEqual(missingEdit.effects.missing.length, 1);
+  assert.strictEqual(missingEdit.book.entries.length, 3, '编辑已删除记录不能让它复活');
+
+  var duplicate = store.applyPatch({
+    entries: {
+      add: [{ value: entry('a', 1, '重复新增') }],
+      update: [],
+      remove: []
+    },
+    plans: { add: [], update: [], remove: [] }
+  });
+  assert.strictEqual(duplicate.changed, false);
+  assert.strictEqual(duplicate.effects.duplicate.length, 1);
+
+  var removed = store.applyPatch({
+    entries: {
+      add: [],
+      update: [],
+      remove: [{ id: 'b', baseHash: '' }]
+    },
+    plans: { add: [], update: [], remove: [] }
+  });
+  assert.strictEqual(removed.book.entries.some(function (item) { return item.id === 'b'; }), false);
+  assert.strictEqual(removed.revision, 5);
+  assert.ok(removed.deletedEntries.indexOf('b') >= 0, '删除记录应留下墓碑');
+
+  var stalePatch = false;
+  try {
+    store.applyPatch({
+      entries: { add: [{ value: entry('stale', 1) }], update: [], remove: [] },
+      plans: { add: [], update: [], remove: [] }
+    }, { expectedRevision: 1 });
+  } catch (error) {
+    stalePatch = error.code === 'BOOK_STALE';
+  }
+  assert.strictEqual(stalePatch, true, '带修订号的补丁必须拒绝过期修改');
+
+  var stale = false;
+  try {
+    store.clear(1);
+  } catch (error) {
+    stale = error.code === 'BOOK_STALE';
+  }
+  assert.strictEqual(stale, true, '清空必须拒绝过期修订号');
+  var revisionRequired = false;
+  try {
+    store.clear();
+  } catch (error) {
+    revisionRequired = error.code === 'CLEAR_REVISION_REQUIRED';
+  }
+  assert.strictEqual(revisionRequired, true, '清空必须要求明确修订号');
+  var cleared = store.clear(removed.revision);
+  assert.strictEqual(cleared.revision, 6);
+  assert.strictEqual(cleared.book.entries.length, 0);
+  assert.strictEqual(cleared.book.plans.length, 0);
+  ['a', 'b'].forEach(function (id) {
+    assert.ok(cleared.deletedEntries.indexOf(id) >= 0, '清空前已有的记录应变成墓碑');
+  });
+
+  var broken = storeAt('损坏');
+  fs.mkdirSync(path.dirname(broken.filePath), { recursive: true });
+  fs.writeFileSync(broken.filePath, '{坏数据', 'utf8');
+  var corrupError = null;
+  try {
+    broken.read();
+  } catch (error) {
+    corrupError = error;
+  }
+  assert.ok(corrupError && corrupError.code === 'BOOK_CORRUPT');
+  assert.strictEqual(corrupError.raw, '{坏数据');
+
+  var malformed = storeAt('坏记录');
+  fs.mkdirSync(path.dirname(malformed.filePath), { recursive: true });
+  fs.writeFileSync(malformed.filePath, JSON.stringify({
+    version: 1,
+    revision: 1,
+    book: {
+      v: 4,
+      entries: [
+        { id: 'bad', amount: -1, date: '2026-11-23', createdAt: 1 },
+        { id: 'bad', amount: 1, date: '2026-11-23', createdAt: 1 }
+      ],
+      plans: []
+    }
+  }), 'utf8');
+  var recordError = null;
+  try {
+    malformed.read();
+  } catch (error) {
+    recordError = error;
+  }
+  assert.ok(recordError && recordError.code === 'BOOK_CORRUPT', '坏记录不能被静默过滤');
+  assert.ok(recordError.raw.indexOf('"bad"') >= 0);
+
+  var invalidPatch = false;
+  try {
+    store.applyPatch({
+      entries: { add: [{ value: entry('bad', -1) }], update: [], remove: [] },
+      plans: { add: [], update: [], remove: [] }
+    });
+  } catch (error) {
+    invalidPatch = error.code === 'PATCH_INVALID';
+  }
+  assert.strictEqual(invalidPatch, true);
+
+  var roundedToZeroRejected = false;
+  try {
+    store.applyPatch({
+      entries: { add: [{ value: entry('tiny', 0.004) }], update: [], remove: [] },
+      plans: { add: [], update: [], remove: [] }
+    });
+  } catch (error) {
+    roundedToZeroRejected = error.code === 'PATCH_INVALID';
+  }
+  assert.strictEqual(roundedToZeroRejected, true, '四舍五入后为 0 的金额必须拒绝');
+
+  var badDate = entry('bad-date', 2);
+  badDate.date = ['2026-11-24'];
+  var badDateRejected = false;
+  try {
+    store.applyPatch({
+      entries: { add: [{ value: badDate }], update: [], remove: [] },
+      plans: { add: [], update: [], remove: [] }
+    });
+  } catch (error) {
+    badDateRejected = error.code === 'PATCH_INVALID';
+  }
+  assert.strictEqual(badDateRejected, true, '非字符串日期必须拒绝');
+
+  var badCategory = entry('bad-category', 2);
+  badCategory.category = ['food'];
+  var badCategoryRejected = false;
+  try {
+    store.applyPatch({
+      entries: { add: [{ value: badCategory }], update: [], remove: [] },
+      plans: { add: [], update: [], remove: [] }
+    });
+  } catch (error) {
+    badCategoryRejected = error.code === 'PATCH_INVALID';
+  }
+  assert.strictEqual(badCategoryRejected, true, '非字符串分类必须拒绝');
+
+  console.log('✓ 唯一账本：迁移、原子落盘、补丁合并、覆盖提示、删除防复活和清空冲突均通过');
+} finally {
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}

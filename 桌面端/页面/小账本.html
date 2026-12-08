@@ -1853,6 +1853,114 @@ html.is-mobile-app .topbar {
 .import-note:first-child { margin-top: 4px; }
 .import-note:last-child { margin-bottom: 4px; }
 
+.share-card { max-width: 500px; }
+.share-body { display: grid; gap: 12px; }
+.share-intro,
+.share-hint {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+}
+.share-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.share-status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.share-status.is-on::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.share-status.is-off::before { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.share-status code {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--glass-soft);
+  color: var(--text);
+  word-break: break-all;
+}
+.share-code-box {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+}
+.share-code-box span { color: var(--muted); font-size: var(--fs-xs); }
+.share-code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: .2em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.share-fields { display: grid; gap: 10px; }
+.share-field { display: grid; gap: 5px; }
+.share-field > span { color: var(--text-2); font-size: var(--fs-xs); }
+.share-field input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.share-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.share-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.share-summary div {
+  padding: 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+  text-align: center;
+}
+.share-summary b {
+  display: block;
+  font-size: var(--fs-lg);
+  font-variant-numeric: tabular-nums;
+}
+.share-summary span { color: var(--muted); font-size: var(--fs-2xs); }
+.share-actions,
+.share-foot-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.share-foot-actions { justify-content: flex-end; }
+.share-foot-actions:empty { display: none; }
+.share-device {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.share-device:first-of-type { border-top: 0; }
+.share-device span { color: var(--muted); font-size: var(--fs-xs); }
+
 .close-confirm-card { max-width: 460px; }
 .close-confirm-copy {
   margin: 2px 0 14px;
@@ -2722,6 +2830,11 @@ html.is-dark .field select { color-scheme: dark; }
   .ck-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
   .update-meta { grid-template-columns: 1fr; }
   .update-foot .btn { flex: 1 1 auto; }
+  .share-foot { flex-wrap: wrap; }
+  .share-foot .spacer { display: none; }
+  .share-foot-actions { width: 100%; }
+  .share-foot-actions .btn { flex: 1 1 auto; }
+  .share-code { font-size: 26px; }
   .close-confirm-card .modal-foot { flex-wrap: wrap; }
   .close-confirm-card .modal-foot .spacer { display: none; }
   .close-confirm-card .modal-foot > .btn:first-child { margin-right: auto; }
@@ -3147,6 +3260,7 @@ html.is-dark .field select { color-scheme: dark; }
         <div class="data-actions">
           <button type="button" class="btn btn-ghost btn-sm" id="btnExport">导出备份</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnImport">导入备份</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnShare" hidden>手机共用</button>
           <button type="button" class="btn btn-ghost btn-sm danger-text" id="btnClear">清空全部</button>
           <input type="file" id="importInput" accept="application/json,.json" hidden>
         </div>
@@ -3313,6 +3427,21 @@ html.is-dark .field select { color-scheme: dark; }
   </div>
 </div>
 
+<div class="modal" id="shareModal" hidden>
+  <div class="modal-card share-card" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="modal-head">
+      <h2 id="shareModalTitle">手机共用</h2>
+      <button type="button" class="icon-btn" data-share-close aria-label="关闭">&times;</button>
+    </div>
+    <div class="modal-body share-body" id="shareModalBody"></div>
+    <div class="modal-foot share-foot">
+      <button type="button" class="btn btn-ghost" data-share-close>关闭</button>
+      <div class="spacer"></div>
+      <div class="share-foot-actions" id="shareModalActions"></div>
+    </div>
+  </div>
+</div>
+
 <!-- 软件更新：Windows 桌面版和 Android 手机版共用 -->
 <div class="modal" id="updateModal" hidden>
   <div class="modal-card update-card" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
@@ -3469,6 +3598,9 @@ html.is-dark .field select { color-scheme: dark; }
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_PLAN_TEXT = 100;
+  var COMPUTER_SHARE_PORT = 47831;
+  var SYNC_CONFIG_KEY = STORE_KEY + '_computer_share';
+  var SYNC_CACHE_KEY = STORE_KEY + '_computer_cache';
   var RANGE_TEXT = { month: '本月', '7': '近 7 天', '30': '近 30 天', all: '全部', custom: '自定义范围' };
   var SOUND_PRESET_IDS = ['chime', 'wood', 'star'];
   var SOUND_PRESET_NAMES = { chime: '风铃', wood: '木琴', star: '星光' };
@@ -3620,6 +3752,22 @@ html.is-dark .field select { color-scheme: dark; }
   var pendingImport = null;           // 已预览、尚未确认写入的导入计划
   var entryDatePinned = false;        // 用户手动选了历史日期后，跨零点不自动改
   var monthPinned = false;            // 用户手动翻到历史月份后，跨月不自动改
+  var storageMode = 'local';          // local、desktop、remote
+  var remoteConfig = null;            // 手机连接的电脑地址与设备令牌
+  var remoteOnline = true;            // 手机连接是否可用
+  var lastKnownRevision = 0;
+  var saveInFlight = false;
+  var syncPollTimer = null;
+  var desktopRefreshPending = false;
+  var desktopChangesBound = false;
+  var remotePollInFlight = false;
+  var editorBaseId = '';
+  var editorRemoteChanged = false;
+  var shareUiState = null;
+  var pendingPairing = null;
+  var pairingBusy = false;
+  var syncStartupMessage = '';
+  var shareUiBound = false;
 
   // 统一签到日期：只认 YYYY-MM-DD，去重后升序 —— "同一天只算一次"从数据层保证
   function normalizeCheckins(list) {
@@ -3674,13 +3822,76 @@ html.is-dark .field select { color-scheme: dark; }
     return out;
   }
 
-  function load() {
+  // 旧 localStorage 账本进入电脑唯一账本前，先按页面现有规则修正日期字段。
+  // 这里宁可锁定并保留原始数据，也不让存储层静默丢掉无法识别的记录。
+  function prepareLegacyBookForStorage(rawBook) {
+    if (!rawBook || typeof rawBook !== 'object' || Array.isArray(rawBook) ||
+        !Array.isArray(rawBook.entries)) {
+      throw new Error('旧账本结构不完整');
+    }
+    var today = todayISO();
+    var seen = Object.create(null);
+    var entries = [];
+    rawBook.entries.forEach(function (raw, index) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('第 ' + (index + 1) + ' 条记录格式不正确');
+      }
+      var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
+      var amount = Number(raw.amount);
+      if (!id || id.length > 200 || !isFinite(amount) || amount <= 0 || amount > 1000000) {
+        throw new Error('第 ' + (index + 1) + ' 条记录内容不完整');
+      }
+      if (seen[id]) throw new Error('第 ' + (index + 1) + ' 条记录 ID 重复');
+      seen[id] = true;
+
+      var parsed = parseEntryDate(raw.date);
+      var date = '';
+      if (parsed.ok) date = parsed.date;
+      else if (parsed.reason === 'missing') date = today;
+      else throw new Error('第 ' + (index + 1) + ' 条记录日期无法识别');
+
+      var time = String(raw.time == null ? '' : raw.time).trim();
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
+      var createdAt = Number(raw.createdAt);
+      if (!isFinite(createdAt) || createdAt <= 0) createdAt = Date.now();
+      var entry = {
+        id: id,
+        amount: Math.round(amount * 100) / 100,
+        merchant: String(raw.merchant == null ? '' : raw.merchant).trim().slice(0, 200),
+        date: date,
+        time: time,
+        category: Object.prototype.hasOwnProperty.call(CAT_MAP, raw.category) ? raw.category : 'other',
+        note: String(raw.note == null ? '' : raw.note).trim().slice(0, 200),
+        source: 'manual',
+        edited: !!raw.edited,
+        createdAt: createdAt
+      };
+      if (raw.thumb !== undefined && raw.thumb !== null && String(raw.thumb)) {
+        entry.thumb = String(raw.thumb);
+      }
+      entries.push(entry);
+    });
+    return {
+      v: 4,
+      entries: entries,
+      checkins: [],
+      plans: normalizePlans(rawBook.plans)
+    };
+  }
+
+  function loadLocalBook() {
     var migrated = false;
     var raw = '';
     try {
       raw = localStorage.getItem(STORE_KEY) || '';
       lastSavedRaw = raw;
-      if (!raw) return;
+      if (!raw) {
+        state.entries = [];
+        state.plans = [];
+        bookLocked = false;
+        recoveryRaw = '';
+        return;
+      }
     } catch (e) {
       console.warn('读取本地存储失败', e);
       bookLocked = true;
@@ -3736,6 +3947,408 @@ html.is-dark .field select { color-scheme: dark; }
     if (migrated) save();
   }
 
+  function lockBook(message, raw) {
+    bookLocked = true;
+    recoveryRaw = raw || '';
+    state.entries = [];
+    state.plans = [];
+    lastSavedRaw = null;
+    if (raw) {
+      try { localStorage.setItem(RECOVERY_KEY, raw); } catch (error) { /* 保留原始数据 */ }
+    }
+    if (el.storeNote) {
+      el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
+      el.storeNote.style.color = 'var(--danger)';
+    }
+    toast(message || '账本读取异常，已禁止覆盖；请先导出原始数据', 'bad', {
+      label: '导出原始数据',
+      onClick: exportData
+    });
+  }
+
+  function applyLoadedBook(book, revision, raw) {
+    var previousEditingId = state.editingId;
+    var previousEditingEntry = previousEditingId
+      ? state.entries.filter(function (entry) { return entry.id === previousEditingId; })[0]
+      : null;
+    state.entries = Array.isArray(book && book.entries) ? book.entries : [];
+    state.plans = normalizePlans(book && book.plans);
+    lastKnownRevision = Number(revision) || lastKnownRevision;
+    lastSavedRaw = raw || JSON.stringify({
+      v: 4,
+      entries: state.entries,
+      checkins: checkinDates(),
+      plans: state.plans
+    });
+
+    if (previousEditingId) {
+      var nextEditingEntry = state.entries.filter(function (entry) {
+        return entry.id === previousEditingId;
+      })[0];
+      if (!nextEditingEntry) {
+        closeEditor();
+        toast('正在编辑的记录已在另一台设备删除，未恢复该记录', 'warn');
+      } else if (previousEditingEntry &&
+          JSON.stringify(previousEditingEntry) !== JSON.stringify(nextEditingEntry)) {
+        editorRemoteChanged = true;
+      }
+    }
+  }
+
+  function lastBookForPatch() {
+    try {
+      var parsed = lastSavedRaw ? JSON.parse(lastSavedRaw) : null;
+      if (parsed && Array.isArray(parsed.entries) && Array.isArray(parsed.plans)) return parsed;
+    } catch (error) { /* 下面用空账本兜底 */ }
+    return { v: 4, entries: [], plans: [] };
+  }
+
+  function indexRecords(list) {
+    var map = Object.create(null);
+    (Array.isArray(list) ? list : []).forEach(function (record) {
+      if (record && record.id !== undefined && record.id !== null) {
+        map[String(record.id)] = record;
+      }
+    });
+    return map;
+  }
+
+  function indexIds(list) {
+    var map = Object.create(null);
+    (Array.isArray(list) ? list : []).forEach(function (id) {
+      if (id !== undefined && id !== null) map[String(id)] = true;
+    });
+    return map;
+  }
+
+  function buildRecordPatch(baseList, nextList) {
+    var base = indexRecords(baseList);
+    var next = indexRecords(nextList);
+    var patch = { add: [], update: [], remove: [] };
+    (Array.isArray(nextList) ? nextList : []).forEach(function (record) {
+      if (!record || record.id === undefined || record.id === null) return;
+      var id = String(record.id);
+      if (!base[id]) {
+        patch.add.push({ value: record });
+        return;
+      }
+      var previous = JSON.stringify(base[id]);
+      if (previous !== JSON.stringify(record)) {
+        patch.update.push({ id: id, value: record, baseHash: previous });
+      }
+    });
+    Object.keys(base).forEach(function (id) {
+      if (!next[id]) {
+        patch.remove.push({ id: id, baseHash: JSON.stringify(base[id]) });
+      }
+    });
+    return patch;
+  }
+
+  function buildBookPatch(baseBook, nextBook) {
+    return {
+      entries: buildRecordPatch(baseBook && baseBook.entries, nextBook && nextBook.entries),
+      plans: buildRecordPatch(baseBook && baseBook.plans, nextBook && nextBook.plans)
+    };
+  }
+
+  function recordSignature(record, kind) {
+    if (!record || record.id === undefined || record.id === null) return '';
+    if (kind === 'plan') {
+      return JSON.stringify([
+        String(record.id),
+        String(record.text == null ? '' : record.text),
+        record.done === true,
+        Number(record.createdAt) || 0,
+        record.completedAt == null ? 0 : Number(record.completedAt) || 0
+      ]);
+    }
+    return JSON.stringify([
+      String(record.id),
+      Math.round((Number(record.amount) || 0) * 100) / 100,
+      String(record.merchant == null ? '' : record.merchant),
+      String(record.date == null ? '' : record.date),
+      String(record.time == null ? '' : record.time),
+      String(record.category == null ? 'other' : record.category),
+      String(record.note == null ? '' : record.note),
+      record.edited === true,
+      Number(record.createdAt) || 0,
+      String(record.thumb == null ? '' : record.thumb)
+    ]);
+  }
+
+  function patchMatchesRemoteBook(book, patch) {
+    var entries = indexRecords(book && book.entries);
+    var plans = indexRecords(book && book.plans);
+    var sides = [
+      { kind: 'entry', operations: patch && patch.entries, current: entries },
+      { kind: 'plan', operations: patch && patch.plans, current: plans }
+    ];
+    return sides.every(function (side) {
+      var operations = side.operations || { add: [], update: [], remove: [] };
+      var matches = true;
+      (operations.add || []).concat(operations.update || []).forEach(function (item) {
+        var record = item && item.value;
+        var current = record && side.current[String(record.id)];
+        if (!current || recordSignature(current, side.kind) !== recordSignature(record, side.kind)) {
+          matches = false;
+        }
+      });
+      (operations.remove || []).forEach(function (item) {
+        if (item && item.id !== undefined && side.current[String(item.id)]) matches = false;
+      });
+      return matches;
+    });
+  }
+
+  function patchIsEmpty(patch) {
+    var sides = [patch && patch.entries, patch && patch.plans];
+    return sides.every(function (side) {
+      return !side || (!side.add.length && !side.update.length && !side.remove.length);
+    });
+  }
+
+  function notifyPatchEffects(effects) {
+    if (!effects) return;
+    if (effects.overwritten && effects.overwritten.length) {
+      toast('另一台设备也改过同一记录，这次保存已按最后修改生效', 'warn');
+    }
+    if (effects.missing && effects.missing.length) {
+      toast('有记录已在另一台设备删除，编辑未让它恢复', 'warn');
+    }
+  }
+
+  function settleResult(result, callback) {
+    if (result && typeof result.then === 'function') {
+      return result.then(callback);
+    }
+    return callback(result);
+  }
+
+  function readRemoteConfig() {
+    try {
+      var raw = localStorage.getItem(SYNC_CONFIG_KEY);
+      if (!raw) return null;
+      var config = JSON.parse(raw);
+      if (!config || !config.url || !config.token || !config.serverId) return null;
+      var normalized = normalizeComputerAddress(config.url);
+      if (!normalized) return null;
+      return {
+        url: normalized.url,
+        token: String(config.token),
+        serverId: String(config.serverId),
+        serverName: String(config.serverName || '电脑小账本')
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function persistRemoteConfig(config) {
+    try {
+      if (config) localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(config));
+      else localStorage.removeItem(SYNC_CONFIG_KEY);
+    } catch (error) { /* 连接失败时仍可本次使用 */ }
+  }
+
+  function writeRemoteCache(book, revision) {
+    try {
+      localStorage.setItem(SYNC_CACHE_KEY, JSON.stringify({
+        revision: Number(revision) || 0,
+        book: book,
+        savedAt: Date.now()
+      }));
+    } catch (error) { /* 缓存失败不影响连接 */ }
+  }
+
+  function readRemoteCache() {
+    try {
+      var raw = localStorage.getItem(SYNC_CACHE_KEY);
+      var cached = raw ? JSON.parse(raw) : null;
+      if (!cached || !cached.book || !Array.isArray(cached.book.entries)) return null;
+      return cached;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function parseRemoteResponse(response) {
+    if (!response) return { status: 0, data: {} };
+    var data = response.data;
+    if (typeof data === 'string' && data) {
+      try { data = JSON.parse(data); } catch (error) { /* 保留文本 */ }
+    }
+    return {
+      status: Number(response.status) || 0,
+      data: data && typeof data === 'object' ? data : {}
+    };
+  }
+
+  function remoteRequest(pathname, method, body, overrideConfig) {
+    var config = overrideConfig || remoteConfig;
+    if (!config || !config.url) return Promise.reject(new Error('尚未连接电脑'));
+    var url = config.url + pathname;
+    var headers = { Accept: 'application/json' };
+    if (body !== undefined && body !== null) headers['Content-Type'] = 'application/json';
+    if (config.token) headers.Authorization = 'Bearer ' + config.token;
+    var plugins = nativePlugins();
+    if (plugins && plugins.CapacitorHttp && typeof plugins.CapacitorHttp.request === 'function') {
+      return plugins.CapacitorHttp.request({
+        url: url,
+        method: method || 'GET',
+        headers: headers,
+        data: body === undefined ? undefined : body,
+        responseType: 'json',
+        connectTimeout: 4000,
+        readTimeout: 8000,
+        disableRedirects: true
+      }).then(parseRemoteResponse);
+    }
+    return fetch(url, {
+      method: method || 'GET',
+      headers: headers,
+      body: body === undefined || body === null ? undefined : JSON.stringify(body),
+      cache: 'no-store'
+    }).then(function (response) {
+      if (response.status === 204) return { status: 204, data: {} };
+      return response.text().then(function (text) {
+        var data = {};
+        if (text) {
+          try { data = JSON.parse(text); } catch (error) { data = { message: text }; }
+        }
+        return { status: response.status, data: data };
+      });
+    });
+  }
+
+  function updateRemoteConnection(online, message) {
+    var wasOnline = remoteOnline;
+    remoteOnline = !!online;
+    updateSyncNotes();
+    if (!online && wasOnline && message) toast(message, 'warn');
+  }
+
+  async function refreshDesktopBook() {
+    if (!desktopBridge || !desktopBridge.getBook) return;
+    var result = await desktopBridge.getBook();
+    if (!result || !result.ok) {
+      toast(result && result.message ? result.message : '电脑账本读取失败', 'bad');
+      return;
+    }
+    if (!result.exists || Number(result.revision) <= lastKnownRevision) return;
+    if (saveInFlight) {
+      desktopRefreshPending = true;
+      return;
+    }
+    applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
+    renderAll();
+    updateSyncNotes();
+  }
+
+  function bindDesktopBookEvents() {
+    if (desktopChangesBound || !desktopBridge || !desktopBridge.onBookChanged) return;
+    desktopChangesBound = true;
+    desktopBridge.onBookChanged(function (info) {
+      if (!info || Number(info.revision) <= lastKnownRevision) return;
+      if (saveInFlight) {
+        desktopRefreshPending = true;
+        return;
+      }
+      refreshDesktopBook().catch(function () {});
+    });
+  }
+
+  async function loadDesktopBook() {
+    storageMode = 'desktop';
+    var result;
+    try {
+      result = await desktopBridge.getBook();
+    } catch (error) {
+      lockBook('无法读取电脑账本：' + (error && error.message ? error.message : '未知错误'), '');
+      return;
+    }
+    if (!result || !result.ok) {
+      lockBook(result && result.message ? result.message : '电脑账本读取失败', result && result.raw);
+      return;
+    }
+    if (result.exists) {
+      applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
+      bindDesktopBookEvents();
+      updateSyncNotes();
+      return;
+    }
+
+    var raw = '';
+    try {
+      raw = localStorage.getItem(STORE_KEY) || '';
+    } catch (error) {
+      lockBook('当前系统不允许读取旧账本，未创建新的空账本', '');
+      return;
+    }
+    var legacyBook = { v: 4, entries: [], checkins: [], plans: [] };
+    if (raw) {
+      try {
+        legacyBook = prepareLegacyBookForStorage(JSON.parse(raw));
+      } catch (error) {
+        lockBook('旧账本读取异常，未创建新的空账本：' +
+          (error && error.message ? error.message : '未知错误') + '；请先导出原始数据', raw);
+        return;
+      }
+    }
+    var initialized;
+    try {
+      initialized = await desktopBridge.initializeBook(legacyBook);
+    } catch (error) {
+      initialized = {
+        ok: false,
+        message: error && error.message ? error.message : '账本初始化失败'
+      };
+    }
+    if (!initialized || !initialized.ok) {
+      lockBook(initialized && initialized.message ? initialized.message : '账本初始化失败', raw);
+      return;
+    }
+    applyLoadedBook(initialized.book, initialized.revision, JSON.stringify(initialized.book));
+    bindDesktopBookEvents();
+    updateSyncNotes();
+  }
+
+  async function loadRemoteBook(config) {
+    remoteConfig = config;
+    storageMode = 'remote';
+    remoteOnline = false;
+    try {
+      var response = await remoteRequest('/api/book?since=0', 'GET', undefined, config);
+      if (response.status === 200 && response.data.book) {
+        applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
+        updateRemoteConnection(true);
+        writeRemoteCache(response.data.book, response.data.revision);
+      } else if (response.status === 401) {
+        throw new Error('电脑已取消这台手机的配对');
+      } else {
+        throw new Error(response.data && response.data.message ? response.data.message : '电脑没有返回账本');
+      }
+    } catch (error) {
+      var cached = readRemoteCache();
+      if (cached) {
+        applyLoadedBook(cached.book, cached.revision, JSON.stringify(cached.book));
+      }
+      updateRemoteConnection(false);
+      setSyncStartupMessage(error && error.message ? error.message : '无法连接电脑');
+    }
+    startRemotePolling();
+    updateSyncNotes();
+  }
+
+  function load() {
+    if (desktopBridge && desktopBridge.getBook) return loadDesktopBook();
+    var config = readRemoteConfig();
+    if (config && nativePlugins()) return loadRemoteBook(config);
+    loadLocalBook();
+    updateSyncNotes();
+    return undefined;
+  }
+
   function serializeBook() {
     return JSON.stringify({ v: 4, entries: state.entries, checkins: checkinDates(), plans: state.plans });
   }
@@ -3750,7 +4363,7 @@ html.is-dark .field select { color-scheme: dark; }
     });
   }
 
-  function save() {
+  function saveLocal() {
     if (bookLocked) {
       toast('账本仍处于保护锁定状态，未写入；请先导出原始数据', 'bad');
       return false;
@@ -3792,6 +4405,169 @@ html.is-dark .field select { color-scheme: dark; }
       toast('本地存储已满，建议先导出备份再清理旧记录', 'bad');
       return false;
     }
+  }
+
+  function beginSharedSave() {
+    if (bookLocked) {
+      toast('账本仍处于保护锁定状态，未写入；请先导出原始数据', 'bad');
+      return false;
+    }
+    if (saveInFlight) {
+      toast('正在保存上一笔，请稍候', 'warn');
+      return false;
+    }
+    saveInFlight = true;
+    return true;
+  }
+
+  function finishSharedSave(result) {
+    saveInFlight = false;
+    if (desktopRefreshPending) {
+      desktopRefreshPending = false;
+      setTimeout(function () {
+        refreshDesktopBook().catch(function () {});
+      }, 0);
+    }
+    updateSyncNotes();
+    return result;
+  }
+
+  function saveDesktop() {
+    if (!beginSharedSave()) return Promise.resolve(false);
+    var baseBook = lastBookForPatch();
+    var nextBook = JSON.parse(serializeBook());
+    var patch = buildBookPatch(baseBook, nextBook);
+    if (patchIsEmpty(patch)) return Promise.resolve(finishSharedSave(true));
+    return Promise.resolve(desktopBridge.applyBookPatch(patch)).then(function (result) {
+      if (!result || !result.ok) {
+        if (result && result.code === 'BOOK_CORRUPT') {
+          lockBook(result.message || '电脑账本损坏，已停止写入', result.raw);
+        } else {
+          toast(result && result.message ? result.message : '电脑账本保存失败', 'bad');
+        }
+        return false;
+      }
+      applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
+      notifyPatchEffects(result.effects);
+      return true;
+    }).catch(function (error) {
+      toast('电脑账本保存失败：' + (error && error.message ? error.message : '未知错误'), 'bad');
+      return false;
+    }).then(finishSharedSave);
+  }
+
+  function saveRemote() {
+    if (!beginSharedSave()) return Promise.resolve(false);
+    if (!remoteOnline) {
+      toast('电脑连接已断开，这次没有保存；请确认电脑开机并重试', 'bad');
+      return Promise.resolve(finishSharedSave(false));
+    }
+    var baseBook = lastBookForPatch();
+    var nextBook = JSON.parse(serializeBook());
+    var patch = buildBookPatch(baseBook, nextBook);
+    if (patchIsEmpty(patch)) return Promise.resolve(finishSharedSave(true));
+    return remoteRequest('/api/book/apply', 'POST', { patch: patch }).then(function (response) {
+      if (response.status === 401) {
+        updateRemoteConnection(false);
+        toast('电脑已取消这台手机的配对，请重新连接', 'bad');
+        return false;
+      }
+      if (response.status !== 200 || !response.data || !response.data.book) {
+        throw new Error(response.data && response.data.message
+          ? response.data.message
+          : '电脑没有确认保存');
+      }
+      updateRemoteConnection(true);
+      applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
+      writeRemoteCache(response.data.book, response.data.revision);
+      notifyPatchEffects(response.data.effects);
+      return true;
+    }).catch(async function (error) {
+      // 写入可能已经成功，只是响应丢失。先对账，确认服务器上已有这次修改就按成功处理，避免重复记账。
+      try {
+        var latest = await remoteRequest('/api/book?since=0');
+        if (latest.status === 401) {
+          updateRemoteConnection(false);
+          toast('电脑已取消这台手机的配对，请重新连接', 'bad');
+          return false;
+        }
+        if (latest.status === 200 && latest.data && latest.data.book &&
+            patchMatchesRemoteBook(latest.data.book, patch)) {
+          updateRemoteConnection(true);
+          applyLoadedBook(latest.data.book, latest.data.revision, JSON.stringify(latest.data.book));
+          writeRemoteCache(latest.data.book, latest.data.revision);
+          toast('电脑已保存成功，连接刚刚恢复', 'warn');
+          return true;
+        }
+        updateRemoteConnection(true);
+        toast('电脑连接已恢复，但这次保存没有落盘；请重试', 'bad');
+        return false;
+      } catch (verifyError) {
+        updateRemoteConnection(false, '电脑连接中断，无法确认这次保存；请确认电脑开着并在同一 Wi-Fi');
+        return false;
+      }
+    }).then(finishSharedSave);
+  }
+
+  function save() {
+    if (storageMode === 'desktop') return saveDesktop();
+    if (storageMode === 'remote') return saveRemote();
+    return saveLocal();
+  }
+
+  function clearSharedBook() {
+    if (storageMode === 'local') return undefined;
+    if (!beginSharedSave()) return Promise.resolve(false);
+    var operation;
+    if (storageMode === 'desktop') {
+      operation = Promise.resolve(desktopBridge.clearBook(lastKnownRevision));
+    } else {
+      operation = remoteRequest('/api/book/clear', 'POST', {
+        expectedRevision: lastKnownRevision
+      }).then(function (response) {
+        if (response.status === 409) {
+          return {
+            ok: false,
+            code: 'BOOK_STALE',
+            revision: response.data.revision,
+            book: response.data.book
+          };
+        }
+        if (response.status === 401) {
+          updateRemoteConnection(false);
+          return { ok: false, code: 'UNAUTHORIZED', message: '电脑已取消这台手机的配对' };
+        }
+        if (response.status !== 200 || !response.data || !response.data.book) {
+          return {
+            ok: false,
+            message: response.data && response.data.message
+              ? response.data.message
+              : '电脑没有确认清空'
+          };
+        }
+        updateRemoteConnection(true);
+        return Object.assign({ ok: true }, response.data);
+      });
+    }
+    return operation.then(function (result) {
+      if (!result || !result.ok) {
+        if (result && result.code === 'BOOK_STALE' && result.book) {
+          applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
+          renderAll();
+          toast('另一台设备刚更新过账本，为安全起见没有清空；请确认后再试', 'warn');
+        } else {
+          toast(result && result.message ? result.message : '清空失败', 'bad');
+        }
+        return false;
+      }
+      applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
+      if (storageMode === 'remote') writeRemoteCache(result.book, result.revision);
+      return true;
+    }).catch(function (error) {
+      if (storageMode === 'remote') updateRemoteConnection(false);
+      toast('清空失败：' + (error && error.message ? error.message : '未知错误'), 'bad');
+      return false;
+    }).then(finishSharedSave);
   }
 
   // 旧版本条目里存过截图缩略图，这里按时间从旧到新释放
@@ -3932,6 +4708,11 @@ html.is-dark .field select { color-scheme: dark; }
     el.storeNote = $('#storeNote');
     el.dataNote = $('#dataNote');
     el.helpDataNote = $('#helpDataNote');
+    el.btnShare = $('#btnShare');
+    el.shareModal = $('#shareModal');
+    el.shareModalTitle = $('#shareModalTitle');
+    el.shareModalBody = $('#shareModalBody');
+    el.shareModalActions = $('#shareModalActions');
     el.btnUpdate = $('#btnUpdate');
     el.updateDot = $('#updateDot');
     el.updateModal = $('#updateModal');
@@ -6113,14 +6894,17 @@ html.is-dark .field select { color-scheme: dark; }
   function commitPlanState(nextPlans, successMsg) {
     var before = state.plans;
     state.plans = nextPlans;
-    if (!save()) {
-      state.plans = before;
+    function finish(ok) {
+      if (!ok) {
+        state.plans = before;
+        renderPlans();
+        return false;
+      }
       renderPlans();
-      return false;
+      if (successMsg) toast(successMsg);
+      return true;
     }
-    renderPlans();
-    if (successMsg) toast(successMsg);
-    return true;
+    return settleResult(save(), finish);
   }
 
   function addPlan(rawText) {
@@ -6137,18 +6921,20 @@ html.is-dark .field select { color-scheme: dark; }
       createdAt: Date.now(),
       completedAt: null
     };
-    var ok = commitPlanState([plan].concat(state.plans), '已添加计划');
-    if (ok) {
-      setPlanTip('');
-      if (el.planInput) {
-        el.planInput.value = '';
-        el.planInput.focus();
+    var result = commitPlanState([plan].concat(state.plans), '已添加计划');
+    return settleResult(result, function (ok) {
+      if (ok) {
+        setPlanTip('');
+        if (el.planInput) {
+          el.planInput.value = '';
+          el.planInput.focus();
+        }
+      } else {
+        setPlanTip('计划未保存，请检查电脑连接或本机存储后重试', 'bad');
+        if (el.planInput) el.planInput.focus();
       }
-    } else {
-      setPlanTip('计划未保存，请检查浏览器存储后重试', 'bad');
-      if (el.planInput) el.planInput.focus();
-    }
-    return ok;
+      return ok;
+    });
   }
 
   function setPlanDone(id, done) {
@@ -6169,12 +6955,14 @@ html.is-dark .field select { color-scheme: dark; }
       createdAt: old.createdAt,
       completedAt: nextDone ? Date.now() : null
     };
-    var ok = commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
-    if (ok && nextDone) {
-      markPlanJustCompleted(id);
-      playCompletionSound();
-    }
-    return ok;
+    var result = commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
+    return settleResult(result, function (ok) {
+      if (ok && nextDone) {
+        markPlanJustCompleted(id);
+        playCompletionSound();
+      }
+      return ok;
+    });
   }
 
   function removePlan(id) {
@@ -6663,7 +7451,7 @@ html.is-dark .field select { color-scheme: dark; }
     el.amountEq.hidden = false;
   }
 
-  function saveEntry() {
+  async function saveEntry() {
     var check = calcAmount(el.entryAmount ? el.entryAmount.value : '');
     if (!check.ok) {
       setEntryTip(check.reason === 'empty'
@@ -6707,8 +7495,8 @@ html.is-dark .field select { color-scheme: dark; }
     lastAddedId = newId;
     setTimeout(function () { if (lastAddedId === newId) lastAddedId = ''; }, 1200);
 
-    if (!save()) {
-      state.entries.pop();                // 存储失败就不要留下"幽灵记录"
+    if (!await save()) {
+      state.entries = state.entries.filter(function (entry) { return entry.id !== newId; });
       renderAll();
       return;
     }
@@ -6746,6 +7534,8 @@ html.is-dark .field select { color-scheme: dark; }
     var entry = state.entries.filter(function (e) { return e.id === id; })[0];
     if (!entry) return;
     state.editingId = id;
+    editorBaseId = id;
+    editorRemoteChanged = false;
 
     el.mCategory.innerHTML = catOptions(entry.category);
     syncCategoryDisplay();
@@ -6764,9 +7554,11 @@ html.is-dark .field select { color-scheme: dark; }
     closeTimePop(false);
     el.modal.hidden = true;
     state.editingId = null;
+    editorBaseId = '';
+    editorRemoteChanged = false;
   }
 
-  function saveEditor() {
+  async function saveEditor() {
     var id = state.editingId;
     var entry = state.entries.filter(function (e) { return e.id === id; })[0];
     if (!entry) { closeEditor(); return; }
@@ -6793,10 +7585,6 @@ html.is-dark .field select { color-scheme: dark; }
     }
 
     var snapshot = JSON.parse(JSON.stringify(entry));
-    var index = -1;
-    for (var i = 0; i < state.entries.length; i++) {
-      if (state.entries[i].id === id) { index = i; break; }
-    }
 
     entry.amount = Math.round(check.value * 100) / 100;
     entry.note = (el.mNote.value || '').trim();
@@ -6805,17 +7593,31 @@ html.is-dark .field select { color-scheme: dark; }
     entry.category = el.mCategory.value || 'other';
     entry.edited = true;
 
-    if (!save()) {
+    if (!await save()) {
       // 存储失败不关闭弹窗：内存记录回滚，输入内容保留，方便清理空间后重试。
-      if (index >= 0) state.entries[index] = snapshot;
+      state.entries = state.entries.map(function (item) {
+        return item.id === id ? snapshot : item;
+      });
       return;
     }
+    var exists = state.entries.some(function (item) { return item.id === id; });
+    if (!exists) {
+      closeEditor();
+      renderAll();
+      toast('这条记录已在另一台设备删除，编辑没有让它恢复', 'warn');
+      return;
+    }
+    var remoteChanged = editorRemoteChanged;
     closeEditor();
     renderAll();
+    if (remoteChanged) {
+      toast('这条记录同时被另一台设备改过，这次保存已按最后修改生效', 'warn');
+      return;
+    }
     toast('已保存修改');
   }
 
-  function deleteEntry() {
+  async function deleteEntry() {
     var id = state.editingId;
     if (!id) return;
     var entry = state.entries.filter(function (e) { return e.id === id; })[0];
@@ -6824,9 +7626,12 @@ html.is-dark .field select { color-scheme: dark; }
     if (!window.confirm('确定删除这条记录？\n' + entry.date + ' ' + title + ' ' + money(entry.amount))) return;
 
     var snapshot = JSON.parse(JSON.stringify(entry));
+    var index = state.entries.indexOf(entry);
     state.entries = state.entries.filter(function (e) { return e.id !== id; });
-    if (!save()) {
-      state.entries.push(snapshot);
+    if (!await save()) {
+      if (!state.entries.some(function (e) { return e.id === snapshot.id; })) {
+        state.entries.splice(Math.max(0, Math.min(index, state.entries.length)), 0, snapshot);
+      }
       renderAll();
       return;
     }
@@ -6834,7 +7639,7 @@ html.is-dark .field select { color-scheme: dark; }
     renderAll();
     toast('已删除 ' + money(snapshot.amount), '', {
       label: '撤销',
-      onClick: function () {
+      onClick: async function () {
         // 撤销前再查一次 id，避免等待期间又导入/新建了同 id 的记录
         var exists = state.entries.some(function (e) { return e.id === snapshot.id; });
         if (exists) {
@@ -6842,7 +7647,7 @@ html.is-dark .field select { color-scheme: dark; }
           return;
         }
         state.entries.push(snapshot);
-        if (!save()) {
+        if (!await save()) {
           state.entries.pop();
           return;
         }
@@ -7128,7 +7933,7 @@ html.is-dark .field select { color-scheme: dark; }
     pendingImport = null;
   }
 
-  function runImport() {
+  async function runImport() {
     var plan = pendingImport;
     if (!plan) return;
     if (plan.raw !== lastSavedRaw) {
@@ -7142,7 +7947,7 @@ html.is-dark .field select { color-scheme: dark; }
     var r = plan.report;
     state.entries = state.entries.concat(plan.entries);
     state.plans = state.plans.concat(plan.plans);
-    if (!save()) {
+    if (!await save()) {
       state.entries = beforeEntries;
       state.plans = beforePlans;
       renderAll();
@@ -7365,7 +8170,7 @@ html.is-dark .field select { color-scheme: dark; }
       }
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
       if (e.key === '/' && el.modal.hidden && el.importModal.hidden &&
-          el.updateModal.hidden && el.closeConfirmModal.hidden &&
+          el.updateModal.hidden && el.shareModal.hidden && el.closeConfirmModal.hidden &&
           (!el.settingsPop || el.settingsPop.hidden) &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
         e.preventDefault();
@@ -7375,6 +8180,7 @@ html.is-dark .field select { color-scheme: dark; }
       if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
       if (e.key === 'Escape' && !el.importModal.hidden) closeImport();
       if (e.key === 'Escape' && !el.updateModal.hidden) closeUpdateModal();
+      if (e.key === 'Escape' && !el.shareModal.hidden) closeShareModal(true);
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
     });
     el.mSave.addEventListener('click', saveEditor);
@@ -7397,7 +8203,7 @@ html.is-dark .field select { color-scheme: dark; }
     el.importModal.addEventListener('click', function (e) {
       if (e.target === el.importModal) closeImport();
     });
-    $('#btnClear').addEventListener('click', function () {
+    $('#btnClear').addEventListener('click', async function () {
       if (!state.entries.length && !state.plans.length) {
         toast('数据已经是空的了');
         return;
@@ -7405,11 +8211,19 @@ html.is-dark .field select { color-scheme: dark; }
       var ok = window.confirm('确定清空全部 ' + state.entries.length + ' 条记录和 ' +
         state.plans.length + ' 项计划？\n此操作不可恢复，建议先导出备份。');
       if (!ok) return;
+      if (storageMode !== 'local') {
+        var cleared = await clearSharedBook();
+        if (cleared) {
+          renderAll();
+          toast('已清空账目、签到与计划');
+        }
+        return;
+      }
       var beforeEntries = state.entries;
       var beforePlans = state.plans;
       state.entries = [];
       state.plans = [];
-      if (!save()) {
+      if (!await save()) {
         state.entries = beforeEntries;
         state.plans = beforePlans;
         renderAll();
@@ -7884,6 +8698,625 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   /* ------------------------------------------------------------------ *
+   * 手机与电脑共用同一份账本
+   * ------------------------------------------------------------------ */
+
+  var shareFocusBefore = null;
+
+  function setSyncStartupMessage(message) {
+    syncStartupMessage = String(message || '');
+  }
+
+  function isPrivateShareHost(host) {
+    var parts = String(host || '').split('.').map(Number);
+    if (parts.length !== 4 || parts.some(function (part) {
+      return !isFinite(part) || part < 0 || part > 255;
+    })) return false;
+    return parts[0] === 10 ||
+      (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+      (parts[0] === 192 && parts[1] === 168) ||
+      (parts[0] === 169 && parts[1] === 254);
+  }
+
+  function normalizeComputerAddress(raw) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text) return null;
+    if (!/^https?:\/\//i.test(text)) text = 'http://' + text;
+    if (!/^http:\/\//i.test(text)) return null;
+    var match = text.match(/^http:\/\/(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\/?$/i);
+    if (!match || !isPrivateShareHost(match[1])) return null;
+    var port = match[2] ? Number(match[2]) : COMPUTER_SHARE_PORT;
+    if (!isFinite(port) || port < 1 || port > 65535) return null;
+    return {
+      url: 'http://' + match[1] + ':' + Math.floor(port),
+      host: match[1],
+      port: Math.floor(port)
+    };
+  }
+
+  function startRemotePolling() {
+    stopRemotePolling();
+    if (storageMode !== 'remote' || !remoteConfig) return;
+    syncPollTimer = setInterval(function () {
+      pollRemoteBook();
+    }, 2000);
+  }
+
+  function stopRemotePolling() {
+    if (syncPollTimer) clearInterval(syncPollTimer);
+    syncPollTimer = null;
+  }
+
+  async function pollRemoteBook() {
+    if (storageMode !== 'remote' || !remoteConfig || saveInFlight || remotePollInFlight) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    remotePollInFlight = true;
+    try {
+      var response = await remoteRequest('/api/book?since=' + encodeURIComponent(lastKnownRevision));
+      if (saveInFlight) return;
+      if (response.status === 204) {
+        if (!remoteOnline) updateRemoteConnection(true);
+        return;
+      }
+      if (response.status === 200 && response.data && response.data.book) {
+        if (Number(response.data.revision) <= lastKnownRevision) return;
+        applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
+        writeRemoteCache(response.data.book, response.data.revision);
+        updateRemoteConnection(true);
+        renderAll();
+        return;
+      }
+      if (response.status === 401) {
+        updateRemoteConnection(false);
+        setSyncStartupMessage('电脑已取消这台手机的配对，请重新连接');
+        updateSyncNotes();
+        return;
+      }
+      throw new Error(response.data && response.data.message
+        ? response.data.message
+        : '电脑没有返回最新账本');
+    } catch (error) {
+      updateRemoteConnection(false, '电脑连接中断，请确认电脑开着并在同一 Wi-Fi');
+    } finally {
+      remotePollInFlight = false;
+    }
+  }
+
+  function updateSyncNotes() {
+    if (!el.storeNote) return;
+    if (storageMode === 'remote') {
+      el.storeNote.textContent = remoteOnline
+        ? '与电脑共用 · 已连接'
+        : '与电脑共用 · 未连接，暂不能保存';
+      if (el.dataNote) {
+        el.dataNote.textContent = '账目、签到和计划实时保存在电脑上；电脑关机、离开同一 Wi-Fi 或断开连接时不能写入。';
+      }
+      if (el.helpDataNote) {
+        el.helpDataNote.textContent = '手机连接电脑后使用电脑上的同一份账本；不再分别保存两份，换设备前仍建议导出备份。';
+      }
+    } else if (storageMode === 'desktop') {
+      var sharing = !!(shareUiState && shareUiState.running);
+      el.storeNote.textContent = sharing
+        ? '手机共用已开启 · 账本只在这台电脑'
+        : '账目仅保存在这台电脑，不上传';
+      if (el.dataNote && desktopInfo && desktopInfo.dataPath) {
+        var dataText = '账目、签到和计划保存在 ' + desktopInfo.dataPath +
+          (sharing ? '；已开启手机共用，手机通过同一 Wi-Fi 读写这份账本。' : '；手机共用未开启。');
+        if (sharing && shareUiState.urls && shareUiState.urls.length) {
+          dataText += ' 连接地址：' + shareUiState.urls[0].url;
+        }
+        el.dataNote.textContent = dataText;
+      }
+      if (el.helpDataNote) {
+        el.helpDataNote.textContent = sharing
+          ? '手机和电脑共用这台电脑上的账本；电脑必须开机，且两台设备在同一 Wi-Fi。'
+          : '数据保存在这台电脑；打开「手机共用」后，可在同一 Wi-Fi 下让手机使用同一份账本。';
+      }
+    } else if (nativePlugins()) {
+      el.storeNote.textContent = '数据仅保存在本机，不上传';
+      if (el.dataNote) {
+        el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
+      }
+      if (el.helpDataNote) {
+        el.helpDataNote.textContent = '数据保存在手机应用内，换设备前用「导出备份」；也可以连接同一 Wi-Fi 下的电脑共用账本。';
+      }
+    }
+    if (el.btnShare) {
+      el.btnShare.hidden = !(desktopBridge || nativePlugins());
+      el.btnShare.textContent = (storageMode === 'remote' || nativePlugins()) ? '电脑共用' : '手机共用';
+    }
+  }
+
+  function closeShareModal(restoreFocus) {
+    if (!el.shareModal || el.shareModal.hidden) return;
+    el.shareModal.hidden = true;
+    pendingPairing = null;
+    pairingBusy = false;
+    syncStartupMessage = '';
+    if (restoreFocus && shareFocusBefore && typeof shareFocusBefore.focus === 'function') {
+      shareFocusBefore.focus();
+    }
+    shareFocusBefore = null;
+  }
+
+  function setShareModalContent(title, bodyHtml, actions) {
+    if (!el.shareModal || !el.shareModalBody || !el.shareModalActions) return;
+    el.shareModalTitle.textContent = title;
+    el.shareModalBody.innerHTML = bodyHtml;
+    el.shareModalActions.innerHTML = '';
+    (Array.isArray(actions) ? actions : []).forEach(function (action) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn ' + (action.className || 'btn-ghost');
+      button.textContent = action.label;
+      button.disabled = !!action.disabled;
+      if (typeof action.onClick === 'function') button.addEventListener('click', action.onClick);
+      el.shareModalActions.appendChild(button);
+    });
+  }
+
+  function shareAddressMarkup(url) {
+    return '<span class="share-status is-on">电脑地址 <code>' + escapeHTML(url || '尚未获取到局域网地址') + '</code></span>';
+  }
+
+  function renderDesktopShare() {
+    var state = shareUiState;
+    if (!state) {
+      setShareModalContent(
+        '手机共用',
+        '<p class="share-intro">正在读取共用状态…</p>',
+        []
+      );
+      return;
+    }
+    if (!state.enabled || !state.running) {
+      setShareModalContent(
+        '手机共用',
+        '<p class="share-intro">开启后，这台电脑会保存唯一账本；手机和电脑在同一 Wi-Fi 下即可一起记账。<br>账目不会上传到外部服务。电脑关机或退出小账本后，手机暂时不能使用。</p>' +
+        (state.error ? '<p class="share-status is-off">' + escapeHTML(state.error) + '</p>' : ''),
+        [{
+          label: '开启手机共用',
+          className: 'btn-primary',
+          onClick: enableDesktopShare
+        }]
+      );
+      return;
+    }
+    var urls = Array.isArray(state.urls) ? state.urls : [];
+    var url = state.recommendedUrl || (urls[0] && urls[0].url) || '';
+    var codeExpired = !state.pairingCodeExpiresAt || Date.now() > state.pairingCodeExpiresAt;
+    var body = '<p class="share-intro">电脑账本是唯一数据。手机首次连接时输入下面两项；之后会自动记住。</p>' +
+      shareAddressMarkup(url) +
+      '<div class="share-code-box"><span>6 位配对码</span><b class="share-code">' +
+        escapeHTML(state.pairingCode || '——') + '</b><span>' +
+        (codeExpired ? '已过期，请换一个' : '5 分钟内有效') + '</span></div>' +
+      '<p class="share-hint">手机打开「小账本 → 数据 → 电脑共用」，输入地址和配对码。若地址连不上，请确认 Windows 防火墙允许小账本访问专用网络。</p>' +
+      '<p class="share-hint">只在可信 Wi-Fi 使用；局域网 HTTP 不加密，不要在公共网络开启。</p>' +
+      '<div class="share-status ' + (state.activeDevices ? 'is-on' : 'is-off') + '">' +
+        (state.activeDevices ? state.activeDevices + ' 台手机正在连接' : '暂时没有手机连接') +
+        ' · 已配对 ' + state.devices.length + ' 台</div>';
+    if (urls.length > 1) {
+      body += '<p class="share-hint">其他可用地址：' + urls.slice(1).map(function (item) {
+        return '<code>' + escapeHTML(item.url) + '</code>';
+      }).join('、') + '</p>';
+    }
+    setShareModalContent('手机共用', body, [
+      { label: '换配对码', onClick: refreshDesktopPairingCode },
+      {
+        label: '解除全部配对',
+        onClick: unpairDesktopDevices,
+        disabled: !state.devices.length
+      },
+      { label: '关闭共用', onClick: disableDesktopShare }
+    ]);
+  }
+
+  function renderMobileShare() {
+    if (pendingPairing) {
+      var report = pendingPairing.report;
+      var body = '<p class="share-intro">已连上 ' + escapeHTML(pendingPairing.config.serverName || '电脑小账本') +
+        '。先确认是否把手机本机旧账本里电脑没有的内容补进去。</p>' +
+        '<div class="share-summary">' +
+          '<div><b>' + report.entries + '</b><span>新增记录</span></div>' +
+          '<div><b>' + report.plans + '</b><span>新增计划</span></div>' +
+          '<div><b>' + report.duplicates + '</b><span>重复保留电脑</span></div>' +
+        '</div>' +
+        '<p class="share-hint">只补电脑里没有的 ID；重复项保留电脑版本。' +
+        (report.deleted ? '电脑已删除的 ' + report.deleted + ' 项不会补回。' : '') +
+        '手机旧账本不会自动删除。</p>';
+      setShareModalContent('电脑共用 · 首次合并', body, [
+        {
+          label: '暂不合并，直接连接',
+          onClick: function () { finishComputerPairing(false); }
+        },
+        {
+          label: '合并并连接',
+          className: 'btn-primary',
+          disabled: pairingBusy,
+          onClick: function () { finishComputerPairing(true); }
+        }
+      ]);
+      return;
+    }
+
+    if (remoteConfig) {
+      var body = '<span class="share-status ' + (remoteOnline ? 'is-on' : 'is-off') + '">' +
+        (remoteOnline ? '已连接 ' : '未连接 ') + escapeHTML(remoteConfig.serverName || '电脑小账本') +
+        ' · <code>' + escapeHTML(remoteConfig.url) + '</code></span>' +
+        (syncStartupMessage ? '<p class="share-status is-off">' + escapeHTML(syncStartupMessage) + '</p>' : '') +
+        '<p class="share-hint">连接期间手机只读写电脑上的同一份账本，不会在本机另存一份新的记账数据。</p>';
+      setShareModalContent('电脑共用', body, [
+        {
+          label: remoteOnline ? '刷新状态' : '重新连接',
+          onClick: retryComputerConnection
+        },
+        { label: '断开并回本机账本', onClick: disconnectComputer }
+      ]);
+      return;
+    }
+
+    var form = '<p class="share-intro">在电脑端打开「手机共用」，把显示的地址和 6 位配对码填到这里。两台设备必须在同一 Wi-Fi。</p>' +
+      (syncStartupMessage ? '<p class="share-status is-off">' + escapeHTML(syncStartupMessage) + '</p>' : '') +
+      '<div class="share-fields">' +
+        '<label class="share-field"><span>电脑地址</span><input id="shareAddress" inputmode="url" autocomplete="off" placeholder="例如 http://192.168.1.23:47831"></label>' +
+        '<label class="share-field"><span>配对码</span><input id="sharePairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"></label>' +
+      '</div>' +
+      '<p class="share-hint">配对成功后会记住这台电脑；电脑 IP 变了需要重新填写。</p>';
+    form += '<p class="share-hint">只在可信 Wi-Fi 使用；局域网 HTTP 不加密，不要在公共网络连接。</p>';
+    setShareModalContent('电脑共用', form, [
+      {
+        label: pairingBusy ? '正在连接…' : '连接电脑',
+        className: 'btn-primary',
+        disabled: pairingBusy,
+        onClick: beginComputerPairing
+      }
+    ]);
+  }
+
+  async function refreshDesktopShareState() {
+    if (!desktopBridge || !desktopBridge.getShareState) return;
+    try {
+      var result = await desktopBridge.getShareState();
+      if (result && result.ok) shareUiState = result.state;
+      else syncStartupMessage = result && result.message ? result.message : '读取手机共用状态失败';
+    } catch (error) {
+      syncStartupMessage = error && error.message ? error.message : '读取手机共用状态失败';
+    }
+    updateSyncNotes();
+  }
+
+  async function enableDesktopShare() {
+    if (pairingBusy) return;
+    pairingBusy = true;
+    renderDesktopShare();
+    try {
+      var result = await desktopBridge.enableShare();
+      if (!result || !result.ok) throw new Error(result && result.message ? result.message : '开启失败');
+      shareUiState = result.state;
+      toast('手机共用已开启');
+    } catch (error) {
+      if (result && result.state) shareUiState = result.state;
+      toast('开启手机共用失败：' + (error && error.message ? error.message : '未知错误'), 'bad');
+    } finally {
+      pairingBusy = false;
+      updateSyncNotes();
+      renderDesktopShare();
+    }
+  }
+
+  async function disableDesktopShare() {
+    try {
+      var result = await desktopBridge.disableShare();
+      if (!result || !result.ok) throw new Error(result && result.message ? result.message : '关闭失败');
+      shareUiState = result.state;
+      toast('手机共用已关闭');
+    } catch (error) {
+      toast('关闭手机共用失败：' + (error && error.message ? error.message : '未知错误'), 'bad');
+    }
+    updateSyncNotes();
+    renderDesktopShare();
+  }
+
+  async function refreshDesktopPairingCode() {
+    try {
+      var result = await desktopBridge.refreshPairingCode();
+      if (!result || !result.ok) throw new Error(result && result.message ? result.message : '换码失败');
+      shareUiState = result.state;
+    } catch (error) {
+      toast('无法刷新配对码：' + (error && error.message ? error.message : '未知错误'), 'bad');
+    }
+    renderDesktopShare();
+  }
+
+  async function unpairDesktopDevices() {
+    if (!window.confirm('解除后，所有已连接的手机会失去访问权限。继续解除全部配对？')) return;
+    try {
+      var result = await desktopBridge.unpairAll();
+      if (!result || !result.ok) throw new Error(result && result.message ? result.message : '解除失败');
+      shareUiState = result.state;
+      toast('已解除全部手机配对');
+    } catch (error) {
+      toast('解除配对失败：' + (error && error.message ? error.message : '未知错误'), 'bad');
+    }
+    updateSyncNotes();
+    renderDesktopShare();
+  }
+
+  function buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans) {
+    var remoteEntryIds = indexRecords(remoteBook && remoteBook.entries);
+    var remotePlanIds = indexRecords(remoteBook && remoteBook.plans);
+    var deletedEntryIds = indexIds(deletedEntries);
+    var deletedPlanIds = indexIds(deletedPlans);
+    var entries = [];
+    var plans = [];
+    var duplicates = 0;
+    var deleted = 0;
+    (Array.isArray(localBook && localBook.entries) ? localBook.entries : []).forEach(function (entry) {
+      if (remoteEntryIds[String(entry.id)]) duplicates++;
+      else if (deletedEntryIds[String(entry.id)]) deleted++;
+      else entries.push(entry);
+    });
+    (Array.isArray(localBook && localBook.plans) ? localBook.plans : []).forEach(function (plan) {
+      if (remotePlanIds[String(plan.id)]) duplicates++;
+      else if (deletedPlanIds[String(plan.id)]) deleted++;
+      else plans.push(plan);
+    });
+    return {
+      entries: entries,
+      plans: plans,
+      report: { entries: entries.length, plans: plans.length, duplicates: duplicates, deleted: deleted }
+    };
+  }
+
+  async function beginComputerPairing() {
+    if (pairingBusy) return;
+    if (saveInFlight) {
+      syncStartupMessage = '正在保存上一笔，请稍后再连接电脑';
+      renderMobileShare();
+      return;
+    }
+    var addressInput = $('#shareAddress', el.shareModal);
+    var codeInput = $('#sharePairCode', el.shareModal);
+    var normalized = normalizeComputerAddress(addressInput ? addressInput.value : '');
+    var code = String(codeInput ? codeInput.value : '').trim();
+    if (!normalized) {
+      syncStartupMessage = '请输入电脑上显示的 http:// 私有局域网地址';
+      renderMobileShare();
+      return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+      syncStartupMessage = '配对码应为 6 位数字';
+      renderMobileShare();
+      return;
+    }
+    pairingBusy = true;
+    syncStartupMessage = '正在连接电脑…';
+    renderMobileShare();
+    try {
+      var pairResponse = await remoteRequest('/api/pair', 'POST', {
+        code: code,
+        deviceName: 'Android 小账本'
+      }, { url: normalized.url, token: '' });
+      if (pairResponse.status !== 200 || !pairResponse.data || !pairResponse.data.token) {
+        throw new Error(pairResponse.data && pairResponse.data.message
+          ? pairResponse.data.message
+          : '配对码不正确或已过期');
+      }
+      var config = {
+        url: normalized.url,
+        token: pairResponse.data.token,
+        serverId: pairResponse.data.serverId,
+        serverName: pairResponse.data.serverName || '电脑小账本'
+      };
+      var bookResponse = await remoteRequest('/api/book?since=0', 'GET', undefined, config);
+      if (bookResponse.status !== 200 || !bookResponse.data || !bookResponse.data.book) {
+        throw new Error(bookResponse.data && bookResponse.data.message
+          ? bookResponse.data.message
+          : '电脑没有返回账本');
+      }
+      var preview = buildFirstMergePreview({
+        entries: state.entries,
+        plans: state.plans
+      }, bookResponse.data.book, bookResponse.data.deletedEntries, bookResponse.data.deletedPlans);
+      pendingPairing = {
+        config: config,
+        book: bookResponse.data.book,
+        revision: bookResponse.data.revision,
+        deletedEntries: bookResponse.data.deletedEntries || [],
+        deletedPlans: bookResponse.data.deletedPlans || [],
+        mergeEntries: preview.entries,
+        mergePlans: preview.plans,
+        report: preview.report
+      };
+      syncStartupMessage = '';
+      pairingBusy = false;
+      if (!preview.report.entries && !preview.report.plans) {
+        await finishComputerPairing(false);
+      } else {
+        renderMobileShare();
+      }
+    } catch (error) {
+      pairingBusy = false;
+      syncStartupMessage = error && error.message ? error.message : '连接电脑失败';
+      renderMobileShare();
+    }
+  }
+
+  async function finishComputerPairing(mergeLocal) {
+    if (!pendingPairing || pairingBusy) return;
+    if (saveInFlight) {
+      toast('正在保存上一笔，请稍后再连接电脑', 'warn');
+      return;
+    }
+    pairingBusy = true;
+    try {
+      var config = pendingPairing.config;
+      var book = pendingPairing.book;
+      var revision = pendingPairing.revision;
+      if (mergeLocal &&
+          (pendingPairing.mergeEntries.length || pendingPairing.mergePlans.length)) {
+        var mergePatch = {
+          entries: {
+            add: pendingPairing.mergeEntries.map(function (record) { return { value: record }; }),
+            update: [],
+            remove: []
+          },
+          plans: {
+            add: pendingPairing.mergePlans.map(function (record) { return { value: record }; }),
+            update: [],
+            remove: []
+          }
+        };
+        var merged = await remoteRequest('/api/book/apply', 'POST', {
+          patch: mergePatch,
+          expectedRevision: pendingPairing.revision
+        }, config);
+        if (merged.status === 409 && merged.data && merged.data.book) {
+          var latestPreview = buildFirstMergePreview({
+            entries: state.entries,
+            plans: state.plans
+          }, merged.data.book, merged.data.deletedEntries, merged.data.deletedPlans);
+          pendingPairing.book = merged.data.book;
+          pendingPairing.revision = merged.data.revision;
+          pendingPairing.deletedEntries = merged.data.deletedEntries || [];
+          pendingPairing.deletedPlans = merged.data.deletedPlans || [];
+          pendingPairing.mergeEntries = latestPreview.entries;
+          pendingPairing.mergePlans = latestPreview.plans;
+          pendingPairing.report = latestPreview.report;
+          pairingBusy = false;
+          syncStartupMessage = '电脑账本刚刚更新，已重新计算合并内容，请再确认一次';
+          if (!latestPreview.report.entries && !latestPreview.report.plans) {
+            await finishComputerPairing(false);
+          } else {
+            renderMobileShare();
+          }
+          return;
+        }
+        if (merged.status !== 200 || !merged.data || !merged.data.book) {
+          throw new Error(merged.data && merged.data.message
+            ? merged.data.message
+            : '旧账本合并失败');
+        }
+        book = merged.data.book;
+        revision = merged.data.revision;
+      }
+      persistRemoteConfig(config);
+      remoteConfig = config;
+      storageMode = 'remote';
+      remoteOnline = true;
+      applyLoadedBook(book, revision, JSON.stringify(book));
+      writeRemoteCache(book, revision);
+      startRemotePolling();
+      pendingPairing = null;
+      pairingBusy = false;
+      syncStartupMessage = '';
+      renderAll();
+      updateSyncNotes();
+      closeShareModal(false);
+      toast(mergeLocal ? '已连接电脑并合并手机旧记录' : '已连接电脑，手机现在使用电脑上的账本');
+    } catch (error) {
+      pairingBusy = false;
+      syncStartupMessage = error && error.message ? error.message : '连接电脑失败';
+      renderMobileShare();
+    }
+  }
+
+  async function retryComputerConnection() {
+    if (!remoteConfig) return;
+    if (saveInFlight) {
+      toast('正在保存上一笔，请稍候再刷新连接', 'warn');
+      return;
+    }
+    syncStartupMessage = '正在重新连接…';
+    renderMobileShare();
+    try {
+      var response = await remoteRequest('/api/book?since=0');
+      if (saveInFlight) {
+        syncStartupMessage = '正在保存上一笔，请稍候再刷新连接';
+        renderMobileShare();
+        return;
+      }
+      if (response.status === 401) {
+        throw new Error('电脑已取消这台手机的配对，请断开后重新配对');
+      }
+      if (response.status !== 200 || !response.data || !response.data.book) {
+        throw new Error(response.data && response.data.message
+          ? response.data.message
+          : '电脑没有返回账本');
+      }
+      applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
+      writeRemoteCache(response.data.book, response.data.revision);
+      remoteOnline = true;
+      syncStartupMessage = '';
+      startRemotePolling();
+      renderAll();
+      updateSyncNotes();
+      renderMobileShare();
+      toast('已重新连接电脑');
+    } catch (error) {
+      remoteOnline = false;
+      syncStartupMessage = error && error.message ? error.message : '无法连接电脑';
+      updateSyncNotes();
+      renderMobileShare();
+    }
+  }
+
+  function disconnectComputer() {
+    if (saveInFlight) {
+      toast('正在保存上一笔，请稍候再断开', 'warn');
+      return;
+    }
+    if (!window.confirm('断开后，手机将回到连接电脑前保存在本机的旧账本（本机没有旧账本时显示空账本）；电脑上的账本不会被删除。继续断开？')) return;
+    persistRemoteConfig(null);
+    remoteConfig = null;
+    storageMode = 'local';
+    remoteOnline = true;
+    stopRemotePolling();
+    loadLocalBook();
+    pendingPairing = null;
+    syncStartupMessage = '';
+    renderAll();
+    updateSyncNotes();
+    closeShareModal(false);
+    toast('已断开电脑，手机回到本机账本');
+  }
+
+  async function openShareModal() {
+    if (!el.shareModal) return;
+    shareFocusBefore = document.activeElement;
+    el.shareModal.hidden = false;
+    if (storageMode === 'desktop') {
+      renderDesktopShare();
+      await refreshDesktopShareState();
+      renderDesktopShare();
+      var focusButton = el.shareModalActions.querySelector('button');
+      if (focusButton) focusButton.focus();
+    } else {
+      renderMobileShare();
+      var address = $('#shareAddress', el.shareModal);
+      if (address) address.focus();
+    }
+  }
+
+  function initShareUi() {
+    if (shareUiBound || !el.btnShare || !el.shareModal) return;
+    if (!desktopBridge && !nativePlugins()) return;
+    shareUiBound = true;
+    el.btnShare.hidden = false;
+    el.btnShare.addEventListener('click', function () {
+      openShareModal().catch(function () {});
+    });
+    $$('[data-share-close]', el.shareModal).forEach(function (button) {
+      button.addEventListener('click', function () { closeShareModal(true); });
+    });
+    el.shareModal.addEventListener('click', function (event) {
+      if (event.target === el.shareModal) closeShareModal(true);
+    });
+    if (storageMode === 'desktop') refreshDesktopShareState().catch(function () {});
+    updateSyncNotes();
+  }
+
+  /* ------------------------------------------------------------------ *
    * Windows 桌面版与 Android 手机版：本地数据文案与软件更新
    * ------------------------------------------------------------------ */
 
@@ -8258,6 +9691,7 @@ html.is-dark .field select { color-scheme: dark; }
           desktopInfo.dataPath + '；建议定期导出备份。';
         el.dataNote.textContent = dataMessage;
       }
+      updateSyncNotes();
       if (desktopInfo.update) renderUpdateState(desktopInfo.update);
     }).catch(function () {
       setUpdateStatus('无法读取版本信息。', 'bad');
@@ -8268,6 +9702,7 @@ html.is-dark .field select { color-scheme: dark; }
     if (el.modal && !el.modal.hidden) { closeEditor(); return; }
     if (el.importModal && !el.importModal.hidden) { closeImport(); return; }
     if (el.updateModal && !el.updateModal.hidden) { closeUpdateModal(); return; }
+    if (el.shareModal && !el.shareModal.hidden) { closeShareModal(true); return; }
     if (el.closeConfirmModal && !el.closeConfirmModal.hidden) { closeCloseConfirm(true, true); return; }
     if (drawerOpen) { setDrawer(false, true); return; }
     var plugins = nativePlugins();
@@ -8316,14 +9751,21 @@ html.is-dark .field select { color-scheme: dark; }
     });
   }
 
-  function init() {
+  async function init() {
     cacheDom();
     initTheme();
     initDesktop();
     initMobile();
     installErrorReporting();
-    load();
+    try {
+      await load();
+    } catch (error) {
+      console.error('[账本加载失败]', error);
+      lockBook('账本加载失败：' + (error && error.message ? error.message : '未知错误'), '');
+    }
     initStorageSync();
+    initShareUi();
+    updateSyncNotes();
 
     try {
       bindEvents();
@@ -8345,6 +9787,9 @@ html.is-dark .field select { color-scheme: dark; }
     watchDayRollover();
 
     if (el.entryAmount) el.entryAmount.focus();
+    if (syncStartupMessage && storageMode === 'remote') {
+      toast(syncStartupMessage, 'warn');
+    }
 
     // 存储不可用时提示（隐私模式等）
     try {

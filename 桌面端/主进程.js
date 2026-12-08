@@ -12,6 +12,8 @@ var path = require('node:path');
 var fs = require('node:fs');
 var updater = require('./更新器.js');
 var dataDirectory = require('./数据目录.js');
+var bookStoreModule = require('./账本存储.js');
+var shareServiceModule = require('./手机共用服务.js');
 
 var APP_ID = 'com.fzdzlc.tallybook';
 var appRoot = path.resolve(__dirname, '..');
@@ -30,6 +32,8 @@ var closeRequestPending = false;
 var mainWindowRendererReady = false;
 var smokeCloseRequested = false;
 var tray = null;
+var bookStore = null;
+var shareService = null;
 
 process.argv.forEach(function (arg) {
   if (arg.indexOf('--smoke-user-data=') === 0) smokeUserData = arg.slice('--smoke-user-data='.length);
@@ -56,6 +60,30 @@ if (isSmokeTest) {
   });
   app.setPath('userData', dataInfo.path);
 }
+
+function initializeBookServices() {
+  var dataPath = app.getPath('userData');
+  bookStore = bookStoreModule.createBookStore({
+    filePath: path.join(dataPath, '账本.json')
+  });
+  shareService = shareServiceModule.createShareService({
+    store: bookStore,
+    settingsPath: path.join(dataPath, '手机共用设置.json'),
+    appVersion: app.getVersion()
+  });
+  shareService.setBookChangedHandler(function (result) {
+    broadcastBookChanged(result && result.revision);
+  });
+}
+
+function broadcastBookChanged(revision) {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  mainWindow.webContents.send('desktop:book-changed', {
+    revision: Number(revision) || 0
+  });
+}
+
+initializeBookServices();
 
 function denyPermission(requestingWebContents, permission, callback) {
   callback(false);
@@ -195,6 +223,119 @@ ipcMain.on('desktop:window-close-cancel', function (event) {
   closeRequestPending = false;
 });
 
+function requireMainWindow(event) {
+  if (!isMainWindowSender(event)) {
+    var error = new Error('只允许桌面主窗口访问账本');
+    error.code = 'FORBIDDEN';
+    throw error;
+  }
+}
+
+function errorEnvelope(error) {
+  var payload = {
+    ok: false,
+    code: error && error.code ? error.code : 'INTERNAL',
+    message: error && error.message ? error.message : '账本操作失败'
+  };
+  if (error && error.raw !== undefined) payload.raw = error.raw;
+  if (error && error.revision !== undefined) payload.revision = error.revision;
+  if (error && error.book !== undefined) payload.book = error.book;
+  if (error && error.deletedEntries !== undefined) payload.deletedEntries = error.deletedEntries;
+  if (error && error.deletedPlans !== undefined) payload.deletedPlans = error.deletedPlans;
+  return payload;
+}
+
+ipcMain.handle('desktop:book-read', function (event) {
+  try {
+    requireMainWindow(event);
+    return Object.assign({ ok: true }, bookStore.read());
+  } catch (error) {
+    return errorEnvelope(error);
+  }
+});
+
+ipcMain.handle('desktop:book-initialize', function (event, book) {
+  try {
+    requireMainWindow(event);
+    return Object.assign({ ok: true }, bookStore.initialize(book));
+  } catch (error) {
+    return errorEnvelope(error);
+  }
+});
+
+ipcMain.handle('desktop:book-apply', function (event, payload) {
+  try {
+    requireMainWindow(event);
+    var result = bookStore.applyPatch(payload && payload.patch ? payload.patch : payload);
+    if (result.changed) broadcastBookChanged(result.revision);
+    return Object.assign({ ok: true }, result);
+  } catch (error) {
+    return errorEnvelope(error);
+  }
+});
+
+ipcMain.handle('desktop:book-clear', function (event, payload) {
+  try {
+    requireMainWindow(event);
+    var result = bookStore.clear(payload && payload.expectedRevision);
+    if (result.changed) broadcastBookChanged(result.revision);
+    return Object.assign({ ok: true }, result);
+  } catch (error) {
+    return errorEnvelope(error);
+  }
+});
+
+ipcMain.handle('desktop:share-state', function (event) {
+  try {
+    requireMainWindow(event);
+    return { ok: true, state: shareService.getState() };
+  } catch (error) {
+    return errorEnvelope(error);
+  }
+});
+
+ipcMain.handle('desktop:share-enable', async function (event) {
+  try {
+    requireMainWindow(event);
+    return { ok: true, state: await shareService.enable() };
+  } catch (error) {
+    return Object.assign(errorEnvelope(error), { state: shareService.getState() });
+  }
+});
+
+ipcMain.handle('desktop:share-disable', async function (event) {
+  try {
+    requireMainWindow(event);
+    return { ok: true, state: await shareService.disable() };
+  } catch (error) {
+    return Object.assign(errorEnvelope(error), { state: shareService.getState() });
+  }
+});
+
+ipcMain.handle('desktop:share-refresh-code', function (event) {
+  try {
+    requireMainWindow(event);
+    var code = shareService.refreshPairingCode();
+    return {
+      ok: true,
+      code: code.code,
+      expiresAt: code.expiresAt,
+      state: shareService.getState()
+    };
+  } catch (error) {
+    return Object.assign(errorEnvelope(error), { state: shareService.getState() });
+  }
+});
+
+ipcMain.handle('desktop:share-unpair-all', async function (event) {
+  try {
+    requireMainWindow(event);
+    return { ok: true, state: await shareService.unpairAll() };
+  } catch (error) {
+    return Object.assign(errorEnvelope(error), { state: shareService.getState() });
+  }
+});
+
 function waitForLoad(contents) {
   return new Promise(function (resolve, reject) {
     function cleanup() {
@@ -214,21 +355,41 @@ function waitForLoad(contents) {
   });
 }
 
-function readStorageSnapshot() {
-  return [
-    'var data = null;',
-    'for (var i = 0; i < localStorage.length; i++) {',
-    '  var key = localStorage.key(i);',
-    '  var raw = localStorage.getItem(key);',
-    '  try {',
-    '    var parsed = JSON.parse(raw);',
-    '    if (parsed && parsed.v === 4 && Array.isArray(parsed.entries) && Array.isArray(parsed.plans)) {',
-    '      data = parsed;',
-    '      break;',
-    '    }',
-    '  } catch (error) {}',
-    '}'
-  ].join('\n');
+function readBookSnapshot() {
+  try {
+    return bookStore.read();
+  } catch (error) {
+    return {
+      exists: false,
+      revision: 0,
+      book: null,
+      error: {
+        code: error && error.code ? error.code : 'INTERNAL',
+        message: error && error.message ? error.message : '账本读取失败'
+      }
+    };
+  }
+}
+
+async function waitForBookSnapshot(check, timeoutMs, label) {
+  var deadline = Date.now() + timeoutMs;
+  var snapshot = null;
+  while (Date.now() < deadline) {
+    snapshot = readBookSnapshot();
+    if (check(snapshot)) return snapshot;
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  throw new Error(label + '超时：' + JSON.stringify(snapshot && snapshot.book ? {
+    revision: snapshot.revision,
+    entries: snapshot.book.entries.length,
+    plans: snapshot.book.plans.length
+  } : snapshot));
+}
+
+function localToday() {
+  var date = new Date();
+  function pad(value) { return value < 10 ? '0' + value : String(value); }
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
 }
 
 async function runSmokeTest(window) {
@@ -246,12 +407,12 @@ async function runSmokeTest(window) {
       '  amount.value = "12+8-3";',
       '  amount.dispatchEvent(new Event("input", { bubbles: true }));',
       '  document.querySelector("#entryForm").requestSubmit();',
-      '  await wait(150);',
+      '  for (var entryTry = 0; entryTry < 120 && !document.querySelector("#recordList [data-id]"); entryTry++) await wait(50);',
       '  document.querySelector("#navPlans").click();',
       '  var planInput = document.querySelector("#planInput");',
       '  planInput.value = "Windows 桌面冒烟测试";',
       '  document.querySelector("#planForm").requestSubmit();',
-      '  await wait(150);',
+      '  for (var planTry = 0; planTry < 120 && !document.querySelector("#pendingPlanList .plan-text"); planTry++) await wait(50);',
       '  var overlay = navigator.windowControlsOverlay;',
       '  var overlayRect = overlay && overlay.getTitlebarAreaRect ? overlay.getTitlebarAreaRect() : null;',
       '  window.TallyTheme.set("dark");',
@@ -265,7 +426,6 @@ async function runSmokeTest(window) {
       '  window.scrollBy(0, 120);',
       '  var rootScrolls = window.scrollY > scrollBefore;',
       '  window.scrollTo(0, scrollBefore);',
-      readStorageSnapshot(),
       '  return {',
       '    title: document.title,',
       '    plansViewVisible: !document.querySelector("#plansView").hidden,',
@@ -290,17 +450,17 @@ async function runSmokeTest(window) {
       '    updateModalOpens: (function () {',
       '      document.querySelector("#btnUpdate").click();',
       '      return !document.querySelector("#updateModal").hidden;',
-      '    })(),',
-      '    data: data',
+      '    })()',
       '  };',
       '})()'
     ].join('\n'), true);
 
-    if (!firstPass || !firstPass.data) throw new Error('未找到账本本地存储');
-    if (firstPass.data.entries.length !== 1) throw new Error('记账后记录数量不正确');
-    if (firstPass.data.entries[0].amount !== 17) throw new Error('金额算式结果不正确');
-    if (!firstPass.data.checkins.length) throw new Error('记账后未写入签到');
-    if (firstPass.data.plans.length !== 1) throw new Error('计划未写入');
+    var firstBook = await waitForBookSnapshot(function (snapshot) {
+      return snapshot.exists && snapshot.book &&
+        snapshot.book.entries.length === 1 && snapshot.book.plans.length === 1;
+    }, 10000, '桌面首次保存');
+    if (firstBook.book.entries[0].amount !== 17) throw new Error('金额算式结果不正确');
+    if (!firstBook.book.checkins.length) throw new Error('记账后未写入签到');
     if (!firstPass.plansViewVisible) throw new Error('计划视图未显示');
     if (firstPass.planText !== 'Windows 桌面冒烟测试') throw new Error('计划未显示');
     if (!firstPass.desktopBridge) throw new Error('桌面安全桥未加载');
@@ -327,14 +487,25 @@ async function runSmokeTest(window) {
     await contents.executeJavaScript('document.querySelector("[data-update-close]").click()');
 
     var normalBounds = window.getBounds();
-    window.setPosition(-32000, -32000);
+    window.setOpacity(0);
+    window.setPosition(40, 40);
     window.showInactive();
     window.setSize(360, 640);
     await new Promise(function (resolve) { setTimeout(resolve, 300); });
     var compactPass = await contents.executeJavaScript([
-      '(function () {',
+      '(async function () {',
+      '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
       '  var overlay = navigator.windowControlsOverlay;',
       '  var overlayRect = overlay.getTitlebarAreaRect();',
+      '  document.querySelector("#btnShare").click();',
+      '  for (var i = 0; i < 80 && !document.querySelector("#shareModalActions button"); i++) await wait(50);',
+      '  var shareCard = document.querySelector("#shareModal .modal-card");',
+      '  var shareRect = shareCard.getBoundingClientRect();',
+      '  var shareFits = !document.querySelector("#shareModal").hidden &&',
+      '    shareRect.left >= -1 && shareRect.right <= window.innerWidth + 1 &&',
+      '    document.documentElement.scrollWidth <= window.innerWidth;',
+      '  var shareClose = document.querySelector("#shareModal [data-share-close]");',
+      '  if (shareClose) shareClose.click();',
       '  return {',
       '    titlebarRight: overlayRect.x + overlayRect.width,',
       '    actionsRight: document.querySelector(".topbar-actions").getBoundingClientRect().right,',
@@ -342,7 +513,8 @@ async function runSmokeTest(window) {
       '    themeTextHidden: getComputedStyle(document.querySelector("#btnTheme .theme-btn-text")).display === "none",',
       '    menuVisible: getComputedStyle(document.querySelector("#btnMenu")).display !== "none",',
       '    brandTextHidden: getComputedStyle(document.querySelector(".mobile-brand .brand-text")).display === "none",',
-      '    noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth',
+      '    noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth,',
+      '    shareFits: shareFits',
       '  };',
       '})()'
     ].join('\n'), true);
@@ -356,6 +528,7 @@ async function runSmokeTest(window) {
       throw new Error('窄窗口顶栏按钮侵入了窗口控件区：' + JSON.stringify(compactPass));
     }
     if (!compactPass.noHorizontalOverflow) throw new Error('窄窗口出现横向溢出');
+    if (!compactPass.shareFits) throw new Error('窄窗口手机共用弹窗超出可视区域');
     window.maximize();
     await new Promise(function (resolve) { setTimeout(resolve, 300); });
     var maximizedClass = await contents.executeJavaScript(
@@ -366,6 +539,7 @@ async function runSmokeTest(window) {
     var restoredClass = await contents.executeJavaScript(
       'document.documentElement.classList.contains("is-window-maximized")');
     if (restoredClass) throw new Error('窗口还原后圆角状态未恢复');
+    window.setOpacity(1);
     window.hide();
     window.setBounds(normalBounds);
     await new Promise(function (resolve) { setTimeout(resolve, 150); });
@@ -395,27 +569,111 @@ async function runSmokeTest(window) {
       '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
       '  for (var i = 0; i < 60 && !document.querySelector("#navPlans"); i++) await wait(50);',
       '  document.querySelector("#navPlans").click();',
-      '  await wait(80);',
-      readStorageSnapshot(),
+      '  for (var j = 0; j < 120; j++) {',
+      '    var text = document.querySelector("#pendingPlanList .plan-text");',
+      '    if (text && text.textContent === "Windows 桌面冒烟测试") break;',
+      '    await wait(50);',
+      '  }',
       '  return {',
-      '    planText: document.querySelector("#pendingPlanList .plan-text").textContent,',
-      '    data: data',
+      '    planText: document.querySelector("#pendingPlanList .plan-text") ?',
+      '      document.querySelector("#pendingPlanList .plan-text").textContent : ""',
       '  };',
       '})()'
     ].join('\n'), true);
 
-    if (!secondPass || !secondPass.data) throw new Error('重启页面后账本丢失');
-    if (secondPass.data.entries.length !== 1) throw new Error('重启页面后记录未保留');
-    if (secondPass.data.plans[0].text !== 'Windows 桌面冒烟测试') throw new Error('重启页面后计划未保留');
+    var secondBook = readBookSnapshot();
+    if (!secondBook.exists) throw new Error('重启页面后账本丢失');
+    if (secondBook.book.entries.length !== 1) throw new Error('重启页面后记录未保留');
+    if (secondBook.book.plans[0].text !== 'Windows 桌面冒烟测试') throw new Error('重启页面后计划未保留');
     if (secondPass.planText !== 'Windows 桌面冒烟测试') throw new Error('重启页面后计划未显示');
+
+    var shareState = await contents.executeJavaScript([
+      '(async function () {',
+      '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
+      '  var button = document.querySelector("#btnShare");',
+      '  if (!button || button.hidden) throw new Error("手机共用入口未显示");',
+      '  button.click();',
+      '  for (var i = 0; i < 100 && document.querySelector("#shareModal").hidden; i++) await wait(50);',
+      '  var enable = null;',
+      '  for (var j = 0; j < 100; j++) {',
+      '    enable = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).filter(function (item) {',
+      '      return item.textContent === "开启手机共用";',
+      '    })[0];',
+      '    if (enable) break;',
+      '    await wait(50);',
+      '  }',
+      '  if (enable) enable.click();',
+      '  for (var k = 0; k < 120; k++) {',
+      '    var result = await window.tallyDesktop.getShareState();',
+      '    if (result && result.ok && result.state && result.state.running && result.state.pairingCode) return result.state;',
+      '    await wait(50);',
+      '  }',
+      '  throw new Error("手机共用未能开启");',
+      '})()'
+    ].join('\n'), true);
+
+    var pairResponse = await fetch('http://127.0.0.1:' + shareState.port + '/api/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: shareState.pairingCode, deviceName: 'Electron 冒烟手机' })
+    });
+    if (pairResponse.status !== 200) throw new Error('手机配对失败：HTTP ' + pairResponse.status);
+    var paired = await pairResponse.json();
+
+    var phoneEntry = {
+      id: 'smoke-phone-entry',
+      amount: 42.5,
+      merchant: '',
+      date: localToday(),
+      time: '',
+      category: 'food',
+      note: '手机共用冒烟测试',
+      source: 'manual',
+      edited: false,
+      createdAt: Date.now()
+    };
+    var phoneApply = await fetch('http://127.0.0.1:' + shareState.port + '/api/book/apply', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + paired.token
+      },
+      body: JSON.stringify({
+        patch: {
+          entries: { add: [{ value: phoneEntry }], update: [], remove: [] },
+          plans: { add: [], update: [], remove: [] }
+        }
+      })
+    });
+    if (phoneApply.status !== 200) throw new Error('手机写入失败：HTTP ' + phoneApply.status);
+    var phoneBook = await waitForBookSnapshot(function (snapshot) {
+      return snapshot.exists && snapshot.book && snapshot.book.entries.some(function (entry) {
+        return entry.id === 'smoke-phone-entry';
+      });
+    }, 10000, '手机写入账本');
+    if (phoneBook.revision <= secondBook.revision) throw new Error('手机写入未增加账本修订号');
+
+    var phoneVisible = await contents.executeJavaScript([
+      '(async function () {',
+      '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
+      '  for (var i = 0; i < 120; i++) {',
+      '    var list = document.querySelector("#recordList");',
+      '    if (list && list.textContent.indexOf("手机共用冒烟测试") >= 0) return true;',
+      '    await wait(50);',
+      '  }',
+      '  return false;',
+      '})()'
+    ].join('\n'), true);
+    if (!phoneVisible) throw new Error('电脑页面未自动显示手机新增记录');
 
     console.log('[smoke-ok] ' + JSON.stringify({
       title: firstPass.title,
-      entries: secondPass.data.entries.length,
-      checkins: secondPass.data.checkins.length,
-      plans: secondPass.data.plans.length,
+      entries: phoneBook.book.entries.length,
+      checkins: phoneBook.book.checkins.length,
+      plans: phoneBook.book.plans.length,
       exported: true,
-      persistedAfterReload: true
+      persistedAfterReload: true,
+      sharedPhoneWrite: true
     }));
     app.exit(0);
   } catch (error) {
@@ -581,16 +839,27 @@ async function runCloseUiTest(window) {
     }
 
     var planFeedback = await contents.executeJavaScript([
-      '(function () {',
+      '(async function () {',
+      '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
       '  document.querySelector("#navPlans").click();',
       '  var input = document.querySelector("#planInput");',
       '  input.value = "任务完成动效测试";',
       '  document.querySelector("#planForm").requestSubmit();',
-      '  var row = document.querySelector("#pendingPlanList [data-plan-id]");',
+      '  var row = null;',
+      '  for (var i = 0; i < 120; i++) {',
+      '    row = document.querySelector("#pendingPlanList [data-plan-id]");',
+      '    if (row) break;',
+      '    await wait(50);',
+      '  }',
       '  var toggle = row && row.querySelector("[data-plan-toggle]");',
-      '  if (!toggle) return { ok: false };',
+      '  if (!toggle) return { ok: false, reason: "计划未保存" };',
       '  toggle.click();',
-      '  var done = document.querySelector("#donePlanList .plan-item.just-completed");',
+      '  var done = null;',
+      '  for (var j = 0; j < 80; j++) {',
+      '    done = document.querySelector("#donePlanList .plan-item.just-completed");',
+      '    if (done) break;',
+      '    await wait(30);',
+      '  }',
       '  return {',
       '    ok: true,',
       '    animated: !!done,',
@@ -873,6 +1142,7 @@ if (!hasSingleInstanceLock) {
       smokeTest: isSmokeTest,
       dataInfo: dataInfo
     });
+    shareService.startIfEnabled().catch(function () {});
     createWindow();
   }).catch(function (error) {
     console.error('[startup-fail] ' + (error && error.stack ? error.stack : error));
@@ -881,6 +1151,7 @@ if (!hasSingleInstanceLock) {
 
   app.on('before-quit', function () {
     allowMainWindowClose = true;
+    if (shareService) shareService.close().catch(function () {});
   });
   app.on('before-quit-for-update', function () {
     allowMainWindowClose = true;

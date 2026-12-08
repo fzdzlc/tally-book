@@ -1,6 +1,6 @@
 {
   "name": "tally-book",
-  "version": "1.1.7",
+  "version": "1.2.0",
   "private": true,
   "description": "小账本：本地记账与日常计划工具",
   "homepage": "https://github.com/fzdzlc/tally-book",
@@ -9,7 +9,7 @@
   "scripts": {
     "build:ui": "node 桌面工具/构建单文件.js",
     "start": "npm run build:ui && electron .",
-    "test": "node 桌面工具/回归测试.js && node 桌面工具/更新器测试.js && node 桌面工具/数据目录测试.js",
+    "test": "node 桌面工具/回归测试.js && node 桌面工具/更新器测试.js && node 桌面工具/数据目录测试.js && node 桌面工具/账本存储测试.js && node 桌面工具/手机共用服务测试.js",
     "test:browser": "node 桌面工具/浏览器回归测试.js",
     "test:desktop": "node 桌面工具/桌面回归测试.js",
     "test:desktop-close": "node 桌面工具/关闭回归测试.js",
@@ -57,6 +57,8 @@
       "桌面端/预加载.js",
       "桌面端/更新器.js",
       "桌面端/数据目录.js",
+      "桌面端/账本存储.js",
+      "桌面端/手机共用服务.js",
       "桌面端/图标.png",
       "桌面端/页面/小账本.html",
       "package.json"

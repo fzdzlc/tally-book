@@ -3,6 +3,9 @@
   "appName": "小账本",
   "webDir": "手机端/页面",
   "backgroundColor": "#eef5ff",
+  "server": {
+    "cleartext": true
+  },
   "plugins": {
     "SystemBars": {
       "insetsHandling": "native",

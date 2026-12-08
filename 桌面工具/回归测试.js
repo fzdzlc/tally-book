@@ -19,6 +19,9 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    removePlan: removePlan,',
   '    normalizePlan: normalizePlan,',
   '    normalizePlans: normalizePlans,',
+  '    prepareLegacyBookForStorage: prepareLegacyBookForStorage,',
+  '    buildFirstMergePreview: buildFirstMergePreview,',
+  '    patchMatchesRemoteBook: patchMatchesRemoteBook,',
   '    pendingPlanCount: pendingPlanCount,',
   '    loadClosePreference: loadClosePreference,',
   '    saveClosePreference: saveClosePreference,',
@@ -32,6 +35,7 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    pickMobileApkAsset: pickMobileApkAsset,',
   '    state: state,',
   '    load: load,',
+  '    loadLocalBook: loadLocalBook,',
   '    setRaw: function (raw) { lastSavedRaw = raw; },',
   '    isLocked: function () { return bookLocked; },',
   '    hasPendingImport: function () { return !!pendingImport; }',
@@ -286,6 +290,81 @@ test('数字型 8 位日期按 YYYYMMDD 解析并校验合法性', function () {
   assert.strictEqual(app.api.parseEntryDate(20260231).reason, 'invalid');
   assert.strictEqual(app.api.parseEntryDate(1767225600).ok, true);
   assert.strictEqual(app.api.parseEntryDate(1767225600000).ok, true);
+});
+
+test('旧账本迁移前修正日期并拒绝无法识别的记录', function () {
+  var app = boot();
+  var prepared = app.api.prepareLegacyBookForStorage({
+    v: 3,
+    entries: [
+      { id: 'numeric-date', amount: 12, date: 20261017, category: 'food', createdAt: 1 },
+      { id: 'missing-date', amount: 8, date: '', category: 'unknown', createdAt: 1 }
+    ],
+    plans: []
+  });
+  assert.strictEqual(prepared.v, 4);
+  assert.strictEqual(prepared.entries[0].date, '2026-10-17');
+  assert.strictEqual(prepared.entries[1].date, app.api.parseEntryDate(Date.now()).date);
+  assert.strictEqual(prepared.entries[1].category, 'other');
+  assert.strictEqual(prepared.entries[0].source, 'manual');
+
+  assert.throws(function () {
+    app.api.prepareLegacyBookForStorage({
+      v: 4,
+      entries: [{ id: 'bad-date', amount: 1, date: '2026-02-31', createdAt: 1 }],
+      plans: []
+    });
+  }, /日期无法识别/);
+  assert.throws(function () {
+    app.api.prepareLegacyBookForStorage({
+      v: 4,
+      entries: [
+        { id: 'duplicate', amount: 1, date: '2026-11-23', createdAt: 1 },
+        { id: 'duplicate', amount: 2, date: '2026-11-24', createdAt: 1 }
+      ],
+      plans: []
+    });
+  }, /ID 重复/);
+});
+
+test('首次合并跳过电脑已删除的记录并识别已落盘补丁', function () {
+  var app = boot();
+  var localEntry = validEntry('deleted-on-computer', 9);
+  var localNew = validEntry('only-on-phone', 7);
+  var preview = app.api.buildFirstMergePreview(
+    { entries: [localEntry, localNew], plans: [] },
+    { entries: [], plans: [] },
+    ['deleted-on-computer'],
+    []
+  );
+  assert.strictEqual(preview.entries.length, 1);
+  assert.strictEqual(preview.entries[0].id, 'only-on-phone');
+  assert.strictEqual(preview.report.deleted, 1);
+
+  var patch = {
+    entries: {
+      add: [{ value: localNew }],
+      update: [],
+      remove: [{ id: 'deleted-on-computer' }]
+    },
+    plans: { add: [], update: [], remove: [] }
+  };
+  assert.strictEqual(app.api.patchMatchesRemoteBook({
+    entries: [localNew],
+    plans: []
+  }, patch), true);
+  assert.strictEqual(app.api.patchMatchesRemoteBook({
+    entries: [localNew, localEntry],
+    plans: []
+  }, patch), false);
+});
+
+test('断开电脑且本机无旧账本时清空远程内存数据', function () {
+  var app = boot();
+  app.api.state.entries.push(validEntry('remote-only', 12));
+  app.api.loadLocalBook();
+  assert.strictEqual(app.api.state.entries.length, 0);
+  assert.strictEqual(app.api.isLocked(), false);
 });
 
 test('导入未知与原型键分类统一归入其他', function () {

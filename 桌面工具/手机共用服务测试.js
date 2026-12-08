@@ -1,0 +1,285 @@
+'use strict';
+
+var assert = require('assert');
+var fs = require('node:fs');
+var net = require('node:net');
+var os = require('node:os');
+var path = require('node:path');
+
+var bookStoreModule = require('../桌面端/账本存储.js');
+var shareModule = require('../桌面端/手机共用服务.js');
+var tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tally-book-share-'));
+
+function entry(id, amount) {
+  return {
+    id: id,
+    amount: amount,
+    merchant: '',
+    date: '2026-11-23',
+    time: '',
+    category: 'food',
+    note: '测试',
+    source: 'manual',
+    edited: false,
+    createdAt: 1
+  };
+}
+
+function freePort() {
+  return new Promise(function (resolve, reject) {
+    var probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', function () {
+      var port = probe.address().port;
+      probe.close(function () { resolve(port); });
+    });
+  });
+}
+
+(async function () {
+  try {
+    var port = await freePort();
+    var settingsPath = path.join(tempRoot, '账本数据', '手机共用设置.json');
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    fs.writeFileSync(settingsPath, JSON.stringify({
+      version: 1,
+      enabled: false,
+      port: port,
+      serverId: '0123456789abcdef01234567',
+      devices: []
+    }), 'utf8');
+
+    var store = bookStoreModule.createBookStore({
+      filePath: path.join(tempRoot, '账本数据', '账本.json')
+    });
+    store.initialize({ v: 4, entries: [entry('seed', 8)], checkins: [], plans: [] });
+    var changedRevisions = [];
+    var service = shareModule.createShareService({
+      store: store,
+      settingsPath: settingsPath,
+      appVersion: '1.2.0'
+    });
+    service.setBookChangedHandler(function (result) {
+      changedRevisions.push(result.revision);
+    });
+
+    var initial = await service.enable();
+    assert.strictEqual(initial.enabled, true);
+    assert.strictEqual(initial.running, true);
+    assert.ok(/^\d{6}$/.test(initial.pairingCode));
+    assert.ok(initial.pairingCodeExpiresAt > Date.now());
+
+    var baseUrl = 'http://127.0.0.1:' + port;
+    var hello = await fetch(baseUrl + '/api/hello');
+    assert.strictEqual(hello.status, 200);
+    assert.strictEqual((await hello.json()).app, '小账本');
+
+    var unauthorized = await fetch(baseUrl + '/api/book');
+    assert.strictEqual(unauthorized.status, 401);
+
+    var badPair = await fetch(baseUrl + '/api/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '000000', deviceName: '测试手机' })
+    });
+    assert.strictEqual(badPair.status, 401);
+
+    var pair = await fetch(baseUrl + '/api/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: initial.pairingCode, deviceName: '测试手机' })
+    });
+    assert.strictEqual(pair.status, 200);
+    var paired = await pair.json();
+    assert.ok(paired.token && paired.token.length > 20);
+    assert.strictEqual(paired.serverId, initial.serverId);
+    assert.strictEqual(service.getState().devices.length, 1);
+    var savedSettings = fs.readFileSync(settingsPath, 'utf8');
+    assert.ok(savedSettings.indexOf(paired.token) < 0, '设置文件不能保存明文令牌');
+    assert.ok(savedSettings.indexOf('tokenHash') >= 0);
+
+    var headers = { Authorization: 'Bearer ' + paired.token };
+    var firstBook = await fetch(baseUrl + '/api/book', { headers: headers });
+    assert.strictEqual(firstBook.status, 200);
+    var firstSnapshot = await firstBook.json();
+    assert.strictEqual(firstSnapshot.revision, 1);
+    assert.strictEqual(firstSnapshot.book.entries.length, 1);
+    assert.deepStrictEqual(firstSnapshot.deletedEntries, []);
+    assert.deepStrictEqual(firstSnapshot.deletedPlans, []);
+
+    var notModified = await fetch(baseUrl + '/api/book?since=1', { headers: headers });
+    assert.strictEqual(notModified.status, 204);
+
+    var patch = await fetch(baseUrl + '/api/book/apply', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({
+        patch: {
+          entries: {
+            add: [{ value: entry('phone', 12) }],
+            update: [],
+            remove: []
+          },
+          plans: { add: [], update: [], remove: [] }
+        }
+      })
+    });
+    assert.strictEqual(patch.status, 200);
+    var patched = await patch.json();
+    assert.strictEqual(patched.revision, 2);
+    assert.strictEqual(patched.book.entries.length, 2);
+    assert.deepStrictEqual(changedRevisions, [2]);
+
+    var staleApply = await fetch(baseUrl + '/api/book/apply', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({
+        expectedRevision: 1,
+        patch: {
+          entries: { add: [{ value: entry('stale-merge', 3) }], update: [], remove: [] },
+          plans: { add: [], update: [], remove: [] }
+        }
+      })
+    });
+    assert.strictEqual(staleApply.status, 409);
+    var staleApplyBody = await staleApply.json();
+    assert.strictEqual(staleApplyBody.error, 'BOOK_STALE');
+    assert.strictEqual(staleApplyBody.revision, 2);
+    assert.strictEqual(staleApplyBody.book.entries.length, 2);
+
+    var phoneRecord = patched.book.entries.filter(function (item) { return item.id === 'phone'; })[0];
+    var phoneHash = bookStoreModule.fingerprint(phoneRecord);
+    var updated = await fetch(baseUrl + '/api/book/apply', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({
+        patch: {
+          entries: {
+            add: [],
+            update: [{ id: 'phone', value: entry('phone', 18), baseHash: phoneHash }],
+            remove: []
+          },
+          plans: { add: [], update: [], remove: [] }
+        }
+      })
+    });
+    assert.strictEqual(updated.status, 200);
+    var updatedBook = await updated.json();
+    assert.strictEqual(updatedBook.revision, 3);
+    assert.strictEqual(updatedBook.book.entries.filter(function (item) {
+      return item.id === 'phone';
+    })[0].amount, 18);
+
+    store.applyPatch({
+      entries: {
+        add: [{ value: entry('desktop-side', 6) }],
+        update: [],
+        remove: []
+      },
+      plans: { add: [], update: [], remove: [] }
+    });
+    var merged = await fetch(baseUrl + '/api/book/apply', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({
+        patch: {
+          entries: {
+            add: [{ value: entry('phone-second', 9) }],
+            update: [],
+            remove: []
+          },
+          plans: { add: [], update: [], remove: [] }
+        }
+      })
+    });
+    assert.strictEqual(merged.status, 200);
+    var mergedBook = await merged.json();
+    assert.strictEqual(mergedBook.revision, 5);
+    assert.strictEqual(mergedBook.book.entries.length, 4, '两端新增的不同记录应一起保留');
+
+    var phoneHashBeforeDelete = bookStoreModule.fingerprint(mergedBook.book.entries.filter(function (item) {
+      return item.id === 'phone';
+    })[0]);
+    store.applyPatch({
+      entries: {
+        add: [],
+        update: [],
+        remove: [{ id: 'phone', baseHash: phoneHashBeforeDelete }]
+      },
+      plans: { add: [], update: [], remove: [] }
+    });
+    var updateAfterDelete = await fetch(baseUrl + '/api/book/apply', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({
+        patch: {
+          entries: {
+            add: [],
+            update: [{ id: 'phone', value: entry('phone', 20), baseHash: phoneHashBeforeDelete }],
+            remove: []
+          },
+          plans: { add: [], update: [], remove: [] }
+        }
+      })
+    });
+    assert.strictEqual(updateAfterDelete.status, 200);
+    var afterDelete = await updateAfterDelete.json();
+    assert.strictEqual(afterDelete.revision, 6);
+    assert.strictEqual(afterDelete.effects.missing.length, 1);
+    assert.strictEqual(afterDelete.book.entries.some(function (item) {
+      return item.id === 'phone';
+    }), false, '已删除记录不能被手机编辑复活');
+    assert.ok(afterDelete.deletedEntries.indexOf('phone') >= 0, '删除记录应留下墓碑');
+
+    var clearWithoutRevision = await fetch(baseUrl + '/api/book/clear', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers)
+    });
+    assert.strictEqual(clearWithoutRevision.status, 400);
+    assert.strictEqual((await clearWithoutRevision.json()).error, 'CLEAR_REVISION_REQUIRED');
+
+    var staleClear = await fetch(baseUrl + '/api/book/clear', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({ expectedRevision: 1 })
+    });
+    assert.strictEqual(staleClear.status, 409);
+    assert.strictEqual((await staleClear.json()).error, 'BOOK_STALE');
+
+    var cleared = await fetch(baseUrl + '/api/book/clear', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({ expectedRevision: 6 })
+    });
+    assert.strictEqual(cleared.status, 200);
+    var clearedBook = await cleared.json();
+    assert.strictEqual(clearedBook.revision, 7);
+    assert.ok(clearedBook.deletedEntries.indexOf('desktop-side') >= 0);
+    assert.ok(clearedBook.deletedEntries.indexOf('phone-second') >= 0);
+
+    await service.unpairAll();
+    var revoked = await fetch(baseUrl + '/api/book', { headers: headers });
+    assert.strictEqual(revoked.status, 401);
+
+    await service.disable();
+    assert.strictEqual(service.getState().enabled, false);
+    assert.strictEqual(service.getState().running, false);
+
+    var restarted = shareModule.createShareService({
+      store: store,
+      settingsPath: settingsPath,
+      appVersion: '1.2.0'
+    });
+    assert.strictEqual(restarted.getState().enabled, false);
+    await restarted.startIfEnabled();
+    assert.strictEqual(restarted.getState().running, false);
+    await restarted.close();
+
+    console.log('✓ 手机共用：配对、鉴权、修订轮询、补丁通知、过期清空和解除配对均通过');
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+})().catch(function (error) {
+  console.error(error && error.stack ? error.stack : error);
+  process.exitCode = 1;
+});

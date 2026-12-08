@@ -9,6 +9,43 @@ contextBridge.exposeInMainWorld('tallyDesktop', {
   getAppInfo: function () {
     return ipcRenderer.invoke('desktop:get-info');
   },
+  getBook: function () {
+    return ipcRenderer.invoke('desktop:book-read');
+  },
+  initializeBook: function (book) {
+    return ipcRenderer.invoke('desktop:book-initialize', book);
+  },
+  applyBookPatch: function (patch) {
+    return ipcRenderer.invoke('desktop:book-apply', { patch: patch });
+  },
+  clearBook: function (expectedRevision) {
+    return ipcRenderer.invoke('desktop:book-clear', { expectedRevision: expectedRevision });
+  },
+  getShareState: function () {
+    return ipcRenderer.invoke('desktop:share-state');
+  },
+  enableShare: function () {
+    return ipcRenderer.invoke('desktop:share-enable');
+  },
+  disableShare: function () {
+    return ipcRenderer.invoke('desktop:share-disable');
+  },
+  refreshPairingCode: function () {
+    return ipcRenderer.invoke('desktop:share-refresh-code');
+  },
+  unpairAll: function () {
+    return ipcRenderer.invoke('desktop:share-unpair-all');
+  },
+  onBookChanged: function (callback) {
+    if (typeof callback !== 'function') return function () {};
+    var listener = function (event, state) {
+      callback(state);
+    };
+    ipcRenderer.on('desktop:book-changed', listener);
+    return function () {
+      ipcRenderer.removeListener('desktop:book-changed', listener);
+    };
+  },
   checkForUpdates: function () {
     return ipcRenderer.invoke('desktop:check-updates');
   },

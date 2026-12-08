@@ -62,6 +62,9 @@
     }
   };
   var desktopBridge = window.tallyDesktop || null;
+  var buildInfo = window.__TALLY_BUILD__ || null;
+  var MOBILE_RELEASES_API = 'https://api.github.com/repos/fzdzlc/tally-book/releases/latest';
+  var MOBILE_RELEASES_URL = 'https://github.com/fzdzlc/tally-book/releases/latest';
   var desktopInfo = null;
   var lastDesktopThemeKey = '';
 
@@ -476,6 +479,7 @@
     el.tcReset = $('#tcReset');
 
     el.btnSettings = $('#btnSettings');
+    el.appVersion = $('#appVersion');
     el.settingsPop = $('#settingsPop');
     el.settingClosePrompt = $('#settingClosePrompt');
     el.settingsCloseHint = $('#settingsCloseHint');
@@ -505,6 +509,7 @@
     el.updateProgressText = $('#updateProgressText');
     el.updateNotesWrap = $('#updateNotesWrap');
     el.updateNotesText = $('#updateNotesText');
+    el.updatePrivacy = $('#updatePrivacy');
     el.updateCheckBtn = $('#updateCheckBtn');
     el.updateDownloadBtn = $('#updateDownloadBtn');
     el.updateInstallBtn = $('#updateInstallBtn');
@@ -723,6 +728,13 @@
 
   var syncDesktopWindowThemeSoon = debounce(syncDesktopWindowTheme, 80);
 
+  function syncMobileSystemBars() {
+    var plugins = nativePlugins();
+    if (!plugins || !plugins.SystemBars || typeof plugins.SystemBars.setStyle !== 'function') return;
+    var dark = document.documentElement.classList.contains('is-dark');
+    Promise.resolve(plugins.SystemBars.setStyle({ style: dark ? 'DARK' : 'LIGHT' })).catch(function () {});
+  }
+
   function applyTheme() {
     var root = document.documentElement;
     var mode = themeState.mode;
@@ -749,6 +761,7 @@
     root.style.colorScheme = dark ? 'dark' : 'light';
     updateMetaThemeColor();
     syncDesktopWindowThemeSoon();
+    syncMobileSystemBars();
   }
 
   function saveTheme() {
@@ -3408,6 +3421,50 @@
    * 导入 / 导出
    * ------------------------------------------------------------------ */
 
+  function downloadViaAnchor(text, filename, type) {
+    var blob = new Blob([text], { type: type || 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function nativePlugins() {
+    var cap = window.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return null;
+    return cap.Plugins || null;
+  }
+
+  // 手机应用的 WebView 不支持 <a download>：写到缓存目录后拉起系统分享面板。
+  function saveTextFile(text, filename, type) {
+    var plugins = nativePlugins();
+    if (plugins && plugins.Filesystem && plugins.Share) {
+      plugins.Filesystem.writeFile({
+        path: filename,
+        data: text,
+        directory: 'CACHE',
+        encoding: 'utf8'
+      }).then(function (result) {
+        return plugins.Share.share({
+          title: filename,
+          dialogTitle: '保存或发送备份',
+          url: result.uri
+        });
+      }).catch(function (error) {
+        var message = String(error && error.message ? error.message : error || '');
+        if (message.indexOf('cancel') >= 0) return;
+        downloadViaAnchor(text, filename, type);
+        toast('系统分享不可用，已改为浏览器下载', 'warn');
+      });
+      return;
+    }
+    downloadViaAnchor(text, filename, type);
+  }
+
   function exportData() {
     if (bookLocked) {
       exportRecovery();
@@ -3421,28 +3478,12 @@
       checkins: checkinDates(),
       plans: state.plans
     };
-    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = '小账本-' + toISO(new Date()) + '.json';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    saveTextFile(JSON.stringify(payload, null, 2), '小账本-' + toISO(new Date()) + '.json', 'application/json');
     toast('已导出 ' + state.entries.length + ' 条记录、' + state.plans.length + ' 项计划');
   }
 
   function downloadText(text, filename, type) {
-    var blob = new Blob([text], { type: type || 'application/json' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    saveTextFile(text, filename, type);
   }
 
   function exportRecovery() {
@@ -4408,12 +4449,14 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * Windows 桌面版：本地数据文案与软件更新
+   * Windows 桌面版与 Android 手机版：本地数据文案与软件更新
    * ------------------------------------------------------------------ */
 
   var updateUiBound = false;
   var updateUiState = null;
   var updateAutoPrompted = '';
+  var mobileUpdateChecking = false;
+  var mobileUpdateScheduled = false;
 
   function setUpdateStatus(text, tone) {
     if (!el.updateStatusText) return;
@@ -4534,12 +4577,16 @@
   }
 
   function bindUpdateUi() {
-    if (updateUiBound || !desktopBridge || !el.btnUpdate || !el.updateModal) return;
+    if (updateUiBound || !el.btnUpdate || !el.updateModal) return;
     updateUiBound = true;
 
     el.btnUpdate.addEventListener('click', function (e) {
       e.stopPropagation();
       openUpdateModal();
+      if (!desktopBridge && buildInfo && buildInfo.platform === 'android' &&
+          (!updateUiState || updateUiState.status === 'idle' || updateUiState.status === 'error')) {
+        checkMobileUpdates('manual');
+      }
     });
     $$('[data-update-close]', el.updateModal).forEach(function (button) {
       button.addEventListener('click', closeUpdateModal);
@@ -4549,26 +4596,192 @@
     });
     if (el.updateCheckBtn) {
       el.updateCheckBtn.addEventListener('click', function () {
-        callDesktopUpdate(function () { return desktopBridge.checkForUpdates(); });
+        if (desktopBridge && desktopBridge.isDesktop) {
+          callDesktopUpdate(function () { return desktopBridge.checkForUpdates(); });
+          return;
+        }
+        checkMobileUpdates('manual');
       });
     }
     if (el.updateDownloadBtn) {
       el.updateDownloadBtn.addEventListener('click', function () {
-        callDesktopUpdate(function () { return desktopBridge.downloadUpdate(); });
+        if (desktopBridge && desktopBridge.isDesktop) {
+          callDesktopUpdate(function () { return desktopBridge.downloadUpdate(); });
+          return;
+        }
+        openMobileUpdateDownload();
       });
     }
     if (el.updateInstallBtn) {
       el.updateInstallBtn.addEventListener('click', function () {
-        callDesktopUpdate(function () { return desktopBridge.installUpdate(); });
+        if (desktopBridge && desktopBridge.isDesktop) {
+          callDesktopUpdate(function () { return desktopBridge.installUpdate(); });
+        }
       });
     }
     if (el.updateReleaseBtn) {
       el.updateReleaseBtn.addEventListener('click', function () {
+        if (!desktopBridge) {
+          openMobileReleasePage();
+          return;
+        }
         Promise.resolve(desktopBridge.openReleasePage()).catch(function () {
           setUpdateStatus('无法打开发布页，请稍后重试。', 'bad');
         });
       });
     }
+  }
+
+  function compareAppVersions(left, right) {
+    function parts(value) {
+      var match = String(value || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/i);
+      return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+    }
+    var a = parts(left);
+    var b = parts(right);
+    if (!a || !b) return 0;
+    for (var i = 0; i < 3; i++) {
+      if (a[i] > b[i]) return 1;
+      if (a[i] < b[i]) return -1;
+    }
+    return 0;
+  }
+
+  function pickMobileApkAsset(release) {
+    var assets = release && Array.isArray(release.assets) ? release.assets : [];
+    for (var i = 0; i < assets.length; i++) {
+      var name = String(assets[i] && assets[i].name || '');
+      var url = String(assets[i] && assets[i].browser_download_url || '');
+      if (/\.apk$/i.test(name) && url) return url;
+    }
+    return '';
+  }
+
+  function cleanMobileReleaseNotes(value) {
+    return String(value || '').replace(/\r\n/g, '\n').trim().slice(0, 8000);
+  }
+
+  function mobileUpdateErrorMessage(error) {
+    var message = String(error && error.message ? error.message : error || '');
+    if (/abort|timeout/i.test(message)) return '连接 GitHub 超时，请检查网络后重试。';
+    if (/rate-limit|403/i.test(message)) return 'GitHub 检查太频繁，请稍后再试。';
+    if (/not-found|404/i.test(message)) return '还没有可用的正式版本发布。';
+    if (/failed to fetch|network|ENOTFOUND|ECONN/i.test(message)) {
+      return '无法连接 GitHub，请检查网络后重试。';
+    }
+    return '检查更新失败，请稍后再试。';
+  }
+
+  function mobileUpdateState(patch) {
+    return Object.assign({
+      status: 'idle',
+      currentVersion: buildInfo && buildInfo.version ? String(buildInfo.version) : '',
+      version: '',
+      releaseName: '',
+      releaseNotes: '',
+      releaseDate: '',
+      percent: 0,
+      transferred: 0,
+      total: 0,
+      message: '',
+      source: '',
+      downloadUrl: '',
+      releaseUrl: MOBILE_RELEASES_URL
+    }, patch || {});
+  }
+
+  function checkMobileUpdates(source) {
+    if (mobileUpdateChecking || !buildInfo || buildInfo.platform !== 'android') return;
+    mobileUpdateChecking = true;
+    var currentVersion = String(buildInfo.version || '');
+    var checkSource = source === 'manual' ? 'manual' : 'auto';
+    renderUpdateState(mobileUpdateState({
+      status: 'checking',
+      source: checkSource,
+      message: '正在检查新版本…'
+    }));
+
+    if (typeof fetch !== 'function') {
+      mobileUpdateChecking = false;
+      renderUpdateState(mobileUpdateState({
+        status: 'error',
+        source: checkSource,
+        message: '当前系统不支持检查更新，请稍后再试。'
+      }));
+      return;
+    }
+
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 15000) : null;
+    var options = { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' };
+    if (controller) options.signal = controller.signal;
+
+    fetch(MOBILE_RELEASES_API, options).then(function (response) {
+      if (response.status === 404) throw new Error('404 not-found');
+      if (response.status === 403) throw new Error('403 rate-limit');
+      if (!response.ok) throw new Error('http-' + response.status);
+      return response.json();
+    }).then(function (release) {
+      if (timer) clearTimeout(timer);
+      var latestVersion = String(release && release.tag_name || '').replace(/^v/i, '');
+      if (!/^\d+\.\d+\.\d+(?:[-+].*)?$/i.test(latestVersion)) {
+        throw new Error('bad-version');
+      }
+      var releaseNotes = cleanMobileReleaseNotes(release && release.body);
+      var releasePage = String(release && release.html_url || MOBILE_RELEASES_URL);
+      var apkUrl = pickMobileApkAsset(release);
+      var isNewer = compareAppVersions(latestVersion, currentVersion) > 0;
+
+      mobileUpdateChecking = false;
+      if (!isNewer) {
+        renderUpdateState(mobileUpdateState({
+          status: 'not-available',
+          version: latestVersion,
+          releaseName: String(release && release.name || latestVersion),
+          releaseNotes: releaseNotes,
+          releaseDate: String(release && release.published_at || ''),
+          message: '当前已是最新版本（v' + currentVersion + '）。',
+          releaseUrl: releasePage,
+          downloadUrl: apkUrl
+        }));
+        return;
+      }
+
+      renderUpdateState(mobileUpdateState({
+        status: 'available',
+        version: latestVersion,
+        releaseName: String(release && release.name || latestVersion),
+        releaseNotes: releaseNotes,
+        releaseDate: String(release && release.published_at || ''),
+        message: apkUrl ? '发现新版本，下载后按系统提示安装。' :
+          '发现新版本，但发布中没有找到 APK，请点「打开发布页」。',
+        releaseUrl: releasePage,
+        downloadUrl: apkUrl || releasePage,
+        source: checkSource
+      }));
+    }).catch(function (error) {
+      if (timer) clearTimeout(timer);
+      mobileUpdateChecking = false;
+      renderUpdateState(mobileUpdateState({
+        status: 'error',
+        source: checkSource,
+        message: mobileUpdateErrorMessage(error)
+      }));
+    });
+  }
+
+  function openMobileUpdateDownload() {
+    var url = updateUiState && updateUiState.downloadUrl;
+    if (!url) {
+      setUpdateStatus('没有找到下载地址，请点「打开发布页」。', 'bad');
+      return;
+    }
+    setUpdateStatus('正在打开下载页面…下载完成后点安装包完成更新。', '');
+    window.location.href = url;
+  }
+
+  function openMobileReleasePage() {
+    window.location.href = updateUiState && updateUiState.releaseUrl ? updateUiState.releaseUrl : MOBILE_RELEASES_URL;
   }
 
   function initDesktop() {
@@ -4616,6 +4829,50 @@
     });
   }
 
+  function handleNativeBack() {
+    if (el.modal && !el.modal.hidden) { closeEditor(); return; }
+    if (el.importModal && !el.importModal.hidden) { closeImport(); return; }
+    if (el.updateModal && !el.updateModal.hidden) { closeUpdateModal(); return; }
+    if (el.closeConfirmModal && !el.closeConfirmModal.hidden) { closeCloseConfirm(true, true); return; }
+    if (drawerOpen) { setDrawer(false, true); return; }
+    var plugins = nativePlugins();
+    if (plugins && plugins.App && typeof plugins.App.minimizeApp === 'function') {
+      plugins.App.minimizeApp();
+    }
+  }
+
+  function initMobile() {
+    var plugins = nativePlugins();
+    if (!plugins) return;
+    if (!buildInfo || buildInfo.platform !== 'android') return;
+    document.documentElement.classList.add('is-mobile-app');
+    if (buildInfo && buildInfo.version && el.appVersion) {
+      el.appVersion.textContent = 'v' + String(buildInfo.version).replace(/^v/i, '');
+      el.appVersion.hidden = false;
+    }
+    if (el.btnUpdate) el.btnUpdate.hidden = false;
+    if (el.updatePrivacy) {
+      el.updatePrivacy.textContent = '账目仍只保存在手机上；只有检查更新和下载更新时会访问 GitHub。';
+    }
+    if (el.updateDownloadBtn) el.updateDownloadBtn.textContent = '下载 APK';
+    renderUpdateState(mobileUpdateState({ status: 'idle' }));
+    bindUpdateUi();
+    if (!mobileUpdateScheduled) {
+      mobileUpdateScheduled = true;
+      setTimeout(function () { checkMobileUpdates('auto'); }, 5000);
+    }
+    if (el.storeNote) el.storeNote.textContent = '数据仅保存在本机，不上传';
+    if (el.dataNote) {
+      el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
+    }
+    if (el.helpDataNote) {
+      el.helpDataNote.textContent = '数据保存在手机应用内，换设备前用「导出备份」；导入会先预览，确认后才合并。';
+    }
+    if (plugins.App && typeof plugins.App.addListener === 'function') {
+      plugins.App.addListener('backButton', handleNativeBack);
+    }
+  }
+
   function initStorageSync() {
     window.addEventListener('storage', function (e) {
       // key 为 null 表示另一个标签页执行了 localStorage.clear()
@@ -4628,6 +4885,7 @@
     cacheDom();
     initTheme();
     initDesktop();
+    initMobile();
     installErrorReporting();
     load();
     initStorageSync();

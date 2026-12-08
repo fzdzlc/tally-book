@@ -1,6 +1,6 @@
 {
   "name": "tally-book",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "private": true,
   "description": "小账本：本地记账与日常计划工具",
   "homepage": "https://github.com/fzdzlc/tally-book",
@@ -13,6 +13,8 @@
     "test:browser": "node 桌面工具/浏览器回归测试.js",
     "test:desktop": "node 桌面工具/桌面回归测试.js",
     "test:desktop-close": "node 桌面工具/关闭回归测试.js",
+    "mobile:icons": "capacitor-assets generate --android --assetPath 手机端/资源",
+    "mobile:apk": "npm run build:ui && node 手机工具/打包APK.js",
     "test:all": "npm test && npm run test:desktop-close && npm run test:desktop",
     "package:win": "npm run build:ui && electron-builder --win nsis --x64 --publish never && node 桌面工具/发布校验.js",
     "publish:win": "npm run build:ui && electron-builder --win nsis --x64 --publish always && node 桌面工具/发布校验.js"
@@ -21,6 +23,13 @@
     "node": ">=22.12.0"
   },
   "devDependencies": {
+    "@capacitor/android": "9.1.1",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "9.1.1",
+    "@capacitor/core": "9.1.1",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/share": "9.0.2",
     "electron": "45.5.0",
     "electron-builder": "26.18.0"
   },

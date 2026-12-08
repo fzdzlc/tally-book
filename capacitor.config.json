@@ -1,0 +1,12 @@
+{
+  "appId": "com.fzdzlc.tallybook",
+  "appName": "小账本",
+  "webDir": "手机端/页面",
+  "backgroundColor": "#eef5ff",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

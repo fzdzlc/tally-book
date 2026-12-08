@@ -8,6 +8,9 @@ node_modules/
 npm-debug.log*
 yarn-error.log*
 
+# 安卓构建工具链（本地安装，不入库）
+.tools/
+
 # 系统与编辑器临时文件
 .DS_Store
 Thumbs.db

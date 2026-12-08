@@ -123,6 +123,7 @@
           <span>设置</span>
         </button>
       </div>
+      <p class="app-version" id="appVersion" hidden>v—</p>
     </div>
   </aside>
 
@@ -569,7 +570,7 @@
   </div>
 </div>
 
-<!-- 软件更新：仅在 Windows 桌面版显示 -->
+<!-- 软件更新：Windows 桌面版和 Android 手机版共用 -->
 <div class="modal" id="updateModal" hidden>
   <div class="modal-card update-card" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
     <div class="modal-head">
@@ -596,7 +597,7 @@
         <h3>更新内容</h3>
         <div id="updateNotesText"></div>
       </section>
-      <p class="update-privacy">账目仍只保存在这台电脑；只有检查更新和下载更新时会访问 GitHub。</p>
+      <p class="update-privacy" id="updatePrivacy">账目仍只保存在这台电脑；只有检查更新和下载更新时会访问 GitHub。</p>
     </div>
     <div class="modal-foot update-foot">
       <button type="button" class="btn btn-ghost" id="updateReleaseBtn">打开发布页</button>

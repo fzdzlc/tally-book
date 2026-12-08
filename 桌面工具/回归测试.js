@@ -28,6 +28,8 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    playCompletionSound: playCompletionSound,',
   '    parseEntryDate: parseEntryDate,',
   '    checkinDates: checkinDates,',
+  '    compareAppVersions: compareAppVersions,',
+  '    pickMobileApkAsset: pickMobileApkAsset,',
   '    state: state,',
   '    load: load,',
   '    setRaw: function (raw) { lastSavedRaw = raw; },',
@@ -484,6 +486,36 @@ test('生成 HTML 中转义记录 ID 且包含导入预览', function () {
   assert.ok(dist.indexOf('新增计划') >= 0);
   assert.ok(dist.indexOf('id="settingSoundEnabled"') >= 0);
   assert.ok(dist.indexOf('id="btnPreviewSound"') >= 0);
+});
+
+test('手机版版本号与桌面版保持一致', function () {
+  var pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  var parts = String(pkg.version).split('.').map(Number);
+  var versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2];
+  var gradle = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'build.gradle'), 'utf8');
+  assert.ok(gradle.indexOf('versionName "' + pkg.version + '"') >= 0, '安卓 versionName 未对齐 package.json');
+  assert.ok(gradle.indexOf('versionCode ' + versionCode) >= 0, '安卓 versionCode 未对齐 package.json');
+  var mobile = fs.readFileSync(path.join(__dirname, '..', '手机端', '页面', 'index.html'), 'utf8');
+  assert.ok(mobile.indexOf('"version":"' + pkg.version + '"') >= 0, '手机版页面未注入当前版本号');
+  assert.ok(mobile.indexOf('api.github.com/repos/fzdzlc/tally-book/releases/latest') >= 0,
+    '手机版页面缺少 GitHub 更新检查地址');
+});
+
+test('手机版能比较 GitHub 版本并找到 APK 下载包', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  assert.strictEqual(app.api.compareAppVersions('v1.1.8', '1.1.7'), 1);
+  assert.strictEqual(app.api.compareAppVersions('1.1.7', 'v1.1.8'), -1);
+  assert.strictEqual(app.api.compareAppVersions('v1.1.7', '1.1.7'), 0);
+  assert.strictEqual(app.api.compareAppVersions('', '1.1.7'), 0);
+
+  var downloadUrl = app.api.pickMobileApkAsset({
+    assets: [
+      { name: '说明.txt', browser_download_url: 'https://example.com/readme.txt' },
+      { name: 'tally-book-1.1.8.apk', browser_download_url: 'https://example.com/tally-book-1.1.8.apk' }
+    ]
+  });
+  assert.strictEqual(downloadUrl, 'https://example.com/tally-book-1.1.8.apk');
+  assert.strictEqual(app.api.pickMobileApkAsset({ assets: [] }), '');
 });
 
 var passed = 0;

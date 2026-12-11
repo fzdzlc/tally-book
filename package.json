@@ -1,6 +1,6 @@
 {
   "name": "tally-book",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "小账本：本地记账与日常计划工具",
   "homepage": "https://github.com/fzdzlc/tally-book",

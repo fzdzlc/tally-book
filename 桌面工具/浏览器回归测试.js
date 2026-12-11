@@ -582,7 +582,73 @@ async function main() {
     console.log('✓ 手机抽屉支持入口/遮罩/Esc 关闭、滚动锁定和焦点恢复');
     console.log('✓ 手机长计划换行、44px 触控目标及账本表单/筛选/月份状态保留');
 
-    console.log('\n浏览器回归测试通过：15/15 组');
+    await send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+    });
+    await setViewport(1440, 900, false);
+    var spotInitial = await evaluate('(function () {' +
+      'var node = document.querySelector("#spotlight");' +
+      'var style = getComputedStyle(node);' +
+      'return {' +
+        'exists: !!node,' +
+        'aria: node.getAttribute("aria-hidden"),' +
+        'position: style.position,' +
+        'pointerEvents: style.pointerEvents,' +
+        'on: node.classList.contains("is-on"),' +
+        'opacity: style.opacity' +
+      '};' +
+    '})()');
+    assert.strictEqual(spotInitial.exists, true);
+    assert.strictEqual(spotInitial.aria, 'true');
+    assert.strictEqual(spotInitial.position, 'fixed');
+    assert.strictEqual(spotInitial.pointerEvents, 'none');
+    assert.strictEqual(spotInitial.on, false);
+    assert.strictEqual(spotInitial.opacity, '0');
+
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x: 600, y: 400, button: 'none', pointerType: 'mouse'
+    });
+    await delay(80);
+    var spotMoved = await evaluate('(function () {' +
+      'var node = document.querySelector("#spotlight");' +
+      'var rect = node.getBoundingClientRect();' +
+      'return {' +
+        'on: node.classList.contains("is-on"),' +
+        'cx: Math.round(rect.left + rect.width / 2),' +
+        'cy: Math.round(rect.top + rect.height / 2)' +
+      '};' +
+    '})()');
+    assert.strictEqual(spotMoved.on, true);
+    assert.ok(Math.abs(spotMoved.cx - 600) <= 1, '光斑中心 x 应跟随鼠标：' + spotMoved.cx);
+    assert.ok(Math.abs(spotMoved.cy - 400) <= 1, '光斑中心 y 应跟随鼠标：' + spotMoved.cy);
+
+    await evaluate('window.dispatchEvent(new Event("blur"))');
+    await delay(30);
+    assert.strictEqual(await evaluate('document.querySelector("#spotlight").classList.contains("is-on")'), false);
+
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x: 720, y: 430, button: 'none', pointerType: 'mouse'
+    });
+    await delay(40);
+    assert.strictEqual(await evaluate('document.querySelector("#spotlight").classList.contains("is-on")'), true);
+
+    await send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+    });
+    await navigate();
+    var spotReduced = await evaluate('(function () {' +
+      'var node = document.querySelector("#spotlight");' +
+      'var style = getComputedStyle(node);' +
+      'return { display: style.display, on: node.classList.contains("is-on") };' +
+    '})()');
+    assert.strictEqual(spotReduced.display, 'none');
+    assert.strictEqual(spotReduced.on, false);
+    await send('Emulation.setEmulatedMedia', { features: [] });
+    await navigate();
+    await assertNoOverflow('桌面聚光灯');
+    console.log('✓ 鼠标聚光灯跟随指针、失焦隐藏并在减少动态时关闭');
+
+    console.log('\n浏览器回归测试通过：16/16 组');
   } finally {
     socket.close();
   }

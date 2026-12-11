@@ -1091,6 +1091,7 @@
     el.mDelete = $('#mDelete');
 
     el.toastWrap = $('#toastWrap');
+    el.spotlight = $('#spotlight');
 
     el.sidebar = $('#sidebar');
     el.drawerScrim = $('#drawerScrim');
@@ -6088,6 +6089,97 @@
     window.location.href = updateUiState && updateUiState.releaseUrl ? updateUiState.releaseUrl : MOBILE_RELEASES_URL;
   }
 
+  /* ------------------------------------------------------------------ *
+   * 鼠标聚光灯
+   *   - 只在细指针、非减少动态时启用
+   *   - 不进入设置、账本数据或主进程
+   * ------------------------------------------------------------------ */
+
+  function initSpotlight() {
+    var node = el.spotlight;
+    if (!node || typeof window.matchMedia !== 'function') return;
+
+    var fine = window.matchMedia('(hover: hover) and (pointer: fine)');
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var frame = 0;
+    var x = 0;
+    var y = 0;
+    var shown = false;
+
+    function allowed() {
+      return fine.matches && !reduce.matches;
+    }
+
+    function hide() {
+      shown = false;
+      node.classList.remove('is-on');
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    }
+
+    function place() {
+      frame = 0;
+      if (!allowed()) {
+        hide();
+        return;
+      }
+      node.style.transform = 'translate3d(' + x + 'px, ' + y + 'px, 0) translate(-50%, -50%)';
+    }
+
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(place);
+    }
+
+    function onPointerMove(e) {
+      if (!allowed()) {
+        hide();
+        return;
+      }
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      x = e.clientX;
+      y = e.clientY;
+      if (!shown) {
+        shown = true;
+        place();
+        node.classList.add('is-on');
+        return;
+      }
+      schedule();
+    }
+
+    function onLeave() {
+      hide();
+    }
+
+    function onVisibilityChange() {
+      if (document.hidden) hide();
+    }
+
+    function onMediaChange() {
+      if (!allowed()) hide();
+    }
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    document.documentElement.addEventListener('pointerleave', onLeave);
+    window.addEventListener('mouseout', function (e) {
+      if (!e.relatedTarget) hide();
+    });
+    window.addEventListener('blur', onLeave);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (typeof fine.addEventListener === 'function') {
+      fine.addEventListener('change', onMediaChange);
+      reduce.addEventListener('change', onMediaChange);
+    } else if (typeof fine.addListener === 'function') {
+      fine.addListener(onMediaChange);
+      reduce.addListener(onMediaChange);
+    }
+
+    if (!allowed()) hide();
+  }
+
   function initDesktop() {
     if (!desktopBridge || !desktopBridge.isDesktop) return;
 
@@ -6190,6 +6282,7 @@
   async function init() {
     cacheDom();
     initTheme();
+    initSpotlight();
     initDesktop();
     initMobile();
     installErrorReporting();

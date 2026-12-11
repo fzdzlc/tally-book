@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.2.0","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.2.1","platform":"android"};</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#eef5ff">
@@ -112,6 +112,11 @@
     color-mix(in srgb, var(--panel) 14%, transparent);
   --panel-solid: #fbfdff;                   /* 不支持 backdrop-filter 时的回退实色 */
 
+  /* ---- 鼠标聚光灯：一团跟着指针走的柔光 ---- */
+  --spot-size: 220px;
+  --spot-core: rgba(255, 255, 255, .92);
+  --spot-halo: color-mix(in srgb, var(--brand) 55%, transparent);
+
   /* ---- 圆角：4 档 + 胶囊 ---- */
   --r-xs: 7px;
   --r-sm: 10px;
@@ -214,6 +219,9 @@
       linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .02)),
       color-mix(in srgb, var(--bg) 44%, transparent);
     --panel-solid: #121e31;
+
+    --spot-core: rgba(255, 255, 255, .70);
+    --spot-halo: color-mix(in srgb, var(--brand) 45%, transparent);
 }
 
 /* 主题切换时轻微过渡；首屏由 head 脚本预设主题，不会闪 */
@@ -283,6 +291,32 @@ html.is-dark .scn-dune-d { fill: color-mix(in srgb, var(--accent) 12%, transpare
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
   background-size: 180px 180px;
   mix-blend-mode: soft-light;
+}
+
+/* 鼠标聚光灯：放在噪点之后，避免噪点每帧重新混合；仍在玻璃面板之下，
+   玻璃的 backdrop-filter 会把它晕开，形成"光从窗后照进来"的质感 */
+.spotlight {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  width: var(--spot-size);
+  height: var(--spot-size);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-999px, -999px, 0) translate(-50%, -50%);
+  background: radial-gradient(circle closest-side,
+    var(--spot-core) 0%,
+    var(--spot-halo) 62%,
+    transparent 100%);
+  transition: opacity .18s var(--ease);
+  will-change: transform, opacity;
+}
+.spotlight.is-on { opacity: 1; }
+
+@media (hover: none), (pointer: coarse) {
+  .spotlight { display: none; }
 }
 
 body {
@@ -2631,6 +2665,7 @@ html.is-dark .field select { color-scheme: dark; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .topbar { background: var(--panel-solid); }
   .hero, .sidebar, .card, .modal-card, .theme-pop, .date-pop, .select-pop, .time-pop { background: var(--panel-solid); }
+  .spotlight { display: none; }
 }
 
 /* ---------- 响应式 ---------- */
@@ -2862,6 +2897,7 @@ html.is-dark .field select { color-scheme: dark; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .spotlight { display: none; }
 }
 
 </style>
@@ -2922,6 +2958,7 @@ html.is-dark .field select { color-scheme: dark; }
   <path class="scn-dune-d" d="M0,780 C380,742 700,812 1020,776 C1240,752 1360,802 1440,780 L1440,900 L0,900 Z"/>
 </svg>
 <div class="bg-grain" aria-hidden="true"></div>
+<div class="spotlight" id="spotlight" aria-hidden="true"></div>
 
 
 <div class="app-shell">
@@ -3286,6 +3323,7 @@ html.is-dark .field select { color-scheme: dark; }
             <li id="helpDataNote">数据存在本机浏览器里，换设备前记得用「导出备份」（含签到和计划）；导入会先预览，确认后才合并。</li>
             <li>账本数据损坏时会锁定保存，避免空账本覆盖原数据；此时「导出备份」会导出原始异常数据供恢复。</li>
             <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
+            <li>电脑上用鼠标划过界面时，会有一束柔光跟随；系统开启「减少动态效果」时会自动隐藏。</li>
             <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
           </ol>
         </details>
@@ -4656,6 +4694,7 @@ html.is-dark .field select { color-scheme: dark; }
     el.mDelete = $('#mDelete');
 
     el.toastWrap = $('#toastWrap');
+    el.spotlight = $('#spotlight');
 
     el.sidebar = $('#sidebar');
     el.drawerScrim = $('#drawerScrim');
@@ -9653,6 +9692,97 @@ html.is-dark .field select { color-scheme: dark; }
     window.location.href = updateUiState && updateUiState.releaseUrl ? updateUiState.releaseUrl : MOBILE_RELEASES_URL;
   }
 
+  /* ------------------------------------------------------------------ *
+   * 鼠标聚光灯
+   *   - 只在细指针、非减少动态时启用
+   *   - 不进入设置、账本数据或主进程
+   * ------------------------------------------------------------------ */
+
+  function initSpotlight() {
+    var node = el.spotlight;
+    if (!node || typeof window.matchMedia !== 'function') return;
+
+    var fine = window.matchMedia('(hover: hover) and (pointer: fine)');
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var frame = 0;
+    var x = 0;
+    var y = 0;
+    var shown = false;
+
+    function allowed() {
+      return fine.matches && !reduce.matches;
+    }
+
+    function hide() {
+      shown = false;
+      node.classList.remove('is-on');
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    }
+
+    function place() {
+      frame = 0;
+      if (!allowed()) {
+        hide();
+        return;
+      }
+      node.style.transform = 'translate3d(' + x + 'px, ' + y + 'px, 0) translate(-50%, -50%)';
+    }
+
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(place);
+    }
+
+    function onPointerMove(e) {
+      if (!allowed()) {
+        hide();
+        return;
+      }
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      x = e.clientX;
+      y = e.clientY;
+      if (!shown) {
+        shown = true;
+        place();
+        node.classList.add('is-on');
+        return;
+      }
+      schedule();
+    }
+
+    function onLeave() {
+      hide();
+    }
+
+    function onVisibilityChange() {
+      if (document.hidden) hide();
+    }
+
+    function onMediaChange() {
+      if (!allowed()) hide();
+    }
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    document.documentElement.addEventListener('pointerleave', onLeave);
+    window.addEventListener('mouseout', function (e) {
+      if (!e.relatedTarget) hide();
+    });
+    window.addEventListener('blur', onLeave);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (typeof fine.addEventListener === 'function') {
+      fine.addEventListener('change', onMediaChange);
+      reduce.addEventListener('change', onMediaChange);
+    } else if (typeof fine.addListener === 'function') {
+      fine.addListener(onMediaChange);
+      reduce.addListener(onMediaChange);
+    }
+
+    if (!allowed()) hide();
+  }
+
   function initDesktop() {
     if (!desktopBridge || !desktopBridge.isDesktop) return;
 
@@ -9755,6 +9885,7 @@ html.is-dark .field select { color-scheme: dark; }
   async function init() {
     cacheDom();
     initTheme();
+    initSpotlight();
     initDesktop();
     initMobile();
     installErrorReporting();

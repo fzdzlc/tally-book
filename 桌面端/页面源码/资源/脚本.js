@@ -3152,6 +3152,37 @@
       ' aria-label="' + escapeHTML((plan.done ? '标记未完成：' : '标记完成：') + plan.text) + '">';
   }
 
+  function planTimelineMarkup(plan) {
+    var createdDate = new Date(Number(plan.createdAt));
+    var createdDatetime = isFinite(createdDate.getTime()) ? createdDate.toISOString() : '';
+    var markup = '<div class="plan-timeline">' +
+      '<span class="plan-node is-created">' +
+        '<span class="plan-node-dot" aria-hidden="true"></span>' +
+        '<span class="plan-node-label">创建</span>' +
+        '<time class="plan-node-time" datetime="' + createdDatetime + '">' +
+          escapeHTML(planProgressTimeLabel(plan.createdAt)) +
+        '</time>' +
+      '</span>' +
+      '<span class="plan-timeline-line" aria-hidden="true"></span>';
+    if (plan.done && plan.completedAt) {
+      var completedDate = new Date(Number(plan.completedAt));
+      var completedDatetime = isFinite(completedDate.getTime()) ? completedDate.toISOString() : '';
+      markup += '<span class="plan-node is-completed">' +
+        '<span class="plan-node-dot" aria-hidden="true"></span>' +
+        '<span class="plan-node-label">完成</span>' +
+        '<time class="plan-node-time" datetime="' + completedDatetime + '">' +
+          escapeHTML(planProgressTimeLabel(plan.completedAt)) +
+        '</time>' +
+      '</span>';
+    } else {
+      markup += '<span class="plan-node is-pending">' +
+        '<span class="plan-node-dot" aria-hidden="true"></span>' +
+        '<span class="plan-node-label">待完成</span>' +
+      '</span>';
+    }
+    return markup + '</div>';
+  }
+
   function planItemMarkup(plan) {
     var progressCount = Array.isArray(plan.progress) ? plan.progress.length : 0;
     var progressLabel = progressCount ? progressCount + ' 条进度' : '记录进度';
@@ -3159,17 +3190,23 @@
       escapeHTML(plan.id) + '">' +
       '<div class="plan-check">' +
         planCheckboxMarkup(plan) +
-        '<span class="plan-text">' + escapeHTML(plan.text) + '</span>' +
-        '<button type="button" class="plan-progress-link" data-plan-progress-link aria-label="' +
-          escapeHTML('查看进度：' + plan.text) + '">' +
-          escapeHTML(progressLabel) + '<span aria-hidden="true">›</span>' +
-        '</button>' +
+        '<div class="plan-body">' +
+          '<div class="plan-line">' +
+            '<span class="plan-text">' + escapeHTML(plan.text) + '</span>' +
+            '<button type="button" class="plan-progress-link" data-plan-progress-link aria-label="' +
+              escapeHTML('查看进度：' + plan.text) + '">' +
+              escapeHTML(progressLabel) + '<span aria-hidden="true">›</span>' +
+            '</button>' +
+          '</div>' +
+          planTimelineMarkup(plan) +
+        '</div>' +
       '</div>' +
       '<button type="button" class="plan-delete" data-plan-delete aria-label="' +
         escapeHTML('删除计划：' + plan.text) + '">' +
-        '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" ' +
-          'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-          '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+          'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
+          '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>' +
         '</svg>' +
       '</button>' +
     '</li>';
@@ -4763,7 +4800,15 @@
         }
         if (e.target.closest('[data-plan-toggle]')) return;
         var row = e.target.closest('[data-plan-id]');
-        if (row) openPlanProgress(row.getAttribute('data-plan-id'));
+        if (!row) return;
+        // 拖选文字、双击选词时不要误进进度页
+        if (e.detail > 1) return;
+        var selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
+        if (selection && !selection.isCollapsed && String(selection).trim() &&
+            (row.contains(selection.anchorNode) || row.contains(selection.focusNode))) {
+          return;
+        }
+        openPlanProgress(row.getAttribute('data-plan-id'));
       });
     });
 

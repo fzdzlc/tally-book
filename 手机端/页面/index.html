@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.4.0","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.5.0","platform":"android"};</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -1056,27 +1056,30 @@ html.is-mobile-app .topbar {
 .plan-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
+  align-items: start;
+  gap: 6px;
   min-height: 52px;
-  padding: 7px 8px 7px 12px;
+  padding: 9px 8px 9px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--glass-control-bg);
   box-shadow: inset 0 1px 0 var(--glass-sheen);
-  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
 }
 .plan-item:hover,
 .plan-item:focus-within {
   border-color: color-mix(in srgb, var(--brand) 26%, var(--line));
   background: var(--glass-soft);
+  box-shadow: 0 8px 20px -18px color-mix(in srgb, var(--brand) 45%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .plan-check {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
-  padding: 5px 0;
+  padding: 3px 0;
 }
 .plan-check input {
   flex: 0 0 auto;
@@ -1084,7 +1087,7 @@ html.is-mobile-app .topbar {
   -webkit-appearance: none;
   width: 22px;
   height: 22px;
-  margin: 0;
+  margin: 1px 0 0;
   border: 1.5px solid var(--line-strong);
   border-radius: 50%;
   background: transparent;
@@ -1098,9 +1101,23 @@ html.is-mobile-app .topbar {
   background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 13px 13px no-repeat;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 2px 6px -2px color-mix(in srgb, var(--brand) 55%, transparent);
 }
+.plan-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.plan-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
 .plan-text {
   flex: 1 1 auto;
   min-width: 0;
+  padding-top: 1px;
   font-size: var(--fs-base);
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -1108,9 +1125,9 @@ html.is-mobile-app .topbar {
 }
 .plan-progress-link {
   flex: 0 0 auto;
-  align-self: center;
+  align-self: flex-start;
   margin-left: auto;
-  padding: 4px 2px 4px 8px;
+  padding: 2px 4px 2px 8px;
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
@@ -1125,6 +1142,80 @@ html.is-mobile-app .topbar {
 .plan-progress-link:hover {
   background: var(--brand-soft);
   color: var(--brand-ink);
+}
+.plan-timeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 2px;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.plan-node {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+}
+.plan-node-dot {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: transparent;
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.plan-node.is-created .plan-node-dot {
+  border-color: color-mix(in srgb, var(--brand) 72%, var(--line-strong));
+  background: color-mix(in srgb, var(--brand) 72%, var(--line-strong));
+}
+.plan-node.is-completed .plan-node-dot {
+  border-color: var(--brand);
+  background: var(--brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 13%, transparent);
+}
+.plan-node-label {
+  color: var(--muted);
+}
+.plan-node.is-completed .plan-node-label {
+  color: var(--brand-ink);
+}
+.plan-node-time {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.plan-timeline-line {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 16px;
+  height: 1.5px;
+  border-radius: 999px;
+  background-image: repeating-linear-gradient(90deg,
+    color-mix(in srgb, var(--brand) 34%, var(--line-strong)) 0 4px,
+    transparent 4px 8px);
+  background-repeat: repeat-x;
+  background-size: auto 1.5px;
+}
+.plan-item.is-done .plan-timeline-line {
+  background-image: linear-gradient(90deg,
+    color-mix(in srgb, var(--brand) 38%, transparent),
+    var(--brand));
+}
+.plan-item.is-done .plan-timeline-line::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  background: var(--brand);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transform: translateY(-50%);
 }
 .plan-item.is-done .plan-text {
   color: var(--muted);
@@ -1152,35 +1243,60 @@ html.is-mobile-app .topbar {
   58% { transform: scale(1.12); }
   100% { transform: scale(1); }
 }
+@keyframes planTimelinePop {
+  0% { opacity: .35; transform: scale(.55); }
+  62% { opacity: 1; transform: scale(1.18); }
+  100% { opacity: 1; transform: scale(1); }
+}
 .plan-item.just-completed {
   animation: planDoneGlow .72s var(--ease);
 }
 .plan-item.just-completed .plan-check input {
   animation: planCheckPop .48s var(--ease);
 }
+.plan-item.just-completed .plan-node.is-completed .plan-node-dot {
+  animation: planTimelinePop .5s var(--ease);
+}
 .plan-delete {
   display: inline-grid;
   place-items: center;
   width: 30px;
   height: 30px;
+  margin-top: 3px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
+  border: 0;
+  border-radius: 50%;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
-    color var(--dur) var(--ease);
+    color var(--dur) var(--ease), opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
 .plan-delete:hover {
-  border-color: color-mix(in srgb, var(--danger) 20%, var(--line));
   background: var(--danger-soft);
   color: var(--danger);
 }
+.plan-delete:active {
+  transform: scale(.92);
+}
+@media (min-width: 721px) and (hover: hover) and (pointer: fine) {
+  .plan-delete {
+    opacity: 0;
+  }
+  .plan-item:hover .plan-delete,
+  .plan-item:focus-within .plan-delete {
+    opacity: 1;
+  }
+}
 .plan-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
   padding: 18px 14px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--panel) 30%, transparent);
   color: var(--muted);
   font-size: var(--fs-xs);
   line-height: 1.65;
@@ -3125,8 +3241,10 @@ html.is-dark .field select { color-scheme: dark; }
   .plan-form input { height: 46px; font-size: 16px; }
   .plan-form .btn { height: 46px; min-width: 0; padding-inline: 14px; }
   .plan-group { padding: 12px; }
-  .plan-item { min-height: 56px; padding: 8px 6px 8px 10px; }
-  .plan-delete { width: 44px; height: 44px; }
+  .plan-item { min-height: 56px; padding: 10px 6px 10px 10px; }
+  .plan-delete { width: 44px; height: 44px; margin-top: 1px; }
+  .plan-timeline { gap: 6px; }
+  .plan-node { gap: 4px; }
   .plan-progress-back { min-height: 44px; }
   .plan-progress-link { padding-left: 6px; }
   .plan-progress-title { font-size: var(--fs-lg); }
@@ -7246,6 +7364,37 @@ html.is-dark .field select { color-scheme: dark; }
       ' aria-label="' + escapeHTML((plan.done ? '标记未完成：' : '标记完成：') + plan.text) + '">';
   }
 
+  function planTimelineMarkup(plan) {
+    var createdDate = new Date(Number(plan.createdAt));
+    var createdDatetime = isFinite(createdDate.getTime()) ? createdDate.toISOString() : '';
+    var markup = '<div class="plan-timeline">' +
+      '<span class="plan-node is-created">' +
+        '<span class="plan-node-dot" aria-hidden="true"></span>' +
+        '<span class="plan-node-label">创建</span>' +
+        '<time class="plan-node-time" datetime="' + createdDatetime + '">' +
+          escapeHTML(planProgressTimeLabel(plan.createdAt)) +
+        '</time>' +
+      '</span>' +
+      '<span class="plan-timeline-line" aria-hidden="true"></span>';
+    if (plan.done && plan.completedAt) {
+      var completedDate = new Date(Number(plan.completedAt));
+      var completedDatetime = isFinite(completedDate.getTime()) ? completedDate.toISOString() : '';
+      markup += '<span class="plan-node is-completed">' +
+        '<span class="plan-node-dot" aria-hidden="true"></span>' +
+        '<span class="plan-node-label">完成</span>' +
+        '<time class="plan-node-time" datetime="' + completedDatetime + '">' +
+          escapeHTML(planProgressTimeLabel(plan.completedAt)) +
+        '</time>' +
+      '</span>';
+    } else {
+      markup += '<span class="plan-node is-pending">' +
+        '<span class="plan-node-dot" aria-hidden="true"></span>' +
+        '<span class="plan-node-label">待完成</span>' +
+      '</span>';
+    }
+    return markup + '</div>';
+  }
+
   function planItemMarkup(plan) {
     var progressCount = Array.isArray(plan.progress) ? plan.progress.length : 0;
     var progressLabel = progressCount ? progressCount + ' 条进度' : '记录进度';
@@ -7253,17 +7402,23 @@ html.is-dark .field select { color-scheme: dark; }
       escapeHTML(plan.id) + '">' +
       '<div class="plan-check">' +
         planCheckboxMarkup(plan) +
-        '<span class="plan-text">' + escapeHTML(plan.text) + '</span>' +
-        '<button type="button" class="plan-progress-link" data-plan-progress-link aria-label="' +
-          escapeHTML('查看进度：' + plan.text) + '">' +
-          escapeHTML(progressLabel) + '<span aria-hidden="true">›</span>' +
-        '</button>' +
+        '<div class="plan-body">' +
+          '<div class="plan-line">' +
+            '<span class="plan-text">' + escapeHTML(plan.text) + '</span>' +
+            '<button type="button" class="plan-progress-link" data-plan-progress-link aria-label="' +
+              escapeHTML('查看进度：' + plan.text) + '">' +
+              escapeHTML(progressLabel) + '<span aria-hidden="true">›</span>' +
+            '</button>' +
+          '</div>' +
+          planTimelineMarkup(plan) +
+        '</div>' +
       '</div>' +
       '<button type="button" class="plan-delete" data-plan-delete aria-label="' +
         escapeHTML('删除计划：' + plan.text) + '">' +
-        '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" ' +
-          'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-          '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+          'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
+          '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>' +
         '</svg>' +
       '</button>' +
     '</li>';
@@ -8857,7 +9012,15 @@ html.is-dark .field select { color-scheme: dark; }
         }
         if (e.target.closest('[data-plan-toggle]')) return;
         var row = e.target.closest('[data-plan-id]');
-        if (row) openPlanProgress(row.getAttribute('data-plan-id'));
+        if (!row) return;
+        // 拖选文字、双击选词时不要误进进度页
+        if (e.detail > 1) return;
+        var selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
+        if (selection && !selection.isCollapsed && String(selection).trim() &&
+            (row.contains(selection.anchorNode) || row.contains(selection.focusNode))) {
+          return;
+        }
+        openPlanProgress(row.getAttribute('data-plan-id'));
       });
     });
 

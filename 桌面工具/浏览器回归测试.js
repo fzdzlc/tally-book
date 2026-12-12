@@ -351,6 +351,73 @@ async function main() {
     await assertNoOverflow('桌面计划');
     console.log('✓ 计划空内容拦截、按钮/回车添加、新项置顶与 100 字限长正确');
 
+    var pendingTimeline = await evaluate('(function () {' +
+      'var rows = Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-item"));' +
+      'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
+      'var timeline = row.querySelector(".plan-timeline");' +
+      'var created = row.querySelector(".plan-node.is-created");' +
+      'var pending = row.querySelector(".plan-node.is-pending");' +
+      'var del = row.querySelector(".plan-delete");' +
+      'var hoverMedia = matchMedia("(hover: hover) and (pointer: fine)").matches;' +
+      'var opacityBefore = getComputedStyle(del).opacity;' +
+      'return {' +
+        'hasTimeline: !!timeline,' +
+        'createdLabel: created && created.querySelector(".plan-node-label").textContent,' +
+        'createdTime: created && created.querySelector(".plan-node-time").textContent,' +
+        'createdDatetime: created && created.querySelector(".plan-node-time").getAttribute("datetime"),' +
+        'pendingLabel: pending && pending.querySelector(".plan-node-label").textContent,' +
+        'hasCompleted: !!row.querySelector(".plan-node.is-completed"),' +
+        'deleteRadius: getComputedStyle(del).borderRadius,' +
+        'deleteWidth: Math.round(del.getBoundingClientRect().width),' +
+        'hoverMedia: hoverMedia,' +
+        'opacityBefore: opacityBefore' +
+      '};' +
+    '})()');
+    assert.strictEqual(pendingTimeline.hasTimeline, true);
+    assert.strictEqual(pendingTimeline.createdLabel, '创建');
+    assert.ok(pendingTimeline.createdTime.length > 0);
+    assert.ok(pendingTimeline.createdDatetime.indexOf('T') > 0);
+    assert.strictEqual(pendingTimeline.pendingLabel, '待完成');
+    assert.strictEqual(pendingTimeline.hasCompleted, false);
+    assert.strictEqual(pendingTimeline.deleteRadius, '50%');
+    assert.strictEqual(pendingTimeline.deleteWidth, 30);
+    if (pendingTimeline.hoverMedia) assert.strictEqual(pendingTimeline.opacityBefore, '0');
+    await evaluate('document.querySelector("#pendingPlanList .plan-item .plan-delete").focus()');
+    await delay(300);
+    var deleteFocus = await evaluate('(function () {' +
+      'var del = document.querySelector("#pendingPlanList .plan-item .plan-delete");' +
+      'return {' +
+        'opacity: getComputedStyle(del).opacity,' +
+        'focused: document.activeElement === del' +
+      '};' +
+    '})()');
+    assert.strictEqual(deleteFocus.focused, true);
+    assert.strictEqual(deleteFocus.opacity, '1');
+    await evaluate('document.activeElement.blur()');
+
+    var selectionGuard = await evaluate('(function () {' +
+      'var rows = Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-item"));' +
+      'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
+      'var text = row.querySelector(".plan-text");' +
+      'var range = document.createRange();' +
+      'range.selectNodeContents(text);' +
+      'var selection = window.getSelection();' +
+      'selection.removeAllRanges();' +
+      'selection.addRange(range);' +
+      'text.click();' +
+      'var result = {' +
+        'selected: selection.toString(),' +
+        'mainVisible: !document.querySelector("#plansMainView").hidden,' +
+        'progressHidden: document.querySelector("#planProgressView").hidden' +
+      '};' +
+      'selection.removeAllRanges();' +
+      'return result;' +
+    '})()');
+    assert.ok(selectionGuard.selected.length > 0);
+    assert.strictEqual(selectionGuard.mainVisible, true);
+    assert.strictEqual(selectionGuard.progressHidden, true);
+    console.log('✓ 计划卡片显示创建时间轴与待完成节点，拖选文字不会误进进度页，删除按钮桌面悬停/聚焦显形');
+
     var textClick = await evaluate('(function () {' +
       'var rows = Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-item"));' +
       'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
@@ -460,6 +527,23 @@ async function main() {
     assert.strictEqual(doneEntry.done, true);
     assert.ok(doneEntry.completedAt > 0);
     assert.strictEqual(await evaluate('document.querySelector("#donePlanList .plan-item.is-done .plan-text").textContent'), '第二件事');
+
+    var doneTimeline = await evaluate('(function () {' +
+      'var row = document.querySelector("#donePlanList .plan-item.is-done");' +
+      'var created = row.querySelector(".plan-node.is-created .plan-node-time");' +
+      'var completed = row.querySelector(".plan-node.is-completed .plan-node-time");' +
+      'var line = row.querySelector(".plan-timeline-line");' +
+      'return {' +
+        'created: created && created.textContent,' +
+        'completed: completed && completed.textContent,' +
+        'completedDatetime: completed && completed.getAttribute("datetime"),' +
+        'arrow: getComputedStyle(line, "::after").clipPath !== "none"' +
+      '};' +
+    '})()');
+    assert.ok(doneTimeline.created.length > 0);
+    assert.ok(doneTimeline.completed.length > 0);
+    assert.ok(doneTimeline.completedDatetime.indexOf('T') > 0);
+    assert.strictEqual(doneTimeline.arrow, true);
 
     var doneTextClick = await evaluate('(function () {' +
       'var row = document.querySelector("#donePlanList .plan-item.is-done");' +
@@ -924,12 +1008,16 @@ async function main() {
       'return {' +
         'deleteWidth: Math.round(del.getBoundingClientRect().width),' +
         'deleteHeight: Math.round(del.getBoundingClientRect().height),' +
+        'deleteOpacity: getComputedStyle(del).opacity,' +
+        'timelineVisible: !!item.querySelector(".plan-timeline"),' +
         'itemHeight: Math.round(item.getBoundingClientRect().height),' +
         'textWrapped: text.scrollWidth <= text.clientWidth + 1' +
       '};' +
     '})()');
     assert.strictEqual(planTargets.deleteWidth, 44);
     assert.strictEqual(planTargets.deleteHeight, 44);
+    assert.strictEqual(planTargets.deleteOpacity, '1');
+    assert.strictEqual(planTargets.timelineVisible, true);
     assert.ok(planTargets.itemHeight >= 56);
     assert.strictEqual(planTargets.textWrapped, true);
 

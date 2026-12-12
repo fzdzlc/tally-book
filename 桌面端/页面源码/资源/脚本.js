@@ -11,17 +11,17 @@
    * ------------------------------------------------------------------ */
 
   var CATS = [
-    { id: 'food', name: '餐饮', color: '#4f8ef7' },
-    { id: 'transport', name: '交通', color: '#2f9bd1' },
-    { id: 'shopping', name: '购物', color: '#8b7cf6' },
-    { id: 'daily', name: '日用', color: '#22b8cf' },
-    { id: 'fun', name: '娱乐', color: '#d16ba5' },
-    { id: 'medical', name: '医疗', color: '#e05263' },
-    { id: 'home', name: '住房', color: '#6c7ae0' },
-    { id: 'comm', name: '通讯', color: '#38bdf8' },
-    { id: 'study', name: '学习', color: '#7c8cf8' },
-    { id: 'gift', name: '人情', color: '#b06ab3' },
-    { id: 'other', name: '其他', color: '#7b8aa1' }
+    { id: 'food', name: '餐饮', color: '#ff9500' },
+    { id: 'transport', name: '交通', color: '#007aff' },
+    { id: 'shopping', name: '购物', color: '#af52de' },
+    { id: 'daily', name: '日用', color: '#5ac8fa' },
+    { id: 'fun', name: '娱乐', color: '#ff2d55' },
+    { id: 'medical', name: '医疗', color: '#ff3b30' },
+    { id: 'home', name: '住房', color: '#5856d6' },
+    { id: 'comm', name: '通讯', color: '#32ade6' },
+    { id: 'study', name: '学习', color: '#5e5ce6' },
+    { id: 'gift', name: '人情', color: '#a2845e' },
+    { id: 'other', name: '其他', color: '#8e8e93' }
   ];
   var CAT_MAP = Object.create(null);
   CATS.forEach(function (c) { CAT_MAP[c.id] = c; });
@@ -1135,10 +1135,6 @@
     el.toastWrap = $('#toastWrap');
     el.spotlight = $('#spotlight');
 
-    el.sidebar = $('#sidebar');
-    el.drawerScrim = $('#drawerScrim');
-    el.btnMenu = $('#btnMenu');
-    el.btnSidebarClose = $('#btnSidebarClose');
     el.navLedger = $('#navLedger');
     el.navPlans = $('#navPlans');
     el.planNavCount = $('#planNavCount');
@@ -1168,16 +1164,6 @@
     el.btnTheme = $('#btnTheme');
     el.themeIcon = $('#themeIcon');
     el.themePop = $('#themePop');
-    el.themeCustom = $('#themeCustom');
-    el.tcBrand = $('#tcBrand');
-    el.tcBg = $('#tcBg');
-    el.tcPanel = $('#tcPanel');
-    el.tcAccent = $('#tcAccent');
-    el.tcBrandHex = $('#tcBrandHex');
-    el.tcBgHex = $('#tcBgHex');
-    el.tcPanelHex = $('#tcPanelHex');
-    el.tcAccentHex = $('#tcAccentHex');
-    el.tcReset = $('#tcReset');
 
     el.btnSettings = $('#btnSettings');
     el.appVersion = $('#appVersion');
@@ -1194,6 +1180,12 @@
     el.closeRemember = $('#closeRemember');
     el.btnCloseMinimize = $('#btnCloseMinimize');
     el.btnCloseExit = $('#btnCloseExit');
+    el.actionConfirmModal = $('#actionConfirmModal');
+    el.actionConfirmCard = $('.action-confirm-card', el.actionConfirmModal);
+    el.actionConfirmTitle = $('#actionConfirmTitle');
+    el.actionConfirmMessage = $('#actionConfirmMessage');
+    el.btnActionConfirmCancel = $('#btnActionConfirmCancel');
+    el.btnActionConfirmOk = $('#btnActionConfirmOk');
 
     el.storeNote = $('#storeNote');
     el.dataNote = $('#dataNote');
@@ -1263,19 +1255,16 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * 主题：跟随系统 / 浅色 / 深色 / 自定义
+   * 主题：跟随系统 / 浅色 / 深色
    *   - 深浅两套令牌由 <html class="is-dark"> 控制（不再用 media query，便于手动切换）
-   *   - 自定义主题把推导后的颜色写成行内 CSS 变量，优先级高于样式表
-   *   - 自定义配色自动推导文字/线条/软色，并对文字做对比度兜底
+   *   - 旧版「自定义」偏好在加载时回落浅色，行内变量一并清掉
    *   - 主题存在独立 key，不进账本数据；「清空全部」不会重置主题
    * ------------------------------------------------------------------ */
 
   var THEME_KEY = 'xiaozhangben.theme.v1';
   var THEME_MIGRATION_KEY = 'tally.theme.migration.v2';
-  var THEME_DEFAULT = { brand: '#2f6fed', bg: '#eef5ff', panel: '#fbfdff', accent: '#0369a1' };
-  var THEME_MODES = ['auto', 'light', 'dark', 'custom'];
-  var THEME_NAME = { auto: '跟随系统', light: '浅色', dark: '深色', custom: '自定义' };
-  var THEME_COLOR_KEYS = ['brand', 'bg', 'panel', 'accent'];
+  var THEME_MODES = ['auto', 'light', 'dark'];
+  var THEME_NAME = { auto: '跟随系统', light: '浅色', dark: '深色' };
   var THEME_VARS = [
     '--bg', '--bg-soft', '--panel', '--panel-soft', '--line', '--line-strong',
     '--text', '--text-2', '--muted', '--brand', '--brand-ink', '--brand-soft', '--on-brand',
@@ -1284,11 +1273,10 @@
   var THEME_ICON = {
     auto: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
     light: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>',
-    dark: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>',
-    custom: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 1 9-9c0 2-1.6 3-3.4 3H16a2 2 0 0 0-.3 4c.4.5.1 2-3.7 2z"/><circle cx="8.2" cy="10.2" r=".9"/><circle cx="12" cy="7.6" r=".9"/><circle cx="15.6" cy="10.2" r=".9"/></svg>'
+    dark: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>'
   };
 
-  var themeState = { mode: 'light', custom: null };
+  var themeState = { mode: 'light' };
 
   /* ---- 颜色工具（ES5，无依赖） ---- */
   function hexToRgb(hex) {
@@ -1316,98 +1304,6 @@
     if (!rgb) return fallback;
     return rgbToHex(rgb.r, rgb.g, rgb.b);
   }
-  // weightA = 第一个颜色的占比
-  function mixColor(a, b, weightA) {
-    var A = hexToRgb(a), B = hexToRgb(b);
-    if (!A || !B) return a;
-    return rgbToHex(A.r * weightA + B.r * (1 - weightA),
-      A.g * weightA + B.g * (1 - weightA),
-      A.b * weightA + B.b * (1 - weightA));
-  }
-  function relLum(hex) {
-    var c = hexToRgb(hex);
-    if (!c) return 0.5;
-    function f(v) { v = v / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
-    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
-  }
-  function contrastOf(a, b) {
-    var la = relLum(a), lb = relLum(b);
-    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-  }
-  // 对比度不够就往 ink 方向靠，最多 24 步
-  function ensureContrast(fg, bg, target, ink) {
-    var out = fg;
-    for (var i = 0; i < 24 && contrastOf(out, bg) < target; i++) out = mixColor(ink, out, 0.35);
-    return out;
-  }
-
-  // 由 4 个用户选色推导整套变量（保证文字/线条/按钮上的文字都有足够对比度）
-  function deriveCustom(input) {
-    var c = input || THEME_DEFAULT;
-    var brand = normHex(c.brand, THEME_DEFAULT.brand);
-    var bg = normHex(c.bg, THEME_DEFAULT.bg);
-    var panel = normHex(c.panel, THEME_DEFAULT.panel);
-    var accent = normHex(c.accent, THEME_DEFAULT.accent);
-
-    var dark = relLum(bg) < 0.42;
-    var inkLight = '#172033';
-    var inkDark = '#eef5ff';
-    var text = contrastOf(inkLight, panel) >= contrastOf(inkDark, panel) ? inkLight : inkDark;
-
-    // 极端底色（中灰等）下带色调的墨色对比不够，退回纯黑/纯白取最大对比
-    if (contrastOf(text, panel) < 7) {
-      ['#000000', '#ffffff'].forEach(function (cand) {
-        if (contrastOf(cand, panel) > contrastOf(text, panel)) text = cand;
-      });
-    }
-
-    var text2 = ensureContrast(mixColor(text, panel, 0.74), panel, 7, text);
-    var muted = ensureContrast(mixColor(text, panel, 0.52), panel, 4.8, text);
-
-    var onBrand = contrastOf('#ffffff', brand) >= contrastOf('#061427', brand) ? '#ffffff' : '#061427';
-    // 中间调的品牌色（如亮红）用带色调的墨色只到 ~4.1，退回纯黑/纯白取最大对比
-    if (contrastOf(onBrand, brand) < 4.5) {
-      ['#000000', '#ffffff'].forEach(function (cand) {
-        if (contrastOf(cand, brand) > contrastOf(onBrand, brand)) onBrand = cand;
-      });
-    }
-    var brandInk = ensureContrast(mixColor(brand, text, 0.72), panel, 4.5, text);
-    var brandSoft = mixColor(brand, panel, dark ? 0.24 : 0.12);
-    var accentSoft = mixColor(accent, panel, dark ? 0.26 : 0.14);
-
-    var line = mixColor(text, panel, dark ? 0.16 : 0.12);
-    var lineStrong = mixColor(text, panel, dark ? 0.28 : 0.22);
-
-    var sem = dark
-      ? { danger: '#ff8b9b', warn: '#f0c36a', ok: '#5ad1e6' }
-      : { danger: '#c23b52', warn: '#9a5b00', ok: '#0b6f9e' };
-    var softW = dark ? 0.22 : 0.13;
-
-    return {
-      dark: dark,
-      '--bg': bg,
-      '--bg-soft': mixColor(bg, panel, 0.5),
-      '--panel': panel,
-      '--panel-soft': mixColor(panel, bg, 0.5),
-      '--line': line,
-      '--line-strong': lineStrong,
-      '--text': text,
-      '--text-2': text2,
-      '--muted': muted,
-      '--brand': brand,
-      '--brand-ink': brandInk,
-      '--brand-soft': brandSoft,
-      '--on-brand': onBrand,
-      '--accent': accent,
-      '--accent-soft': accentSoft,
-      '--danger': sem.danger,
-      '--danger-soft': mixColor(sem.danger, panel, softW),
-      '--warn': sem.warn,
-      '--warn-soft': mixColor(sem.warn, panel, softW),
-      '--ok': sem.ok,
-      '--ok-soft': mixColor(sem.ok, panel, softW)
-    };
-  }
 
   function systemDark() {
     return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -1425,7 +1321,7 @@
     var root = document.documentElement;
     var dark = root.classList.contains('is-dark');
     var background = normHex(getComputedStyle(root).getPropertyValue('--bg'),
-      dark ? '#0b1220' : '#eef5ff');
+      dark ? '#0b0b12' : '#f2f2f7');
     var key = (dark ? 'dark:' : 'light:') + background;
     if (key === lastDesktopThemeKey) return;
     lastDesktopThemeKey = key;
@@ -1450,13 +1346,7 @@
     for (i = 0; i < THEME_VARS.length; i++) root.style.removeProperty(THEME_VARS[i]);
     root.classList.remove('is-dark');
 
-    if (mode === 'custom') {
-      var vars = deriveCustom(themeState.custom || THEME_DEFAULT);
-      dark = !!vars.dark;
-      for (var k in vars) {
-        if (k.indexOf('--') === 0) root.style.setProperty(k, vars[k]);
-      }
-    } else if (mode === 'dark') {
+    if (mode === 'dark') {
       dark = true;
     } else if (mode === 'auto') {
       dark = systemDark();
@@ -1472,22 +1362,11 @@
 
   function saveTheme() {
     try {
-      var payload = { mode: themeState.mode, custom: themeState.custom };
-      if (themeState.mode === 'custom') {
-        var vars = deriveCustom(themeState.custom || THEME_DEFAULT);
-        payload.dark = !!vars.dark;
-        payload.vars = {};
-        for (var k in vars) {
-          if (k.indexOf('--') === 0) payload.vars[k] = vars[k];
-        }
-      }
-      localStorage.setItem(THEME_KEY, JSON.stringify(payload));
+      localStorage.setItem(THEME_KEY, JSON.stringify({ mode: themeState.mode }));
     } catch (e) {
       console.warn('主题保存失败', e);
     }
   }
-
-  var saveThemeSoon = debounce(saveTheme, 200);   // 拖色盘时即时生效，写本地节流
 
   function loadTheme() {
     var migrated = false;
@@ -1500,19 +1379,12 @@
       if (raw) {
         var t = JSON.parse(raw);
         if (t && THEME_MODES.indexOf(t.mode) >= 0) themeState.mode = t.mode;
-        if (t && t.custom) {
-          var custom = {};
-          THEME_COLOR_KEYS.forEach(function (key) {
-            custom[key] = normHex(t.custom[key], THEME_DEFAULT[key]);
-          });
-          themeState.custom = custom;
-        }
       }
     } catch (e) {
       console.warn('主题读取失败，使用默认主题', e);
     }
 
-    // 一次性迁移：旧的跟随系统/深色偏好切到浅蓝；自定义配色保持不动
+    // 一次性迁移：旧的跟随系统/深色偏好切到浅色
     if (!migrated) {
       if (themeState.mode === 'auto' || themeState.mode === 'dark') themeState.mode = 'light';
       saveTheme();
@@ -1530,63 +1402,11 @@
       b.setAttribute('aria-checked', on ? 'true' : 'false');
       b.setAttribute('tabindex', on ? '0' : '-1');   // 单选组用 roving tabindex
     });
-    if (el.themeCustom) el.themeCustom.hidden = themeState.mode !== 'custom';
-
-    var c = themeState.custom || THEME_DEFAULT;
-    var pairs = [
-      ['brand', el.tcBrand, el.tcBrandHex],
-      ['bg', el.tcBg, el.tcBgHex],
-      ['panel', el.tcPanel, el.tcPanelHex],
-      ['accent', el.tcAccent, el.tcAccentHex]
-    ];
-    pairs.forEach(function (p) {
-      if (p[1] && String(p[1].value).toLowerCase() !== c[p[0]]) p[1].value = c[p[0]];
-      if (p[2]) p[2].textContent = String(c[p[0]] || '').toUpperCase();
-    });
-
-    var sw = $('.tm-custom', el.themePop);
-    if (sw) {
-      sw.style.setProperty('--tm-bg', c.bg);
-      sw.style.setProperty('--tm-panel', c.panel);
-      sw.style.setProperty('--tm-brand', c.brand);
-    }
   }
 
   function setThemeMode(mode) {
     if (THEME_MODES.indexOf(mode) < 0) return;
-    // 第一次进入「自定义」：以当前生效颜色为起点，避免突然跳色
-    if (mode === 'custom' && !themeState.custom) {
-      var cs = getComputedStyle(document.documentElement);
-      var seed = {};
-      THEME_COLOR_KEYS.forEach(function (key) {
-        seed[key] = normHex(cs.getPropertyValue('--' + key), THEME_DEFAULT[key]);
-      });
-      themeState.custom = seed;
-    }
     themeState.mode = mode;
-    applyTheme();
-    saveTheme();
-    syncThemeUI();
-  }
-
-  function setCustomColor(key, value) {
-    if (THEME_COLOR_KEYS.indexOf(key) < 0) return;
-    if (!themeState.custom) themeState.custom = {};
-    THEME_COLOR_KEYS.forEach(function (k) {
-      if (!themeState.custom[k]) themeState.custom[k] = THEME_DEFAULT[k];
-    });
-    themeState.custom[key] = normHex(value, THEME_DEFAULT[key]);
-    themeState.mode = 'custom';
-    applyTheme();
-    saveThemeSoon();          // 拖色盘时即时生效，但写入本地节流
-    syncThemeUI();
-  }
-
-  function resetCustom() {
-    var seed = {};
-    THEME_COLOR_KEYS.forEach(function (k) { seed[k] = THEME_DEFAULT[k]; });
-    themeState.custom = seed;
-    themeState.mode = 'custom';
     applyTheme();
     saveTheme();
     syncThemeUI();
@@ -1641,14 +1461,6 @@
       });
     }
 
-    [[el.tcBrand, 'brand'], [el.tcBg, 'bg'], [el.tcPanel, 'panel'], [el.tcAccent, 'accent']].forEach(function (pair) {
-      if (!pair[0]) return;
-      pair[0].addEventListener('input', function () { setCustomColor(pair[1], pair[0].value); });
-      pair[0].addEventListener('change', saveTheme);   // 关闭取色器时立刻落盘，避免节流窗口内刷新丢配置
-    });
-
-    if (el.tcReset) el.tcReset.addEventListener('click', resetCustom);
-
     // 面板内的点击不冒泡到 document，否则会被"点外面关闭"误伤
     el.themePop.addEventListener('click', function (e) { e.stopPropagation(); });
     document.addEventListener('click', closeThemePop);
@@ -1673,12 +1485,8 @@
     }
 
     window.TallyTheme = {
-      get: function () { return { mode: themeState.mode, custom: themeState.custom }; },
-      set: function (mode) { setThemeMode(mode); return themeState.mode; },
-      setCustom: function (key, value) { setCustomColor(key, value); return themeState.custom; },
-      reset: resetCustom,
-      derive: function (c) { return deriveCustom(c); },
-      contrast: function (a, b) { return Math.round(contrastOf(a, b) * 100) / 100; }
+      get: function () { return { mode: themeState.mode }; },
+      set: function (mode) { setThemeMode(mode); return themeState.mode; }
     };
   }
 
@@ -2928,6 +2736,14 @@
             '<span class="row-sub">' + escapeHTML(subParts.join(' · ')) + '</span>' +
           '</span>' +
           '<span class="row-amt"><span class="cur">¥</span>' + moneyPlain(e.amount) + '</span>' +
+          '<span class="row-actions">' +
+            '<button type="button" class="row-btn" data-row-edit aria-label="编辑 ' + escapeHTML(title) + '">' +
+              '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>' +
+            '</button>' +
+            '<button type="button" class="row-btn row-btn-del" data-row-del aria-label="删除 ' + escapeHTML(title) + '">' +
+              '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>' +
+            '</button>' +
+          '</span>' +
         '</li>';
       }).join('');
 
@@ -3733,84 +3549,6 @@
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   }
 
-  var drawerOpen = false;
-
-  function isMobileDrawer() {
-    if (window.matchMedia) return window.matchMedia('(max-width: 980px)').matches;
-    return typeof window.innerWidth === 'number' && window.innerWidth <= 980;
-  }
-
-  function focusMenuButton() {
-    if (!el.btnMenu) return;
-    try { el.btnMenu.focus({ preventScroll: true }); }
-    catch (e) { el.btnMenu.focus(); }
-  }
-
-  function syncDrawerA11y(mobile, open) {
-    if (!el.sidebar) return;
-    if (mobile && !open) {
-      el.sidebar.setAttribute('inert', '');
-      el.sidebar.setAttribute('aria-hidden', 'true');
-    } else {
-      el.sidebar.removeAttribute('inert');
-      el.sidebar.removeAttribute('aria-hidden');
-    }
-  }
-
-  function setDrawer(open, restoreFocus) {
-    var shouldOpen = !!open && isMobileDrawer();
-    drawerOpen = shouldOpen;
-    if (el.sidebar) el.sidebar.classList.toggle('is-open', shouldOpen);
-    if (el.drawerScrim) el.drawerScrim.hidden = !shouldOpen;
-    if (el.btnMenu) el.btnMenu.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
-    document.body.classList.toggle('drawer-open', shouldOpen);
-    if (shouldOpen) {
-      syncDrawerA11y(true, true);
-      // 强制一次样式计算，让抽屉进入可交互状态后再移入焦点。
-      if (el.sidebar) void el.sidebar.offsetWidth;
-      if (el.btnSidebarClose) el.btnSidebarClose.focus();
-    } else {
-      if (restoreFocus) focusMenuButton();
-      syncDrawerA11y(isMobileDrawer(), false);
-    }
-  }
-
-  function drawerFocusables() {
-    if (!el.sidebar) return [];
-    return $$('button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])', el.sidebar)
-      .filter(function (node) {
-        return node.getClientRects().length > 0;
-      });
-  }
-
-  function trapDrawerFocus(e) {
-    if (!drawerOpen || e.key !== 'Tab') return false;
-    var items = drawerFocusables();
-    if (!items.length) return false;
-    var first = items[0];
-    var last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-    return false;
-  }
-
-  function initDrawerWatcher() {
-    syncDrawerA11y(isMobileDrawer(), false);
-    if (!window.matchMedia) return;
-    var mq = window.matchMedia('(max-width: 980px)');
-    function sync() {
-      if (!mq.matches && drawerOpen) setDrawer(false, false);
-      else syncDrawerA11y(mq.matches, drawerOpen);
-    }
-    if (mq.addEventListener) mq.addEventListener('change', sync);
-    else if (mq.addListener) mq.addListener(sync);
-  }
-
   /* ------------------------------------------------------------------ *
    * 每日签到
    *   规则：账目日期是哪天，哪天就算签到（自动识别，不用手动点击）
@@ -4332,13 +4070,19 @@
     toast('已保存修改');
   }
 
-  async function deleteEntry() {
-    var id = state.editingId;
+  async function deleteEntry(idArg) {
+    var id = typeof idArg === 'string' ? idArg : state.editingId;
     if (!id) return;
     var entry = state.entries.filter(function (e) { return e.id === id; })[0];
     if (!entry) { closeEditor(); return; }
     var title = entry.merchant || entry.note || (CAT_MAP[entry.category] || CAT_MAP.other).name;
-    if (!window.confirm('确定删除这条记录？\n' + entry.date + ' ' + title + ' ' + money(entry.amount))) return;
+    var okDelete = await askConfirm({
+      title: '删除这条记录？',
+      message: entry.date + ' ' + title + ' ' + money(entry.amount),
+      okText: '删除',
+      danger: true
+    });
+    if (!okDelete) return;
 
     var snapshot = JSON.parse(JSON.stringify(entry));
     var index = state.entries.indexOf(entry);
@@ -4846,7 +4590,10 @@
         return;
       }
       var row = e.target.closest('.row');
-      if (row) openEditor(row.dataset.id);
+      if (row) {
+        if (e.target.closest('[data-row-del]')) { deleteEntry(row.dataset.id); return; }
+        openEditor(row.dataset.id);
+      }
     });
     if (el.listMore) {
       el.listMore.addEventListener('click', function (e) {
@@ -4874,18 +4621,32 @@
     el.modal.addEventListener('click', function (e) {
       if (e.target === el.modal) closeEditor();
     });
+    el.btnActionConfirmCancel.addEventListener('click', function () { closeActionConfirm(false); });
+    el.btnActionConfirmOk.addEventListener('click', function () { closeActionConfirm(true); });
+    el.actionConfirmModal.addEventListener('click', function (e) {
+      if (e.target === el.actionConfirmModal) closeActionConfirm(false);
+    });
     document.addEventListener('keydown', function (e) {
-      if (drawerOpen) {
+      if (!el.actionConfirmModal.hidden) {
         if (e.key === 'Escape') {
           e.preventDefault();
-          setDrawer(false, true);
+          closeActionConfirm(false);
           return;
         }
-        trapDrawerFocus(e);
+        if (e.key === 'Tab') {
+          var confirmButtons = [el.btnActionConfirmCancel, el.btnActionConfirmOk];
+          var confirmIndex = confirmButtons.indexOf(document.activeElement);
+          e.preventDefault();
+          if (e.shiftKey) confirmIndex = confirmIndex <= 0 ? confirmButtons.length - 1 : confirmIndex - 1;
+          else confirmIndex = confirmIndex >= confirmButtons.length - 1 ? 0 : confirmIndex + 1;
+          confirmButtons[confirmIndex].focus();
+          return;
+        }
       }
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
       if (e.key === '/' && el.modal.hidden && el.importModal.hidden &&
           el.updateModal.hidden && el.shareModal.hidden && el.closeConfirmModal.hidden &&
+          el.actionConfirmModal.hidden &&
           (!el.settingsPop || el.settingsPop.hidden) &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
         e.preventDefault();
@@ -4899,7 +4660,7 @@
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
     });
     el.mSave.addEventListener('click', saveEditor);
-    el.mDelete.addEventListener('click', deleteEntry);
+    el.mDelete.addEventListener('click', function () { deleteEntry(); });
 
     // ---- 数据 ----
     $('#btnExport').addEventListener('click', exportData);
@@ -4923,8 +4684,12 @@
         toast('数据已经是空的了');
         return;
       }
-      var ok = window.confirm('确定清空全部 ' + state.entries.length + ' 条记录和 ' +
-        state.plans.length + ' 项计划？\n此操作不可恢复，建议先导出备份。');
+      var ok = await askConfirm({
+        title: '清空全部数据？',
+        message: '将清空 ' + state.entries.length + ' 条记录和 ' + state.plans.length + ' 项计划。\n此操作不可恢复，建议先导出备份。',
+        okText: '清空全部',
+        danger: true
+      });
       if (!ok) return;
       if (storageMode !== 'local') {
         var cleared = await clearSharedBook();
@@ -4948,23 +4713,13 @@
       toast('已清空账目、签到与计划');
     });
 
-    // ---- 页面导航与移动抽屉 ----
+    // ---- 页面导航 ----
     [el.navLedger, el.navPlans].forEach(function (button) {
       if (!button) return;
       button.addEventListener('click', function () {
         setView(button.getAttribute('data-view'));
-        if (drawerOpen) setDrawer(false, true);
       });
     });
-    if (el.btnMenu) {
-      el.btnMenu.addEventListener('click', function () { setDrawer(true, false); });
-    }
-    if (el.btnSidebarClose) {
-      el.btnSidebarClose.addEventListener('click', function () { setDrawer(false, true); });
-    }
-    if (el.drawerScrim) {
-      el.drawerScrim.addEventListener('click', function () { setDrawer(false, true); });
-    }
 
     // ---- 日常计划 ----
     if (el.planForm) {
@@ -4986,7 +4741,7 @@
         setPlanDone(id, checkbox.checked);
         focusPlanCheckbox(id);
       });
-      list.addEventListener('click', function (e) {
+      list.addEventListener('click', async function (e) {
         var deleteButton = e.target.closest('[data-plan-delete]');
         if (deleteButton) {
           var deleteRow = deleteButton.closest('[data-plan-id]');
@@ -4995,7 +4750,13 @@
           var deletePlan = planById(deleteId);
           if (!deletePlan) return;
           var preview = deletePlan.text.length > 60 ? deletePlan.text.slice(0, 60) + '…' : deletePlan.text;
-          if (!window.confirm('删除这项计划？\n' + preview + '\n此操作不可恢复。')) return;
+          var deletePlanOk = await askConfirm({
+            title: '删除这项计划？',
+            message: preview + '\n进度记录会一起删除，此操作不可恢复。',
+            okText: '删除',
+            danger: true
+          });
+          if (!deletePlanOk) return;
           removePlan(deleteId);
           if (el.planInput) el.planInput.focus();
           return;
@@ -5010,7 +4771,7 @@
       el.btnPlanProgressBack.addEventListener('click', function () { closePlanProgress(true); });
     }
     if (el.planProgressChain) {
-      el.planProgressChain.addEventListener('click', function (e) {
+      el.planProgressChain.addEventListener('click', async function (e) {
         if (e.target.closest('[data-progress-add]')) {
           openPlanProgressForm();
           return;
@@ -5023,7 +4784,13 @@
         var entry = plan && plan.progress.filter(function (row) { return row.id === progressId; })[0];
         if (!entry) return;
         var preview = entry.text.length > 60 ? entry.text.slice(0, 60) + '…' : entry.text;
-        if (!window.confirm('删除这条进度记录？\n' + preview + '\n此操作不可恢复。')) return;
+        var deleteProgressOk = await askConfirm({
+          title: '删除这条进度？',
+          message: preview + '\n此操作不可恢复。',
+          okText: '删除',
+          danger: true
+        });
+        if (!deleteProgressOk) return;
         var result = removePlanProgress(activePlanProgressId, progressId);
         settleResult(result, function (ok) {
           if (ok) focusPlanProgressAdd();
@@ -5290,11 +5057,11 @@
     var rect = el.btnSettings.getBoundingClientRect();
     var width = Math.min(318, window.innerWidth - 24);
     var left = Math.min(Math.max(12, rect.left), window.innerWidth - width - 12);
-    var bottom = Math.max(12, window.innerHeight - rect.top + 10);
+    var top = rect.bottom + 10;
     el.settingsPop.style.width = width + 'px';
     el.settingsPop.style.left = left + 'px';
-    el.settingsPop.style.bottom = bottom + 'px';
-    el.settingsPop.style.maxHeight = Math.max(160, rect.top - 24) + 'px';
+    el.settingsPop.style.top = top + 'px';
+    el.settingsPop.style.maxHeight = Math.max(160, window.innerHeight - top - 12) + 'px';
   }
 
   function openSettingsPop() {
@@ -5313,6 +5080,40 @@
       el.btnSettings.setAttribute('aria-expanded', 'false');
       if (restoreFocus) el.btnSettings.focus();
     }
+  }
+
+  /* ---- 通用确认框：替换原生 window.confirm，返回 Promise<boolean> ---- */
+  var actionConfirmResolve = null;
+  var actionConfirmLastFocus = null;
+
+  function askConfirm(options) {
+    var opts = options || {};
+    if (!el.actionConfirmModal || !el.actionConfirmCard) {
+      return Promise.resolve(window.confirm((opts.title || '确认操作') + '\n' + (opts.message || '')));
+    }
+    if (actionConfirmResolve) return Promise.resolve(false);
+    actionConfirmLastFocus = document.activeElement;
+    el.actionConfirmTitle.textContent = opts.title || '确认操作';
+    el.actionConfirmMessage.textContent = opts.message || '';
+    el.btnActionConfirmOk.textContent = opts.okText || '确定';
+    el.actionConfirmCard.classList.toggle('is-danger', !!opts.danger);
+    el.actionConfirmModal.hidden = false;
+    if (el.btnActionConfirmCancel) el.btnActionConfirmCancel.focus();
+    return new Promise(function (resolve) { actionConfirmResolve = resolve; });
+  }
+
+  function closeActionConfirm(ok) {
+    if (!actionConfirmResolve) return;
+    var resolve = actionConfirmResolve;
+    actionConfirmResolve = null;
+    el.actionConfirmModal.hidden = true;
+    var back = actionConfirmLastFocus;
+    actionConfirmLastFocus = null;
+    if (!ok && back && typeof back.focus === 'function' && document.contains(back)) {
+      try { back.focus({ preventScroll: true }); }
+      catch (e) { back.focus(); }
+    }
+    resolve(!!ok);
   }
 
   function openCloseConfirm() {
@@ -5788,7 +5589,12 @@
   }
 
   async function unpairDesktopDevices() {
-    if (!window.confirm('解除后，所有已连接的手机会失去访问权限。继续解除全部配对？')) return;
+    var ok = await askConfirm({
+      title: '解除全部配对？',
+      message: '解除后，所有已连接的手机会失去访问权限。',
+      okText: '解除配对'
+    });
+    if (!ok) return;
     try {
       var result = await desktopBridge.unpairAll();
       if (!result || !result.ok) throw new Error(result && result.message ? result.message : '解除失败');
@@ -6020,12 +5826,17 @@
     }
   }
 
-  function disconnectComputer() {
+  async function disconnectComputer() {
     if (saveInFlight) {
       toast('正在保存上一笔，请稍候再断开', 'warn');
       return;
     }
-    if (!window.confirm('断开后，手机将回到连接电脑前保存在本机的旧账本（本机没有旧账本时显示空账本）；电脑上的账本不会被删除。继续断开？')) return;
+    var ok = await askConfirm({
+      title: '断开电脑连接？',
+      message: '断开后，手机将回到连接电脑前保存在本机的旧账本（本机没有旧账本时显示空账本）；电脑上的账本不会被删除。',
+      okText: '断开连接'
+    });
+    if (!ok) return;
     persistRemoteConfig(null);
     remoteConfig = null;
     storageMode = 'local';
@@ -6549,13 +6360,13 @@
   }
 
   function handleNativeBack() {
+    if (actionConfirmResolve) { closeActionConfirm(false); return; }
     if (el.modal && !el.modal.hidden) { closeEditor(); return; }
     if (el.importModal && !el.importModal.hidden) { closeImport(); return; }
     if (el.updateModal && !el.updateModal.hidden) { closeUpdateModal(); return; }
     if (el.shareModal && !el.shareModal.hidden) { closeShareModal(true); return; }
     if (el.closeConfirmModal && !el.closeConfirmModal.hidden) { closeCloseConfirm(true, true); return; }
     if (activePlanProgressId) { closePlanProgress(true); return; }
-    if (drawerOpen) { setDrawer(false, true); return; }
     var plugins = nativePlugins();
     if (plugins && plugins.App && typeof plugins.App.minimizeApp === 'function') {
       plugins.App.minimizeApp();
@@ -6625,7 +6436,6 @@
       initCategoryPicker();
       initTimePicker();
       initDefaultFilter();
-      initDrawerWatcher();
       renderFilterCats();
       renderEntryCats();
     } catch (e) {

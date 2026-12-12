@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#eef5ff">
+<meta name="theme-color" content="#f2f2f7">
 <title>小账本 · 记账与计划</title>
 <meta name="description" content="手动记录每日花销并管理日常计划：填写金额、选择分类即可入账，支持筛选统计、每日签到、计划勾选与本地备份。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6fed'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230071ec'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="资源/样式.css">
 <script>
 /* 主题预置：在首屏绘制前套用已保存的主题，避免刷新时闪一下默认色。
@@ -16,20 +16,13 @@
     var raw = localStorage.getItem('xiaozhangben.theme.v1');
     var t = raw ? JSON.parse(raw) : { mode: 'light' };
     if (!t || !t.mode) t = { mode: 'light' };
+    if (t.mode === 'custom') t = { mode: 'light' };
     var migrated = false;
     try { migrated = localStorage.getItem('tally.theme.migration.v2') === '1'; } catch (e) { /* 忽略 */ }
     if (!migrated && (t.mode === 'auto' || t.mode === 'dark')) t.mode = 'light';
     var root = document.documentElement;
     var dark = t.mode === 'dark';
     if (t.mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) dark = true;
-    if (t.mode === 'custom' && t.vars) {
-      dark = !!t.dark;
-      for (var k in t.vars) {
-        if (Object.prototype.hasOwnProperty.call(t.vars, k) && k.indexOf('--') === 0) {
-          root.style.setProperty(k, t.vars[k]);
-        }
-      }
-    }
     if (t.mode) root.setAttribute('data-theme', t.mode);
     if (dark) root.className += ' is-dark';
     root.style.colorScheme = dark ? 'dark' : 'light';
@@ -42,9 +35,9 @@
 </head>
 <body>
 
-<!-- 背景景片：浅蓝天空 + 缓坡沙丘 + 云层，只有品牌色与点缀色两族颜色。
-     形态尺寸远大于界面，玻璃面板模糊它时才有可见的"景深差"。
-     填充色由 style.css 里的 .scn-* 规则控制，跟随主题与自定义配色 -->
+<!-- 背景景片：苹果壁纸式柔光光晕，品牌色与点缀色两族颜色。
+     光斑尺寸远大于界面，玻璃面板模糊它时才有可见的"景深差"。
+     填充色由 style.css 里的 .scn-* 规则控制，跟随深浅主题 -->
 <svg class="bg-scene" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
   <defs>
     <linearGradient id="skyGrad" x1="0" y1="0" x2="0.15" y2="1">
@@ -55,90 +48,20 @@
   </defs>
   <rect x="0" y="0" width="1440" height="900" fill="url(#skyGrad)"/>
   <ellipse class="scn-glow" cx="1140" cy="80" rx="400" ry="260"/>
-  <circle class="scn-sun" cx="1168" cy="118" r="46"/>
-  <ellipse class="scn-aurora-a" cx="420" cy="190" rx="560" ry="90" transform="rotate(-8 420 190)"/>
-  <ellipse class="scn-aurora-b" cx="1040" cy="300" rx="520" ry="70" transform="rotate(9 1040 300)"/>
-  <ellipse class="scn-cloud" cx="230" cy="120" rx="540" ry="120"/>
-  <path class="scn-dune-a" d="M0,330 C280,262 520,372 800,332 C1080,292 1260,368 1440,326 L1440,900 L0,900 Z"/>
-  <path class="scn-dune-b" d="M0,498 C300,436 560,540 860,498 C1120,462 1300,532 1440,492 L1440,900 L0,900 Z"/>
-  <path class="scn-dune-c" d="M0,652 C340,600 620,690 920,650 C1180,616 1340,676 1440,644 L1440,900 L0,900 Z"/>
-  <path class="scn-dune-d" d="M0,780 C380,742 700,812 1020,776 C1240,752 1360,802 1440,780 L1440,900 L0,900 Z"/>
+  <ellipse class="scn-aurora-a" cx="360" cy="140" rx="560" ry="300"/>
+  <ellipse class="scn-aurora-b" cx="1080" cy="420" rx="520" ry="300" transform="rotate(-12 1080 420)"/>
+  <ellipse class="scn-cloud" cx="520" cy="760" rx="640" ry="260"/>
+  <ellipse class="scn-aura-warm" cx="1240" cy="820" rx="420" ry="220"/>
 </svg>
 <div class="bg-grain" aria-hidden="true"></div>
 <div class="spotlight" id="spotlight" aria-hidden="true"></div>
 
 
 <div class="app-shell">
-  <aside class="sidebar" id="sidebar" aria-label="主导航">
-    <div class="sidebar-head">
-      <div class="brand sidebar-brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M7 5l5 6 5-6M12 11v8M8.5 13.5h7M8.5 17h7"/>
-          </svg>
-        </span>
-        <span class="brand-text">
-          <strong>小账本</strong>
-          <small>记账与日常计划</small>
-        </span>
-      </div>
-      <button type="button" class="icon-btn sidebar-close" id="btnSidebarClose" aria-label="关闭导航">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <path d="M6 6l12 12M18 6L6 18"/>
-        </svg>
-      </button>
-    </div>
-
-    <nav class="side-nav" aria-label="页面">
-      <button type="button" class="side-link is-active" id="navLedger" data-view="ledger" aria-current="page">
-        <span class="side-link-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v12.5H7.5A2.5 2.5 0 0 1 5 17V4.5Z"/>
-            <path d="M5 16.5A2.5 2.5 0 0 1 7.5 14H19M9 8h6M9 11h4"/>
-          </svg>
-        </span>
-        <span>小账本</span>
-      </button>
-      <button type="button" class="side-link" id="navPlans" data-view="plans">
-        <span class="side-link-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 6h11M9 12h11M9 18h11"/>
-            <path d="m3.5 6 1.2 1.2L7 4.8M3.5 12l1.2 1.2L7 10.8M3.5 18l1.2 1.2L7 16.8"/>
-          </svg>
-        </span>
-        <span>计划</span>
-        <span class="side-count" id="planNavCount" aria-label="0 项未完成">0</span>
-      </button>
-    </nav>
-
-    <div class="sidebar-foot">
-      <div class="settings-anchor">
-        <button type="button" class="side-link settings-btn" id="btnSettings" hidden
-                aria-haspopup="dialog" aria-expanded="false" title="打开设置">
-          <span class="side-link-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"/>
-              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-3v-.08A1.7 1.7 0 0 0 10.68 18.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 14.74 1.7 1.7 0 0 0 5.46 13H5v-3h.46a1.7 1.7 0 0 0 1.56-1.03 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 11.71 3.8V3h3v.8a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.88A1.7 1.7 0 0 0 20.96 10H21v3h-.46A1.7 1.7 0 0 0 19.4 15Z"/>
-            </svg>
-          </span>
-          <span>设置</span>
-        </button>
-      </div>
-      <p class="app-version" id="appVersion" hidden>v—</p>
-    </div>
-  </aside>
-
-  <div class="drawer-scrim" id="drawerScrim" hidden aria-hidden="true"></div>
-
   <div class="app-main">
   <header class="topbar">
     <div class="wrap topbar-inner">
       <div class="topbar-start">
-        <button type="button" class="icon-btn menu-btn" id="btnMenu" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <path d="M4 7h16M4 12h16M4 17h16"/>
-          </svg>
-        </button>
         <div class="brand mobile-brand">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -192,39 +115,19 @@
             <span class="tm-swatch tm-dark" aria-hidden="true"><b></b><i></i></span>
             <span class="tm-name">深色</span>
           </button>
-          <button type="button" class="theme-mode" data-mode="custom" role="radio" aria-checked="false">
-            <span class="tm-swatch tm-custom" aria-hidden="true"><b></b><i></i></span>
-            <span class="tm-name">自定义</span>
-          </button>
-        </div>
-
-        <div class="theme-custom" id="themeCustom" hidden>
-          <label class="theme-row">
-            <span class="theme-name">主色</span>
-            <code id="tcBrandHex">#2F6FED</code>
-            <input type="color" id="tcBrand" value="#2f6fed" aria-label="主色">
-          </label>
-          <label class="theme-row">
-            <span class="theme-name">背景</span>
-            <code id="tcBgHex">#EEF5FF</code>
-            <input type="color" id="tcBg" value="#eef5ff" aria-label="背景色">
-          </label>
-          <label class="theme-row">
-            <span class="theme-name">卡片</span>
-            <code id="tcPanelHex">#FBFDFF</code>
-            <input type="color" id="tcPanel" value="#fbfdff" aria-label="卡片色">
-          </label>
-          <label class="theme-row">
-            <span class="theme-name">强调色</span>
-            <code id="tcAccentHex">#0369A1</code>
-            <input type="color" id="tcAccent" value="#0369a1" aria-label="强调色">
-          </label>
-          <div class="theme-actions">
-            <button type="button" class="btn btn-ghost btn-sm" id="tcReset">恢复默认</button>
-            <span class="theme-hint">文字与线条对比度自动校准</span>
-          </div>
         </div>
       </div>
+
+      <button type="button" class="icon-btn theme-btn" id="btnSettings" hidden
+              aria-haspopup="dialog" aria-expanded="false" title="打开设置" aria-label="打开设置">
+        <span class="theme-btn-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-3v-.08A1.7 1.7 0 0 0 10.68 18.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 14.74 1.7 1.7 0 0 0 5.46 13H5v-3h.46a1.7 1.7 0 0 0 1.56-1.03 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 11.71 3.8V3h3v.8a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.88A1.7 1.7 0 0 0 20.96 10H21v3h-.46A1.7 1.7 0 0 0 19.4 15Z"/>
+          </svg>
+        </span>
+        <span class="theme-btn-text">设置</span>
+      </button>
     </div>
     </div>
   </header>
@@ -416,9 +319,9 @@
         <details>
           <summary>使用小提示</summary>
           <ol>
-            <li>左侧导航可在「小账本」和「计划」之间切换；计划入口会显示未完成数量，手机端从左上角菜单打开。</li>
+            <li>底部导航可在「小账本」和「计划」之间切换；计划入口会显示未完成数量。</li>
             <li>计划只记录事项和完成状态，不设置日期、分类或提醒；点击计划可打开进度链，逐条记录做过的事；勾选后移入「已完成」，取消勾选即可恢复。</li>
-            <li>完成任务时可以播放轻提示音；在左下角「设置」里可开关音效、切换风铃 / 木琴 / 星光、调整音量或试听。</li>
+            <li>完成任务时可以播放轻提示音；在右上角「设置」里可开关音效、切换风铃 / 木琴 / 星光、调整音量或试听。</li>
             <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
             <li>金额可以直接算加减，例如输入 <code>12+8-3</code>，输入框右侧会显示结果，失焦或保存时自动结算。</li>
             <li>日期默认是今天，记昨天的花销点一下日期框改掉即可；签到会跟着账目日期走。</li>
@@ -426,10 +329,10 @@
             <li>账目日期是哪天，哪天就算签到，不用手动操作；同一天记多笔也只算一次。</li>
             <li>顶部「记账日均」= 所选月份支出 ÷ 该月实际有消费记录的天数；该月没有消费记录时显示 —。</li>
             <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
-            <li>记错了点明细里那一行，就能改金额、分类或日期；编辑金额同样支持 <code>12+8-3</code> 这类加减算式。</li>
+            <li>记错了点明细里那一行（或行尾的编辑按钮），就能改金额、分类或日期；行尾的删除按钮可以直接删掉这一笔；编辑金额同样支持 <code>12+8-3</code> 这类加减算式。</li>
             <li id="helpDataNote">数据存在本机浏览器里，换设备前记得用「导出备份」（含签到和计划）；导入会先预览，确认后才合并。</li>
             <li>账本数据损坏时会锁定保存，避免空账本覆盖原数据；此时「导出备份」会导出原始异常数据供恢复。</li>
-            <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统，也能自定义主色与底色。</li>
+            <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统。</li>
             <li>电脑上用鼠标划过界面时，会有一束柔光跟随；系统开启「减少动态效果」时会自动隐藏。</li>
             <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
           </ol>
@@ -535,6 +438,28 @@
   </section>
   </main>
   </div>
+
+  <nav class="tabbar" id="tabbar" aria-label="页面">
+    <button type="button" class="tab-item is-active" id="navLedger" data-view="ledger" aria-current="page">
+      <span class="tab-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v12.5H7.5A2.5 2.5 0 0 1 5 17V4.5Z"/>
+          <path d="M5 16.5A2.5 2.5 0 0 1 7.5 14H19M9 8h6M9 11h4"/>
+        </svg>
+      </span>
+      <span class="tab-label">小账本</span>
+    </button>
+    <button type="button" class="tab-item" id="navPlans" data-view="plans">
+      <span class="tab-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 6h11M9 12h11M9 18h11"/>
+          <path d="m3.5 6 1.2 1.2L7 4.8M3.5 12l1.2 1.2L7 10.8M3.5 18l1.2 1.2L7 16.8"/>
+        </svg>
+      </span>
+      <span class="tab-label">计划</span>
+      <span class="tab-badge" id="planNavCount" aria-label="0 项未完成">0</span>
+    </button>
+  </nav>
 </div>
 
 <!-- 编辑弹窗 -->
@@ -732,7 +657,7 @@
       <p class="close-confirm-copy" id="closeConfirmDesc">账目已保存在本机。你可以最小化到系统托盘继续使用，或直接退出。</p>
       <label class="close-remember" for="closeRemember">
         <input type="checkbox" id="closeRemember">
-        <span>以后不再提示<small>可在左下角「设置」中恢复</small></span>
+        <span>以后不再提示<small>可在右上角「设置」中恢复</small></span>
       </label>
     </div>
     <div class="modal-foot">
@@ -743,6 +668,27 @@
     </div>
   </div>
 </div>
+
+<!-- 通用确认框：替换原生 window.confirm，统一玻璃 alert -->
+<div class="modal confirm-modal" id="actionConfirmModal" hidden>
+  <div class="modal-card action-confirm-card" role="alertdialog" aria-modal="true"
+       aria-labelledby="actionConfirmTitle" aria-describedby="actionConfirmMessage">
+    <span class="confirm-icon" id="actionConfirmIcon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+           stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9.5v4.5M12 17.2v.1"/>
+      </svg>
+    </span>
+    <h2 class="confirm-title" id="actionConfirmTitle">确认操作</h2>
+    <p class="confirm-message" id="actionConfirmMessage"></p>
+    <div class="confirm-actions">
+      <button type="button" class="confirm-btn confirm-cancel" id="btnActionConfirmCancel">取消</button>
+      <button type="button" class="confirm-btn confirm-ok" id="btnActionConfirmOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<p class="app-version" id="appVersion" hidden>v—</p>
 
 <noscript><p class="wrap">此页面需要启用 JavaScript 才能使用。</p></noscript>
 

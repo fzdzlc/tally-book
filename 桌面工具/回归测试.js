@@ -647,6 +647,8 @@ test('桌面关闭确认界面、设置入口与主进程握手完整', function
   assert.ok(source.indexOf('账本与程序位于同一总目录') === -1);
   assert.ok(html.indexOf('id="closeConfirmModal"') !== -1);
   assert.ok(html.indexOf('id="closeRemember"') !== -1);
+  assert.ok(html.indexOf('id="actionConfirmModal"') !== -1);
+  assert.ok(html.indexOf('id="btnActionConfirmCancel"') !== -1);
   assert.ok(html.indexOf('id="settingSoundEnabled"') !== -1);
   assert.ok(html.indexOf('id="soundPresets"') !== -1);
   assert.ok(html.indexOf('id="settingSoundVolume"') !== -1);

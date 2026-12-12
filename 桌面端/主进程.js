@@ -128,7 +128,7 @@ function normalizeWindowTheme(theme) {
 
 function applyWindowTheme(window, theme) {
   if (!window || window.isDestroyed()) return;
-  var symbolColor = theme.dark ? '#eef5ff' : '#172033';
+  var symbolColor = theme.dark ? '#f5f5f7' : '#1c1c1e';
   try {
     window.setBackgroundColor(theme.background);
     window.setTitleBarOverlay({
@@ -477,9 +477,9 @@ async function runSmokeTest(window) {
     if (firstPass.windowRadius !== '16px') throw new Error('桌面窗口圆角变量未生效');
     if (!firstPass.rootScrollbarHidden) throw new Error('桌面根滚动条未隐藏');
     if (!firstPass.rootScrollable || !firstPass.rootScrolls) throw new Error('桌面页面无法滚动');
-    if (!firstPass.darkApplied || firstPass.darkBackground !== '#0b1220') throw new Error('深色主题未生效');
+    if (!firstPass.darkApplied || firstPass.darkBackground !== '#0b0b12') throw new Error('深色主题未生效');
     if (!firstPass.lightApplied) throw new Error('浅色主题未恢复');
-    if (!lastWindowTheme || lastWindowTheme.dark || lastWindowTheme.background !== '#eef5ff') {
+    if (!lastWindowTheme || lastWindowTheme.dark || lastWindowTheme.background !== '#f2f2f7') {
       throw new Error('窗口标题栏主题未同步');
     }
     if (!firstPass.updateButtonVisible) throw new Error('更新入口未显示');
@@ -511,7 +511,7 @@ async function runSmokeTest(window) {
       '    actionsRight: document.querySelector(".topbar-actions").getBoundingClientRect().right,',
       '    noteHidden: getComputedStyle(document.querySelector(".topbar-note")).display === "none",',
       '    themeTextHidden: getComputedStyle(document.querySelector("#btnTheme .theme-btn-text")).display === "none",',
-      '    menuVisible: getComputedStyle(document.querySelector("#btnMenu")).display !== "none",',
+      '    tabbarVisible: getComputedStyle(document.querySelector("#tabbar")).display !== "none",',
       '    brandTextHidden: getComputedStyle(document.querySelector(".mobile-brand .brand-text")).display === "none",',
       '    noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth,',
       '    shareFits: shareFits',
@@ -521,8 +521,8 @@ async function runSmokeTest(window) {
     if (!compactPass.noteHidden || !compactPass.themeTextHidden) {
       throw new Error('窄窗口未收起顶栏文字');
     }
-    if (!compactPass.menuVisible || !compactPass.brandTextHidden) {
-      throw new Error('窄窗口移动端顶栏未正确显示');
+    if (!compactPass.tabbarVisible || !compactPass.brandTextHidden) {
+      throw new Error('窄窗口底部导航或品牌区未正确显示');
     }
     if (compactPass.actionsRight > compactPass.titlebarRight - 2) {
       throw new Error('窄窗口顶栏按钮侵入了窗口控件区：' + JSON.stringify(compactPass));
@@ -976,8 +976,6 @@ async function runCloseUiTest(window) {
     await wait(80);
     window.setSize(360, 640);
     await wait(350);
-    await contents.executeJavaScript('document.querySelector("#btnMenu").click()', true);
-    await wait(300);
     await contents.executeJavaScript('document.querySelector("#btnSettings").click()', true);
     await wait(180);
     await capture('TALLY_COMPACT_SETTINGS_SCREENSHOT');
@@ -1010,8 +1008,7 @@ async function runCloseUiTest(window) {
         compactSettings.overflowX || !compactSettings.onTop) {
       throw new Error('360px 窗口下设置弹层溢出：' + JSON.stringify(compactSettings));
     }
-    await contents.executeJavaScript(
-      'document.querySelector("#btnSettings").click(); document.querySelector("#btnSidebarClose").click();', true);
+    await contents.executeJavaScript('document.querySelector("#btnSettings").click()', true);
     await wait(240);
 
     smokeCloseRequested = false;
@@ -1055,12 +1052,12 @@ function createWindow() {
     minWidth: 360,
     minHeight: 640,
     show: false,
-    backgroundColor: '#eef5ff',
+    backgroundColor: '#f2f2f7',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
       color: 'rgba(0, 0, 0, 0)',
-      symbolColor: '#172033',
+      symbolColor: '#1c1c1e',
       height: WINDOW_TITLEBAR_HEIGHT
     },
     roundedCorners: true,

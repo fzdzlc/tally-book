@@ -111,6 +111,16 @@ async function main() {
     var size = await evaluate('({sw: document.documentElement.scrollWidth, iw: window.innerWidth})');
     assert.ok(size.sw <= size.iw, label + ' 出现横向溢出：' + size.sw + ' > ' + size.iw);
   }
+  function assertNear(actual, expected, label) {
+    assert.ok(Math.abs(actual - expected) <= 2, label + '：' + actual + ' ≠ ' + expected);
+  }
+  async function waitActionConfirm() {
+    await waitFor('!document.querySelector("#actionConfirmModal").hidden');
+  }
+  async function answerActionConfirm(ok) {
+    await evaluate('document.querySelector("' + (ok ? '#btnActionConfirmOk' : '#btnActionConfirmCancel') + '").click()');
+    await delay(60);
+  }
   async function pressEnter() {
     await send('Page.bringToFront');
     await send('Input.dispatchKeyEvent', {
@@ -169,42 +179,141 @@ async function main() {
     assert.strictEqual(await evaluate('document.querySelector("#ckModal") === null'), true);
 
     var desktop = await evaluate('(function () {' +
-      'var side = document.querySelector("#sidebar");' +
-      'var menu = document.querySelector("#btnMenu");' +
+      'var tabbar = document.querySelector("#tabbar");' +
       'return {' +
-        'sidePosition: getComputedStyle(side).position,' +
-        'sideWidth: Math.round(side.getBoundingClientRect().width),' +
-        'sideVisible: getComputedStyle(side).visibility !== "hidden",' +
-        'menuHidden: getComputedStyle(menu).display === "none",' +
+        'tabPosition: getComputedStyle(tabbar).position,' +
+        'tabVisible: getComputedStyle(tabbar).display !== "none",' +
+        'tabFits: tabbar.getBoundingClientRect().right <= window.innerWidth && tabbar.getBoundingClientRect().left >= 0,' +
+        'sidebarGone: document.querySelector("#sidebar") === null && document.querySelector("#btnMenu") === null,' +
         'ledgerVisible: !document.querySelector("#ledgerView").hidden,' +
         'plansHidden: document.querySelector("#plansView").hidden,' +
         'navCount: document.querySelector("#planNavCount").textContent' +
       '};' +
     '})()');
-    assert.strictEqual(desktop.sidePosition, 'fixed');
-    assert.strictEqual(desktop.sideWidth, 220);
-    assert.strictEqual(desktop.sideVisible, true);
-    assert.strictEqual(desktop.menuHidden, true);
+    assert.strictEqual(desktop.tabPosition, 'fixed');
+    assert.strictEqual(desktop.tabVisible, true);
+    assert.strictEqual(desktop.tabFits, true);
+    assert.strictEqual(desktop.sidebarGone, true);
     assert.strictEqual(desktop.ledgerVisible, true);
     assert.strictEqual(desktop.plansHidden, true);
     assert.strictEqual(desktop.navCount, '0');
     await assertNoOverflow('桌面账本');
-    console.log('✓ 旧 v3 自动迁移到 v4，桌面侧栏与默认账本视图正确');
+    console.log('✓ 旧 v3 自动迁移到 v4，底部 Tab 栏与默认账本视图正确');
 
     await setViewport(981, 900, false);
     var narrowDesktop = await evaluate('(function () {' +
       'return {' +
-        'sideWidth: Math.round(document.querySelector("#sidebar").getBoundingClientRect().width),' +
-        'sidePosition: getComputedStyle(document.querySelector("#sidebar")).position,' +
-        'menuHidden: getComputedStyle(document.querySelector("#btnMenu")).display === "none"' +
+        'tabPosition: getComputedStyle(document.querySelector("#tabbar")).position,' +
+        'tabFits: document.querySelector("#tabbar").getBoundingClientRect().right <= window.innerWidth' +
       '};' +
     '})()');
-    assert.strictEqual(narrowDesktop.sideWidth, 220);
-    assert.strictEqual(narrowDesktop.sidePosition, 'fixed');
-    assert.strictEqual(narrowDesktop.menuHidden, true);
+    assert.strictEqual(narrowDesktop.tabPosition, 'fixed');
+    assert.strictEqual(narrowDesktop.tabFits, true);
     await assertNoOverflow('981px 桌面账本');
+    console.log('✓ 981px 桌面断点保持底部 Tab 栏且无横向溢出');
+
+    // 大屏三档：2560 / 1920 / 1440，宽度、计划双栏与明细高度都要跟着放大
+    await setViewport(2560, 1440, false);
+    var wide2560 = await evaluate('(function () {' +
+      'var layout = document.querySelector(".layout");' +
+      'return {' +
+        'wrap: Math.round(document.querySelector(".wrap").getBoundingClientRect().width),' +
+        'side: Math.round(document.querySelector(".col-side").getBoundingClientRect().width),' +
+        'recordsMax: parseFloat(getComputedStyle(document.querySelector(".records")).maxHeight),' +
+        'layoutCols: getComputedStyle(layout).gridTemplateColumns.split(" ").length' +
+      '};' +
+    '})()');
+    assertNear(wide2560.wrap, 1880, '2560 内容宽度');
+    assertNear(wide2560.side, 440, '2560 账本侧栏');
+    assertNear(wide2560.recordsMax, 1120, '2560 明细最大高度');
+    assert.strictEqual(wide2560.layoutCols, 2);
+    await evaluate('document.querySelector("#navPlans").click()');
+    var plans2560 = await evaluate('(function () {' +
+      'var card = document.querySelector(".plans-card");' +
+      'var groups = document.querySelector(".plan-groups");' +
+      'var cols = getComputedStyle(card).gridTemplateColumns.split(" ");' +
+      'return {' +
+        'plans: Math.round(document.querySelector("#plansView").getBoundingClientRect().width),' +
+        'cardDisplay: getComputedStyle(card).display,' +
+        'leftCol: parseFloat(cols[0]),' +
+        'groupsDisplay: getComputedStyle(groups).display,' +
+        'groupCols: getComputedStyle(groups).gridTemplateColumns.split(" ").length,' +
+        'listOverflow: getComputedStyle(document.querySelector(".plan-list")).overflowY,' +
+        'cardHeight: Math.round(card.getBoundingClientRect().height),' +
+        'overflowX: document.documentElement.scrollWidth > window.innerWidth' +
+      '};' +
+    '})()');
+    assertNear(plans2560.plans, 1600, '2560 计划页宽度');
+    assert.strictEqual(plans2560.cardDisplay, 'grid');
+    assertNear(plans2560.leftCol, 440, '2560 计划左栏');
+    assert.strictEqual(plans2560.groupsDisplay, 'grid');
+    assert.strictEqual(plans2560.groupCols, 2);
+    assert.strictEqual(plans2560.listOverflow, 'auto');
+    assert.ok(plans2560.cardHeight > 900);
+    assert.strictEqual(plans2560.overflowX, false);
+
+    await setViewport(1920, 1080, false);
+    var wide1920 = await evaluate('(function () {' +
+      'return {' +
+        'wrap: Math.round(document.querySelector(".wrap").getBoundingClientRect().width),' +
+        'side: Math.round(document.querySelector(".col-side").getBoundingClientRect().width)' +
+      '};' +
+    '})()');
+    assertNear(wide1920.wrap, 1680, '1920 内容宽度');
+    assertNear(wide1920.side, 420, '1920 账本侧栏');
+    await evaluate('document.querySelector("#navPlans").click()');
+    var plans1920 = await evaluate('(function () {' +
+      'var cols = getComputedStyle(document.querySelector(".plans-card")).gridTemplateColumns.split(" ");' +
+      'return {' +
+        'plans: Math.round(document.querySelector("#plansView").getBoundingClientRect().width),' +
+        'leftCol: parseFloat(cols[0]),' +
+        'groupCols: getComputedStyle(document.querySelector(".plan-groups")).gridTemplateColumns.split(" ").length' +
+      '};' +
+    '})()');
+    assertNear(plans1920.plans, 1440, '1920 计划页宽度');
+    assertNear(plans1920.leftCol, 420, '1920 计划左栏');
+    assert.strictEqual(plans1920.groupCols, 2);
+
     await setViewport(1440, 900, false);
-    console.log('✓ 981px 桌面断点保持侧栏且无横向溢出');
+    var wide1440 = await evaluate('(function () {' +
+      'return {' +
+        'wrap: Math.round(document.querySelector(".wrap").getBoundingClientRect().width),' +
+        'side: Math.round(document.querySelector(".col-side").getBoundingClientRect().width)' +
+      '};' +
+    '})()');
+    assertNear(wide1440.wrap, 1320, '1440 内容宽度');
+    assertNear(wide1440.side, 400, '1440 账本侧栏');
+    await evaluate('document.querySelector("#navPlans").click()');
+    var plans1440 = await evaluate('(function () {' +
+      'var card = document.querySelector(".plans-card");' +
+      'var cols = getComputedStyle(card).gridTemplateColumns.split(" ");' +
+      'return {' +
+        'plans: Math.round(document.querySelector("#plansView").getBoundingClientRect().width),' +
+        'cardDisplay: getComputedStyle(card).display,' +
+        'leftCol: parseFloat(cols[0]),' +
+        'groupsDisplay: getComputedStyle(document.querySelector(".plan-groups")).display' +
+      '};' +
+    '})()');
+    assertNear(plans1440.plans, 1200, '1440 计划页宽度');
+    assert.strictEqual(plans1440.cardDisplay, 'grid');
+    assertNear(plans1440.leftCol, 380, '1440 计划左栏');
+    assert.strictEqual(plans1440.groupsDisplay, 'flex');
+
+    await setViewport(1280, 860, false);
+    await evaluate('document.querySelector("#navPlans").click()');
+    var base1280 = await evaluate('(function () {' +
+      'return {' +
+        'wrap: Math.round(document.querySelector(".wrap").getBoundingClientRect().width),' +
+        'plans: Math.round(document.querySelector("#plansView").getBoundingClientRect().width),' +
+        'cardDisplay: getComputedStyle(document.querySelector(".plans-card")).display' +
+      '};' +
+    '})()');
+    assertNear(base1280.wrap, 1200, '1280 内容宽度保持');
+    assertNear(base1280.plans, 980, '1280 计划页宽度保持');
+    assert.strictEqual(base1280.cardDisplay, 'block');
+    await assertNoOverflow('1280 桌面');
+    await setViewport(1440, 900, false);
+    console.log('✓ 大屏三档自适应：2560 内容 1880/计划 1600 双栏，1920/1440 阶梯正确，1280 保持原样');
 
     await evaluate('document.querySelector("#navPlans").click()');
     assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), true);
@@ -372,18 +481,32 @@ async function main() {
     assert.strictEqual(doneTextClick.status, '已完成');
     assert.strictEqual(doneTextClick.items, 2);
 
-    await evaluate('(function () {' +
-      'window.__origConfirm = window.confirm;' +
-      'window.confirm = function () { return true; };' +
-      'document.querySelector("#planProgressChain .progress-delete").click();' +
+    await evaluate('document.querySelector("#planProgressChain .progress-delete").click()');
+    await waitActionConfirm();
+    var progressConfirm = await evaluate('(function () {' +
+      'return {' +
+        'title: document.querySelector("#actionConfirmTitle").textContent,' +
+        'message: document.querySelector("#actionConfirmMessage").textContent,' +
+        'focus: document.activeElement.id,' +
+        'danger: document.querySelector(".action-confirm-card").classList.contains("is-danger")' +
+      '};' +
     '})()');
+    assert.strictEqual(progressConfirm.title, '删除这条进度？');
+    assert.ok(progressConfirm.message.indexOf('完成第一步') >= 0);
+    assert.strictEqual(progressConfirm.focus, 'btnActionConfirmCancel');
+    assert.strictEqual(progressConfirm.danger, true);
+    await answerActionConfirm(false);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#planProgressChain .progress-item").length'), 2);
+    await evaluate('document.querySelector("#planProgressChain .progress-delete").click()');
+    await waitActionConfirm();
+    await answerActionConfirm(true);
     planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
     var progressAfterDelete = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
     assert.strictEqual(progressAfterDelete.done, true);
     assert.strictEqual(progressAfterDelete.progress.length, 1);
     assert.strictEqual(progressAfterDelete.progress[0].text, '完成第二步');
     assert.strictEqual(await evaluate('document.querySelectorAll("#planProgressChain .progress-item").length'), 1);
-    await evaluate('window.confirm = window.__origConfirm; document.querySelector("#btnPlanProgressBack").click();');
+    await evaluate('document.querySelector("#btnPlanProgressBack").click()');
     assert.strictEqual(await evaluate('document.querySelector("#plansMainView").hidden'), false);
 
     await evaluate('document.querySelector("#donePlanList .plan-item.is-done [data-plan-toggle]").click()');
@@ -394,19 +517,28 @@ async function main() {
     assert.strictEqual(restored.progress.length, 1);
     assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList .plan-item .plan-text").textContent'), longPlan.slice(0, 100));
 
-    var deleteCancel = await evaluate('(function () {' +
-      'window.__origConfirm = window.confirm;' +
-      'window.confirm = function () { return false; };' +
-      'var before = localStorage.getItem(' + KEY_JSON + ');' +
-      'document.querySelector("#pendingPlanList .plan-delete").click();' +
-      'return {same: localStorage.getItem(' + KEY_JSON + ') === before,' +
-        'count: document.querySelectorAll("#pendingPlanList .plan-item").length};' +
+    var beforePlanDelete = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
+    await evaluate('document.querySelector("#pendingPlanList .plan-delete").click()');
+    await waitActionConfirm();
+    var planConfirm = await evaluate('(function () {' +
+      'return {' +
+        'title: document.querySelector("#actionConfirmTitle").textContent,' +
+        'message: document.querySelector("#actionConfirmMessage").textContent,' +
+        'focus: document.activeElement.id,' +
+        'danger: document.querySelector(".action-confirm-card").classList.contains("is-danger")' +
+      '};' +
     '})()');
-    assert.strictEqual(deleteCancel.same, true);
-    assert.strictEqual(deleteCancel.count, 3);
-    await evaluate('window.confirm = function () { return true; }; document.querySelector("#pendingPlanList .plan-delete").click();');
+    assert.strictEqual(planConfirm.title, '删除这项计划？');
+    assert.ok(planConfirm.message.indexOf('不可恢复') >= 0);
+    assert.strictEqual(planConfirm.focus, 'btnActionConfirmCancel');
+    assert.strictEqual(planConfirm.danger, true);
+    await answerActionConfirm(false);
+    assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), beforePlanDelete);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#pendingPlanList .plan-item").length'), 3);
+    await evaluate('document.querySelector("#pendingPlanList .plan-delete").click()');
+    await waitActionConfirm();
+    await answerActionConfirm(true);
     assert.strictEqual(await evaluate('document.querySelectorAll("#pendingPlanList .plan-item").length'), 2);
-    await evaluate('window.confirm = window.__origConfirm');
     console.log('✓ 计划进度链支持追加/删除记录，仅勾选框切换完成，计划删除确认正确');
 
     await navigate();
@@ -558,24 +690,33 @@ async function main() {
     console.log('✓ 导入保存失败时账目、签到和计划整组回滚');
 
     var beforeClear = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
-    var cancelClear = await evaluate('(function () {' +
-      'window.__origConfirm = window.confirm;' +
-      'window.confirm = function (message) { window.__confirmText = message; return false; };' +
-      'document.querySelector("#btnClear").click();' +
+    await evaluate('document.querySelector("#btnClear").click()');
+    await waitActionConfirm();
+    var clearConfirm = await evaluate('(function () {' +
       'return {' +
         'same: localStorage.getItem(' + KEY_JSON + ') === ' + JSON.stringify(beforeClear) + ',' +
-        'text: window.__confirmText' +
+        'title: document.querySelector("#actionConfirmTitle").textContent,' +
+        'message: document.querySelector("#actionConfirmMessage").textContent,' +
+        'focus: document.activeElement.id,' +
+        'danger: document.querySelector(".action-confirm-card").classList.contains("is-danger")' +
       '};' +
     '})()');
-    assert.strictEqual(cancelClear.same, true);
-    assert.ok(cancelClear.text.indexOf('项计划') >= 0);
-    await evaluate('window.confirm = function () { return true; }; document.querySelector("#btnClear").click();');
+    assert.strictEqual(clearConfirm.same, true);
+    assert.strictEqual(clearConfirm.title, '清空全部数据？');
+    assert.ok(clearConfirm.message.indexOf('项计划') >= 0);
+    assert.ok(clearConfirm.message.indexOf('不可恢复') >= 0);
+    assert.strictEqual(clearConfirm.focus, 'btnActionConfirmCancel');
+    assert.strictEqual(clearConfirm.danger, true);
+    await answerActionConfirm(false);
+    assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), beforeClear);
+    await evaluate('document.querySelector("#btnClear").click()');
+    await waitActionConfirm();
+    await answerActionConfirm(true);
     var cleared = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
     assert.deepStrictEqual(cleared.entries, []);
     assert.deepStrictEqual(cleared.checkins, []);
     assert.deepStrictEqual(cleared.plans, []);
     assert.strictEqual(await evaluate('document.querySelector("#planNavCount").textContent'), '0');
-    await evaluate('window.confirm = window.__origConfirm');
     console.log('✓ 清空取消不修改数据，确认后账目、签到和计划一并清空');
 
     await seed(JSON.stringify({
@@ -595,6 +736,50 @@ async function main() {
     assert.strictEqual(legacySaved.date, '2026-10-17');
     assert.strictEqual(legacySaved.note, '修改后的备注');
     console.log('✓ 历史格式日期在编辑弹窗正确回显并在保存时标准化');
+
+    await evaluate('(function () {' +
+      'var button = document.querySelector(".row[data-id=legacy-date] [data-row-del]");' +
+      'button.focus(); button.click();' +
+    '})()');
+    await waitActionConfirm();
+    var rowConfirm = await evaluate('(function () {' +
+      'return {' +
+        'title: document.querySelector("#actionConfirmTitle").textContent,' +
+        'message: document.querySelector("#actionConfirmMessage").textContent,' +
+        'focus: document.activeElement.id,' +
+        'danger: document.querySelector(".action-confirm-card").classList.contains("is-danger"),' +
+        'editHidden: document.querySelector("#modal").hidden' +
+      '};' +
+    '})()');
+    assert.strictEqual(rowConfirm.title, '删除这条记录？');
+    assert.ok(rowConfirm.message.indexOf('2026-10-17') >= 0);
+    assert.ok(rowConfirm.message.indexOf('18.00') >= 0);
+    assert.strictEqual(rowConfirm.focus, 'btnActionConfirmCancel');
+    assert.strictEqual(rowConfirm.danger, true);
+    assert.strictEqual(rowConfirm.editHidden, true);
+    await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
+    await delay(60);
+    assert.strictEqual(await evaluate('document.querySelector("#actionConfirmModal").hidden'), true);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).entries.length'), 1);
+    assert.strictEqual(await evaluate('document.activeElement.hasAttribute("data-row-del")'), true);
+    await evaluate('document.querySelector(".row[data-id=legacy-date] [data-row-del]").click()');
+    await waitActionConfirm();
+    await answerActionConfirm(false);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).entries.length'), 1);
+    await evaluate('document.querySelector(".row[data-id=legacy-date] [data-row-del]").click()');
+    await waitActionConfirm();
+    await answerActionConfirm(true);
+    await waitFor('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).entries.length === 0');
+    assert.strictEqual(await evaluate('document.querySelector("#modal").hidden'), true);
+    var undoBtn = await evaluate('(function () {' +
+      'var btn = document.querySelector("#toastWrap .toast-action");' +
+      'if (!btn) return false;' +
+      'btn.click();' +
+      'return true;' +
+    '})()');
+    assert.strictEqual(undoBtn, true);
+    await waitFor('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).entries.length === 1');
+    console.log('✓ 明细行尾删除走确认与撤销，不触发整行编辑');
 
     await injectBackup({
       v: 4,
@@ -650,20 +835,21 @@ async function main() {
     assert.strictEqual(await evaluate('window.innerWidth'), 390);
     var mobileLayout = await evaluate('(function () {' +
       'return {' +
-        'menuWidth: Math.round(document.querySelector("#btnMenu").getBoundingClientRect().width),' +
-        'menuVisible: getComputedStyle(document.querySelector("#btnMenu")).display !== "none",' +
-        'sideInert: document.querySelector("#sidebar").hasAttribute("inert"),' +
-        'sideAriaHidden: document.querySelector("#sidebar").getAttribute("aria-hidden"),' +
-        'sideOffscreen: getComputedStyle(document.querySelector("#sidebar")).transform !== "none",' +
+        'tabVisible: getComputedStyle(document.querySelector("#tabbar")).display !== "none",' +
+        'tabFits: document.querySelector("#tabbar").getBoundingClientRect().right <= window.innerWidth &&' +
+          ' document.querySelector("#tabbar").getBoundingClientRect().left >= 0,' +
+        'tabHeight: Math.round(document.querySelector("#navPlans").getBoundingClientRect().height),' +
+        'dateInputWidth: Math.round(document.querySelector("#entryDate").getBoundingClientRect().width),' +
+        'sidebarGone: document.querySelector("#sidebar") === null && document.querySelector("#drawerScrim") === null,' +
         'appMargin: parseFloat(getComputedStyle(document.querySelector(".app-main")).marginLeft),' +
         'navCount: document.querySelector("#planNavCount").textContent' +
       '};' +
     '})()');
-    assert.strictEqual(mobileLayout.menuWidth, 44);
-    assert.strictEqual(mobileLayout.menuVisible, true);
-    assert.strictEqual(mobileLayout.sideInert, true);
-    assert.strictEqual(mobileLayout.sideAriaHidden, 'true');
-    assert.strictEqual(mobileLayout.sideOffscreen, true);
+    assert.strictEqual(mobileLayout.tabVisible, true);
+    assert.strictEqual(mobileLayout.tabFits, true);
+    assert.ok(mobileLayout.tabHeight >= 44);
+    assert.ok(mobileLayout.dateInputWidth >= 140, '手机日期输入宽度应完整显示日期：' + mobileLayout.dateInputWidth);
+    assert.strictEqual(mobileLayout.sidebarGone, true);
     assert.strictEqual(mobileLayout.appMargin, 0);
     assert.strictEqual(mobileLayout.navCount, '1');
     await assertNoOverflow('手机账本');
@@ -678,50 +864,58 @@ async function main() {
       'document.querySelector("#monthPrev").click();');
     var monthBefore = await evaluate('document.querySelector("#monthCurrent").textContent');
 
-    await evaluate('document.querySelector("#btnMenu").click()');
+    await evaluate('document.querySelector(".chip[data-range=all]").click()');
     await delay(80);
-    var drawerState = await evaluate('(function () {' +
+    await evaluate('document.querySelector(".row[data-id=mobile-old] [data-row-edit]").click()');
+    await delay(80);
+    var sheetState = await evaluate('(function () {' +
+      'var card = document.querySelector("#modal .modal-card");' +
+      'var rect = card.getBoundingClientRect();' +
+      'var del = document.querySelector(".row[data-id=mobile-old] [data-row-del]");' +
       'return {' +
-        'open: document.querySelector("#sidebar").classList.contains("is-open"),' +
-        'expanded: document.querySelector("#btnMenu").getAttribute("aria-expanded"),' +
-        'scrim: !document.querySelector("#drawerScrim").hidden,' +
-        'locked: document.body.classList.contains("drawer-open") && getComputedStyle(document.body).overflow === "hidden",' +
-        'focus: document.activeElement.id,' +
-        'inert: document.querySelector("#sidebar").hasAttribute("inert"),' +
-        'ariaHidden: document.querySelector("#sidebar").getAttribute("aria-hidden"),' +
-        'closeWidth: Math.round(document.querySelector("#btnSidebarClose").getBoundingClientRect().width)' +
+        'open: !document.querySelector("#modal").hidden,' +
+        'bottomGap: Math.round(window.innerHeight - rect.bottom),' +
+        'fullWidth: Math.round(rect.width) === window.innerWidth,' +
+        'topRadius: getComputedStyle(card).borderTopLeftRadius,' +
+        'delWidth: Math.round(del.getBoundingClientRect().width),' +
+        'delHeight: Math.round(del.getBoundingClientRect().height)' +
       '};' +
     '})()');
-    assert.strictEqual(drawerState.open, true);
-    assert.strictEqual(drawerState.expanded, 'true');
-    assert.strictEqual(drawerState.scrim, true);
-    assert.strictEqual(drawerState.locked, true);
-    assert.strictEqual(drawerState.focus, 'btnSidebarClose');
-    assert.strictEqual(drawerState.inert, false);
-    assert.strictEqual(drawerState.ariaHidden, null);
-    assert.strictEqual(drawerState.closeWidth, 44);
+    assert.strictEqual(sheetState.open, true);
+    assert.ok(sheetState.bottomGap <= 1, '编辑弹窗应贴底成 sheet：' + sheetState.bottomGap);
+    assert.strictEqual(sheetState.fullWidth, true);
+    assert.strictEqual(sheetState.topRadius, '28px');
+    assert.strictEqual(sheetState.delWidth, 44);
+    assert.strictEqual(sheetState.delHeight, 44);
     await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
     await delay(80);
-    assert.strictEqual(await evaluate('document.querySelector("#sidebar").classList.contains("is-open")'), false);
-    assert.strictEqual(await evaluate('document.body.classList.contains("drawer-open")'), false);
-    assert.strictEqual(await evaluate('document.querySelector("#sidebar").hasAttribute("inert")'), true);
-    assert.strictEqual(await evaluate('document.activeElement.id'), 'btnMenu');
+    assert.strictEqual(await evaluate('document.querySelector("#modal").hidden'), true);
 
-    await evaluate('document.querySelector("#btnMenu").click()');
-    await delay(60);
-    await evaluate('document.querySelector("#drawerScrim").click()');
-    await delay(60);
-    assert.strictEqual(await evaluate('document.querySelector("#sidebar").classList.contains("is-open")'), false);
-    assert.strictEqual(await evaluate('document.activeElement.id'), 'btnMenu');
+    await evaluate('document.querySelector(".row[data-id=mobile-old] [data-row-del]").click()');
+    await waitActionConfirm();
+    var mobileConfirm = await evaluate('(function () {' +
+      'var card = document.querySelector("#actionConfirmModal .modal-card");' +
+      'var rect = card.getBoundingClientRect();' +
+      'return {' +
+        'topGap: Math.round(rect.top),' +
+        'bottomGap: Math.round(window.innerHeight - rect.bottom),' +
+        'width: Math.round(rect.width),' +
+        'radius: getComputedStyle(card).borderTopLeftRadius,' +
+        'focus: document.activeElement.id' +
+      '};' +
+    '})()');
+    assert.ok(mobileConfirm.topGap > 8 && mobileConfirm.bottomGap > 8,
+      '手机确认框应居中显示：' + JSON.stringify(mobileConfirm));
+    assert.ok(mobileConfirm.width <= 340);
+    assert.strictEqual(mobileConfirm.radius, '28px');
+    assert.strictEqual(mobileConfirm.focus, 'btnActionConfirmCancel');
+    await answerActionConfirm(false);
 
-    await evaluate('document.querySelector("#btnMenu").click()');
-    await delay(60);
     await evaluate('document.querySelector("#navPlans").click()');
     await delay(80);
     assert.strictEqual(await evaluate('document.querySelector("#plansView").hidden'), false);
     assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), true);
-    assert.strictEqual(await evaluate('document.querySelector("#sidebar").classList.contains("is-open")'), false);
-    assert.strictEqual(await evaluate('document.activeElement.id'), 'btnMenu');
+    assert.strictEqual(await evaluate('document.querySelector("#navPlans").getAttribute("aria-current")'), 'page');
     await assertNoOverflow('手机计划');
     var planTargets = await evaluate('(function () {' +
       'var del = document.querySelector("#pendingPlanList .plan-delete");' +
@@ -780,8 +974,6 @@ async function main() {
     assert.strictEqual(await evaluate('document.querySelector("#plansMainView").hidden'), false);
     await assertNoOverflow('手机计划返回');
 
-    await evaluate('document.querySelector("#btnMenu").click()');
-    await delay(60);
     await evaluate('document.querySelector("#navLedger").click()');
     await delay(80);
     var preserved = await evaluate('(function () {' +
@@ -799,8 +991,33 @@ async function main() {
     assert.strictEqual(preserved.category, 'true');
     assert.strictEqual(preserved.month, monthBefore);
     await assertNoOverflow('手机账本切回');
-    console.log('✓ 手机抽屉支持入口/遮罩/Esc 关闭、滚动锁定和焦点恢复');
+    console.log('✓ 手机底部 Tab 切换、编辑 sheet 贴底与 44px 行尾按钮');
     console.log('✓ 手机进度页、长计划换行、44px 触控目标及表单状态保留');
+
+    var legacyTheme = JSON.stringify({ mode: 'custom', custom: { brand: '#ff0000' }, dark: true, vars: { '--bg': '#ff0000' } });
+    await evaluate('localStorage.setItem(' + JSON.stringify('xiaozhangben.theme.v1') + ', ' +
+      JSON.stringify(JSON.stringify(legacyTheme)) + ');');
+    await setViewport(1440, 900, false);
+    var themeState = await evaluate('(function () {' +
+      'return {' +
+        'mode: window.TallyTheme.get().mode,' +
+        'dark: document.documentElement.classList.contains("is-dark"),' +
+        'inlineBg: document.documentElement.style.getPropertyValue("--bg"),' +
+        'modes: document.querySelectorAll("#themePop .theme-mode").length,' +
+        'customGone: document.querySelector("#themeCustom") === null' +
+      '};' +
+    '})()');
+    assert.strictEqual(themeState.mode, 'light');
+    assert.strictEqual(themeState.dark, false);
+    assert.strictEqual(themeState.inlineBg, '');
+    assert.strictEqual(themeState.modes, 3);
+    assert.strictEqual(themeState.customGone, true);
+    await evaluate('window.TallyTheme.set("dark")');
+    assert.strictEqual(await evaluate('document.documentElement.classList.contains("is-dark")'), true);
+    assert.strictEqual(await evaluate('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()'), '#0b0b12');
+    await evaluate('window.TallyTheme.set("light")');
+    assert.strictEqual(await evaluate('document.documentElement.classList.contains("is-dark")'), false);
+    console.log('✓ 旧自定义主题回落浅色，主题面板仅三档且深浅切换生效');
 
     await send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
@@ -868,7 +1085,7 @@ async function main() {
     await assertNoOverflow('桌面聚光灯');
     console.log('✓ 鼠标聚光灯跟随指针、失焦隐藏并在减少动态时关闭');
 
-    console.log('\n浏览器回归测试通过：16/16 组');
+    console.log('\n浏览器回归测试通过：19/19 组');
   } finally {
     socket.close();
   }

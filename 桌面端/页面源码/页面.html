@@ -417,7 +417,7 @@
           <summary>使用小提示</summary>
           <ol>
             <li>左侧导航可在「小账本」和「计划」之间切换；计划入口会显示未完成数量，手机端从左上角菜单打开。</li>
-            <li>计划只记录事项和完成状态，不设置日期、分类或提醒；勾选后移入「已完成」，取消勾选即可恢复。</li>
+            <li>计划只记录事项和完成状态，不设置日期、分类或提醒；点击计划可打开进度链，逐条记录做过的事；勾选后移入「已完成」，取消勾选即可恢复。</li>
             <li>完成任务时可以播放轻提示音；在左下角「设置」里可开关音效、切换风铃 / 木琴 / 星光、调整音量或试听。</li>
             <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
             <li>金额可以直接算加减，例如输入 <code>12+8-3</code>，输入框右侧会显示结果，失焦或保存时自动结算。</li>
@@ -440,6 +440,7 @@
   </section>
 
   <section class="view view-plans" id="plansView" hidden aria-labelledby="plansTitle">
+  <div id="plansMainView">
     <section class="hero plans-hero" aria-labelledby="plansTitle">
       <div class="plans-intro">
         <p class="hero-label">日常计划</p>
@@ -491,6 +492,45 @@
           <ul class="plan-list" id="donePlanList"></ul>
         </section>
       </div>
+    </section>
+  </div>
+
+    <section class="plan-progress-view" id="planProgressView" hidden aria-labelledby="planProgressTitle">
+      <section class="hero plan-progress-hero">
+        <div class="plan-progress-top">
+          <button type="button" class="btn btn-ghost btn-sm plan-progress-back" id="btnPlanProgressBack">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6"/>
+            </svg>
+            返回计划
+          </button>
+          <span class="plan-progress-status" id="planProgressStatus">待完成</span>
+        </div>
+        <p class="hero-label">计划进度</p>
+        <h1 class="plan-progress-title" id="planProgressTitle" tabindex="-1"></h1>
+        <p class="plans-sub">一点一点记录做过的事；完成后回到计划清单勾选。</p>
+      </section>
+
+      <section class="card plan-progress-card" aria-labelledby="planProgressChainTitle">
+        <div class="card-head plan-progress-head">
+          <div>
+            <h2 id="planProgressChainTitle">进度链</h2>
+            <p class="card-sub" id="planProgressSummary" aria-live="polite">还没有记录</p>
+          </div>
+        </div>
+
+        <ol class="progress-chain" id="planProgressChain"></ol>
+
+        <form class="progress-form" id="planProgressForm" hidden novalidate autocomplete="off">
+          <label class="sr-only" for="planProgressInput">进度内容</label>
+          <input type="text" id="planProgressInput" maxlength="200" placeholder="这次做了什么？"
+                 autocomplete="off">
+          <button type="submit" class="btn btn-primary" id="btnAddPlanProgress">记录</button>
+          <button type="button" class="btn btn-ghost" id="btnCancelPlanProgress">取消</button>
+          <p class="progress-form-tip" id="planProgressTip" role="status"></p>
+        </form>
+      </section>
     </section>
   </section>
   </main>

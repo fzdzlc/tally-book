@@ -127,6 +127,22 @@ async function main() {
     });
     await delay(100);
   }
+  async function pressSpace() {
+    await send('Page.bringToFront');
+    await send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown', key: ' ', code: 'Space',
+      windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32
+    });
+    await send('Input.dispatchKeyEvent', {
+      type: 'char', key: ' ', code: 'Space', text: ' ', unmodifiedText: ' ',
+      windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32
+    });
+    await send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: ' ', code: 'Space',
+      windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32
+    });
+    await delay(100);
+  }
 
   try {
     await send('Page.enable');
@@ -226,6 +242,105 @@ async function main() {
     await assertNoOverflow('桌面计划');
     console.log('✓ 计划空内容拦截、按钮/回车添加、新项置顶与 100 字限长正确');
 
+    var textClick = await evaluate('(function () {' +
+      'var rows = Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-item"));' +
+      'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
+      'var before = localStorage.getItem(' + KEY_JSON + ');' +
+      'row.querySelector(".plan-text").click();' +
+      'return {' +
+        'same: localStorage.getItem(' + KEY_JSON + ') === before,' +
+        'checked: row.querySelector("[data-plan-toggle]").checked,' +
+        'mainHidden: document.querySelector("#plansMainView").hidden,' +
+        'progressVisible: !document.querySelector("#planProgressView").hidden,' +
+        'title: document.querySelector("#planProgressTitle").textContent,' +
+        'status: document.querySelector("#planProgressStatus").textContent,' +
+        'focus: document.activeElement.id,' +
+        'empty: document.querySelector("#planProgressChain").textContent.indexOf("还没有进度记录") >= 0' +
+      '};' +
+    '})()');
+    assert.strictEqual(textClick.same, true);
+    assert.strictEqual(textClick.checked, false);
+    assert.strictEqual(textClick.mainHidden, true);
+    assert.strictEqual(textClick.progressVisible, true);
+    assert.strictEqual(textClick.title, '第二件事');
+    assert.strictEqual(textClick.status, '待完成');
+    assert.strictEqual(textClick.focus, 'planProgressTitle');
+    assert.strictEqual(textClick.empty, true);
+
+    assert.strictEqual(await evaluate(
+      'document.querySelector("#planProgressChain [data-progress-add]").click();' +
+      '!document.querySelector("#planProgressForm").hidden && document.activeElement.id === "planProgressInput"'
+    ), true);
+    await evaluate('(function () {' +
+      'document.querySelector("#planProgressInput").value = "完成第一步";' +
+      'document.querySelector("#planProgressForm").requestSubmit();' +
+    '})()');
+    planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    var progressPlan = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
+    assert.strictEqual(progressPlan.done, false);
+    assert.strictEqual(progressPlan.progress.length, 1);
+    assert.strictEqual(progressPlan.progress[0].text, '完成第一步');
+    assert.ok(progressPlan.progress[0].createdAt > 0);
+    var progressUi = await evaluate('(function () {' +
+      'return {' +
+        'items: document.querySelectorAll("#planProgressChain .progress-item").length,' +
+        'text: document.querySelector("#planProgressChain .progress-text").textContent,' +
+        'time: document.querySelector("#planProgressChain .progress-time").textContent,' +
+        'summary: document.querySelector("#planProgressSummary").textContent' +
+      '};' +
+    '})()');
+    assert.strictEqual(progressUi.items, 1);
+    assert.strictEqual(progressUi.text, '完成第一步');
+    assert.ok(progressUi.time.length > 0);
+    assert.ok(progressUi.summary.indexOf('1 条') >= 0);
+
+    await evaluate('document.querySelector("#planProgressChain [data-progress-add]").click()');
+    await evaluate('(function () {' +
+      'document.querySelector("#planProgressInput").value = "完成第二步";' +
+      'document.querySelector("#planProgressForm").requestSubmit();' +
+    '})()');
+    planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    progressPlan = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
+    assert.strictEqual(progressPlan.progress.map(function (entry) { return entry.text; }).join('|'),
+      '完成第一步|完成第二步');
+
+    await evaluate('document.querySelector("#btnPlanProgressBack").click()');
+    var progressBack = await evaluate('(function () {' +
+      'var rows = Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-item"));' +
+      'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
+      'return {' +
+        'mainVisible: !document.querySelector("#plansMainView").hidden,' +
+        'progressHidden: document.querySelector("#planProgressView").hidden,' +
+        'hint: row.querySelector(".plan-progress-link").textContent' +
+      '};' +
+    '})()');
+    assert.strictEqual(progressBack.mainVisible, true);
+    assert.strictEqual(progressBack.progressHidden, true);
+    assert.ok(progressBack.hint.indexOf('2 条进度') >= 0);
+    assert.strictEqual(planData.plans.filter(function (plan) {
+      return plan.text === '第二件事';
+    })[0].done, false);
+
+    await evaluate('(function () {' +
+      'var rows = Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-item"));' +
+      'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
+      'row.querySelector("[data-plan-toggle]").focus();' +
+    '})()');
+    await pressSpace();
+    planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    var keyboardDone = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
+    assert.strictEqual(keyboardDone.done, true);
+    assert.strictEqual(keyboardDone.progress.length, 2);
+    await evaluate('(function () {' +
+      'var rows = Array.prototype.slice.call(document.querySelectorAll("#donePlanList .plan-item.is-done"));' +
+      'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
+      'row.querySelector("[data-plan-toggle]").click();' +
+    '})()');
+    planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    var keyboardRestored = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
+    assert.strictEqual(keyboardRestored.done, false);
+    assert.strictEqual(keyboardRestored.progress.length, 2);
+
     await evaluate('(function () {' +
       'var rows = Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-item"));' +
       'var row = rows.filter(function (item) { return item.querySelector(".plan-text").textContent === "第二件事"; })[0];' +
@@ -237,11 +352,46 @@ async function main() {
     assert.ok(doneEntry.completedAt > 0);
     assert.strictEqual(await evaluate('document.querySelector("#donePlanList .plan-item.is-done .plan-text").textContent'), '第二件事');
 
+    var doneTextClick = await evaluate('(function () {' +
+      'var row = document.querySelector("#donePlanList .plan-item.is-done");' +
+      'var before = localStorage.getItem(' + KEY_JSON + ');' +
+      'row.querySelector(".plan-text").click();' +
+      'return {' +
+        'same: localStorage.getItem(' + KEY_JSON + ') === before,' +
+        'checked: row.querySelector("[data-plan-toggle]").checked,' +
+        'progressVisible: !document.querySelector("#planProgressView").hidden,' +
+        'title: document.querySelector("#planProgressTitle").textContent,' +
+        'status: document.querySelector("#planProgressStatus").textContent,' +
+        'items: document.querySelectorAll("#planProgressChain .progress-item").length' +
+      '};' +
+    '})()');
+    assert.strictEqual(doneTextClick.same, true);
+    assert.strictEqual(doneTextClick.checked, true);
+    assert.strictEqual(doneTextClick.progressVisible, true);
+    assert.strictEqual(doneTextClick.title, '第二件事');
+    assert.strictEqual(doneTextClick.status, '已完成');
+    assert.strictEqual(doneTextClick.items, 2);
+
+    await evaluate('(function () {' +
+      'window.__origConfirm = window.confirm;' +
+      'window.confirm = function () { return true; };' +
+      'document.querySelector("#planProgressChain .progress-delete").click();' +
+    '})()');
+    planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    var progressAfterDelete = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
+    assert.strictEqual(progressAfterDelete.done, true);
+    assert.strictEqual(progressAfterDelete.progress.length, 1);
+    assert.strictEqual(progressAfterDelete.progress[0].text, '完成第二步');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#planProgressChain .progress-item").length'), 1);
+    await evaluate('window.confirm = window.__origConfirm; document.querySelector("#btnPlanProgressBack").click();');
+    assert.strictEqual(await evaluate('document.querySelector("#plansMainView").hidden'), false);
+
     await evaluate('document.querySelector("#donePlanList .plan-item.is-done [data-plan-toggle]").click()');
     planData = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
     var restored = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
     assert.strictEqual(restored.done, false);
     assert.strictEqual(restored.completedAt, null);
+    assert.strictEqual(restored.progress.length, 1);
     assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList .plan-item .plan-text").textContent'), longPlan.slice(0, 100));
 
     var deleteCancel = await evaluate('(function () {' +
@@ -257,7 +407,7 @@ async function main() {
     await evaluate('window.confirm = function () { return true; }; document.querySelector("#pendingPlanList .plan-delete").click();');
     assert.strictEqual(await evaluate('document.querySelectorAll("#pendingPlanList .plan-item").length'), 2);
     await evaluate('window.confirm = window.__origConfirm');
-    console.log('✓ 勾选/恢复、删除确认与取消均正确保存');
+    console.log('✓ 计划进度链支持追加/删除记录，仅勾选框切换完成，计划删除确认正确');
 
     await navigate();
     assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), false);
@@ -268,7 +418,20 @@ async function main() {
       await evaluate('Array.prototype.slice.call(document.querySelectorAll("#pendingPlanList .plan-text")).map(function (node) { return node.textContent; })'),
       ['第二件事', '第一件事']
     );
-    console.log('✓ 刷新后计划仍在，页面回到默认账本且未持久化当前视图');
+    var persistedProgress = await evaluate('(function () {' +
+      'var book = JSON.parse(localStorage.getItem(' + KEY_JSON + '));' +
+      'var plan = book.plans.filter(function (item) { return item.text === "第二件事"; })[0];' +
+      'var row = document.querySelector("#pendingPlanList .plan-item");' +
+      'return {' +
+        'count: plan.progress.length,' +
+        'text: plan.progress[0].text,' +
+        'hint: row.querySelector(".plan-progress-link").textContent' +
+      '};' +
+    '})()');
+    assert.strictEqual(persistedProgress.count, 1);
+    assert.strictEqual(persistedProgress.text, '完成第二步');
+    assert.ok(persistedProgress.hint.indexOf('1 条进度') >= 0);
+    console.log('✓ 刷新后计划与进度仍在，页面回到默认账本且未持久化当前视图');
 
     await evaluate('(function () {' +
       'window.__exportText = "";' +
@@ -286,11 +449,16 @@ async function main() {
     assert.strictEqual(exported.version, 4);
     assert.strictEqual(exported.entries.length, 1);
     assert.strictEqual(exported.plans.length, 2);
+    assert.strictEqual(exported.plans.filter(function (plan) {
+      return plan.text === '第二件事';
+    })[0].progress.length, 1);
     await evaluate('URL.createObjectURL = window.__origCreateObjectURL;' +
       'HTMLAnchorElement.prototype.click = window.__origAnchorClick;');
-    console.log('✓ 导出备份包含计划');
+    console.log('✓ 导出备份包含计划与进度记录');
 
-    var existingPlan = exported.plans[1];
+    var existingPlan = exported.plans.filter(function (plan) {
+      return plan.text === '第二件事';
+    })[0];
     var planBackup = {
       v: 4,
       plans: [
@@ -300,7 +468,8 @@ async function main() {
         },
         {
           id: 'plan-new', text: '<img src=x onerror="window.__pwned=1">', done: true,
-          createdAt: Date.now(), completedAt: Date.now()
+          createdAt: Date.now(), completedAt: Date.now(),
+          progress: [{ id: 'import-p1', text: '备份里的进度', createdAt: 3 }]
         },
         { id: 'bad-plan', text: '', done: false, createdAt: Date.now(), completedAt: null }
       ]
@@ -323,8 +492,14 @@ async function main() {
     assert.deepStrictEqual(merged.checkins, ['2026-10-05']);
     assert.strictEqual(merged.plans.length, 3);
     assert.strictEqual(merged.plans.filter(function (plan) { return plan.id === existingPlan.id; })[0].text, existingPlan.text);
+    assert.strictEqual(merged.plans.filter(function (plan) {
+      return plan.id === existingPlan.id;
+    })[0].progress.length, 1);
     assert.strictEqual(merged.plans.filter(function (plan) { return plan.id === 'plan-new'; })[0].text,
       '<img src=x onerror="window.__pwned=1">');
+    assert.strictEqual(merged.plans.filter(function (plan) {
+      return plan.id === 'plan-new';
+    })[0].progress.length, 1);
     assert.strictEqual(await evaluate('document.querySelector("#planForm").closest(".view").querySelector(".plan-list img") === null'), true);
     assert.strictEqual(await evaluate('window.__pwned === undefined'), true);
     console.log('✓ 仅含计划的备份可预览合并，重复不覆盖，恶意 HTML 不执行');
@@ -457,7 +632,11 @@ async function main() {
       plans: [
         {
           id: 'mobile-long', text: Array(101).join('长'), done: false,
-          createdAt: 10, completedAt: null
+          createdAt: 10, completedAt: null,
+          progress: [
+            { id: 'mobile-p1', text: '手机进度一', createdAt: 11 },
+            { id: 'mobile-p2', text: '手机进度二', createdAt: 12 }
+          ]
         },
         {
           id: 'mobile-done', text: '已经完成', done: true,
@@ -560,6 +739,47 @@ async function main() {
     assert.ok(planTargets.itemHeight >= 56);
     assert.strictEqual(planTargets.textWrapped, true);
 
+    await evaluate('document.querySelector("#pendingPlanList .plan-text").click()');
+    await assertNoOverflow('手机计划进度');
+    var mobileProgressLayout = await evaluate('(function () {' +
+      'return {' +
+        'visible: !document.querySelector("#planProgressView").hidden,' +
+        'items: document.querySelectorAll("#planProgressChain .progress-item").length,' +
+        'backHeight: Math.round(document.querySelector("#btnPlanProgressBack").getBoundingClientRect().height),' +
+        'addHeight: Math.round(document.querySelector("#planProgressChain [data-progress-add]").getBoundingClientRect().height),' +
+        'deleteWidth: Math.round(document.querySelector("#planProgressChain .progress-delete").getBoundingClientRect().width),' +
+        'formHidden: document.querySelector("#planProgressForm").hidden' +
+      '};' +
+    '})()');
+    assert.strictEqual(mobileProgressLayout.visible, true);
+    assert.strictEqual(mobileProgressLayout.items, 2);
+    assert.ok(mobileProgressLayout.backHeight >= 44);
+    assert.ok(mobileProgressLayout.addHeight >= 44);
+    assert.strictEqual(mobileProgressLayout.deleteWidth, 44);
+    assert.strictEqual(mobileProgressLayout.formHidden, true);
+    await evaluate('document.querySelector("#planProgressChain [data-progress-add]").click()');
+    await assertNoOverflow('手机添加进度');
+    var mobileProgressForm = await evaluate('(function () {' +
+      'var input = document.querySelector("#planProgressInput");' +
+      'var button = document.querySelector("#btnAddPlanProgress");' +
+      'return {' +
+        'visible: !document.querySelector("#planProgressForm").hidden,' +
+        'inputHeight: Math.round(input.getBoundingClientRect().height),' +
+        'inputFont: getComputedStyle(input).fontSize,' +
+        'buttonHeight: Math.round(button.getBoundingClientRect().height),' +
+        'focused: document.activeElement.id' +
+      '};' +
+    '})()');
+    assert.strictEqual(mobileProgressForm.visible, true);
+    assert.strictEqual(mobileProgressForm.inputHeight, 44);
+    assert.strictEqual(mobileProgressForm.inputFont, '16px');
+    assert.strictEqual(mobileProgressForm.buttonHeight, 44);
+    assert.strictEqual(mobileProgressForm.focused, 'planProgressInput');
+    await evaluate('document.querySelector("#btnCancelPlanProgress").click();' +
+      'document.querySelector("#btnPlanProgressBack").click();');
+    assert.strictEqual(await evaluate('document.querySelector("#plansMainView").hidden'), false);
+    await assertNoOverflow('手机计划返回');
+
     await evaluate('document.querySelector("#btnMenu").click()');
     await delay(60);
     await evaluate('document.querySelector("#navLedger").click()');
@@ -580,7 +800,7 @@ async function main() {
     assert.strictEqual(preserved.month, monthBefore);
     await assertNoOverflow('手机账本切回');
     console.log('✓ 手机抽屉支持入口/遮罩/Esc 关闭、滚动锁定和焦点恢复');
-    console.log('✓ 手机长计划换行、44px 触控目标及账本表单/筛选/月份状态保留');
+    console.log('✓ 手机进度页、长计划换行、44px 触控目标及表单状态保留');
 
     await send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]

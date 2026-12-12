@@ -34,6 +34,8 @@
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_PLAN_TEXT = 100;
+  var MAX_PLAN_PROGRESS = 500;
+  var MAX_PLAN_PROGRESS_TEXT = 200;
   var COMPUTER_SHARE_PORT = 47831;
   var SYNC_CONFIG_KEY = STORE_KEY + '_computer_share';
   var SYNC_CACHE_KEY = STORE_KEY + '_computer_cache';
@@ -172,7 +174,7 @@
 
   var state = {
     entries: [],                 // 已入账记录
-    plans: [],                   // 日常计划：{ id, text, done, createdAt, completedAt }
+    plans: [],                   // 日常计划：{ id, text, done, createdAt, completedAt, progress }
     entryCat: '',                // 记一笔表单当前选中的分类
     filter: { range: 'month', month: '', from: '', to: '', cats: [], q: '' },
     editingId: null
@@ -181,6 +183,8 @@
   var lastAddedId = '';               // 刚保存的记录，渲染时高亮一下
   var recordsExpanded = false;        // 消费明细：默认折叠，只看最近几条
   var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
+  var activePlanProgressId = '';      // 当前打开进度链的计划 ID
+  var planProgressFormOpen = false;   // 进度链的添加表单是否展开
   var lastSavedRaw = '';              // 本标签页最后一次读到/写入的原始存储串
   var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
   var bookLocked = false;             // 原始账本无法解析时禁止覆盖
@@ -222,6 +226,32 @@
     return chars.slice(0, MAX_PLAN_TEXT).join('');
   }
 
+  function clipPlanProgressText(text) {
+    var chars = Array.from(String(text == null ? '' : text));
+    return chars.slice(0, MAX_PLAN_PROGRESS_TEXT).join('');
+  }
+
+  function normalizePlanProgressList(list) {
+    var seen = Object.create(null);
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+      var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
+      var text = String(raw.text == null ? '' : raw.text).trim();
+      var createdAt = Number(raw.createdAt);
+      var createdAtDate = new Date(createdAt);
+      if (!id || id.length > 200 || !text || !isFinite(createdAt) || createdAt <= 0 ||
+          !isFinite(createdAtDate.getTime()) || seen[id]) return;
+      seen[id] = true;
+      out.push({
+        id: id,
+        text: clipPlanProgressText(text),
+        createdAt: createdAt
+      });
+    });
+    return out.sort(function (a, b) { return a.createdAt - b.createdAt; });
+  }
+
   // 计划只保留固定字段；时间戳必须是有效正数，完成项必须有完成时间。
   function normalizePlan(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -242,7 +272,8 @@
       text: clipPlanText(text),
       done: done,
       createdAt: createdAt,
-      completedAt: completedAt
+      completedAt: completedAt,
+      progress: normalizePlanProgressList(raw.progress)
     };
   }
 
@@ -488,6 +519,16 @@
     };
   }
 
+  function progressSignature(progress) {
+    return (Array.isArray(progress) ? progress : []).map(function (entry) {
+      return [
+        String(entry && entry.id == null ? '' : entry.id),
+        String(entry && entry.text == null ? '' : entry.text),
+        Number(entry && entry.createdAt) || 0
+      ];
+    });
+  }
+
   function recordSignature(record, kind) {
     if (!record || record.id === undefined || record.id === null) return '';
     if (kind === 'plan') {
@@ -496,7 +537,8 @@
         String(record.text == null ? '' : record.text),
         record.done === true,
         Number(record.createdAt) || 0,
-        record.completedAt == null ? 0 : Number(record.completedAt) || 0
+        record.completedAt == null ? 0 : Number(record.completedAt) || 0,
+        progressSignature(record.progress)
       ]);
     }
     return JSON.stringify([
@@ -1111,6 +1153,17 @@
     el.doneGroupCount = $('#doneGroupCount');
     el.pendingPlanList = $('#pendingPlanList');
     el.donePlanList = $('#donePlanList');
+    el.plansMainView = $('#plansMainView');
+    el.planProgressView = $('#planProgressView');
+    el.btnPlanProgressBack = $('#btnPlanProgressBack');
+    el.planProgressStatus = $('#planProgressStatus');
+    el.planProgressTitle = $('#planProgressTitle');
+    el.planProgressSummary = $('#planProgressSummary');
+    el.planProgressChain = $('#planProgressChain');
+    el.planProgressForm = $('#planProgressForm');
+    el.planProgressInput = $('#planProgressInput');
+    el.planProgressTip = $('#planProgressTip');
+    el.btnCancelPlanProgress = $('#btnCancelPlanProgress');
 
     el.btnTheme = $('#btnTheme');
     el.themeIcon = $('#themeIcon');
@@ -3263,6 +3316,11 @@
    * 日常计划与页面导航
    * ------------------------------------------------------------------ */
 
+  function planById(id) {
+    var target = String(id == null ? '' : id);
+    return state.plans.filter(function (plan) { return plan.id === target; })[0] || null;
+  }
+
   function pendingPlanCount() {
     return state.plans.filter(function (plan) { return !plan.done; }).length;
   }
@@ -3279,12 +3337,18 @@
   }
 
   function planItemMarkup(plan) {
+    var progressCount = Array.isArray(plan.progress) ? plan.progress.length : 0;
+    var progressLabel = progressCount ? progressCount + ' 条进度' : '记录进度';
     return '<li class="plan-item' + (plan.done ? ' is-done' : '') + '" data-plan-id="' +
       escapeHTML(plan.id) + '">' +
-      '<label class="plan-check">' +
+      '<div class="plan-check">' +
         planCheckboxMarkup(plan) +
         '<span class="plan-text">' + escapeHTML(plan.text) + '</span>' +
-      '</label>' +
+        '<button type="button" class="plan-progress-link" data-plan-progress-link aria-label="' +
+          escapeHTML('查看进度：' + plan.text) + '">' +
+          escapeHTML(progressLabel) + '<span aria-hidden="true">›</span>' +
+        '</button>' +
+      '</div>' +
       '<button type="button" class="plan-delete" data-plan-delete aria-label="' +
         escapeHTML('删除计划：' + plan.text) + '">' +
         '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" ' +
@@ -3325,6 +3389,7 @@
         ? done.map(planItemMarkup).join('')
         : '<li class="plan-empty">勾选完成的事项会移到这里。</li>';
     }
+    renderPlanProgress();
   }
 
   // 所有计划写操作共用同一事务：先换内存状态，保存失败就整组回滚并重绘。
@@ -3356,7 +3421,8 @@
       text: clipPlanText(text),
       done: false,
       createdAt: Date.now(),
-      completedAt: null
+      completedAt: null,
+      progress: []
     };
     var result = commitPlanState([plan].concat(state.plans), '已添加计划');
     return settleResult(result, function (ok) {
@@ -3390,7 +3456,8 @@
       text: old.text,
       done: nextDone,
       createdAt: old.createdAt,
-      completedAt: nextDone ? Date.now() : null
+      completedAt: nextDone ? Date.now() : null,
+      progress: Array.isArray(old.progress) ? old.progress : []
     };
     var result = commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
     return settleResult(result, function (ok) {
@@ -3407,6 +3474,216 @@
     if (!exists) return false;
     var next = state.plans.filter(function (plan) { return plan.id !== id; });
     return commitPlanState(next, '已删除计划');
+  }
+
+  function setPlanProgressTip(msg, type) {
+    if (!el.planProgressTip) return;
+    el.planProgressTip.textContent = msg || '';
+    el.planProgressTip.className = 'progress-form-tip' + (type ? ' ' + type : '');
+  }
+
+  function addPlanProgress(planId, rawText) {
+    var text = String(rawText == null ? '' : rawText).trim();
+    if (!text) {
+      setPlanProgressTip('先写点这次完成的内容', 'bad');
+      if (el.planProgressInput) el.planProgressInput.focus();
+      return false;
+    }
+    var plan = planById(planId);
+    if (!plan) return false;
+    var progress = Array.isArray(plan.progress) ? plan.progress : [];
+    if (progress.length >= MAX_PLAN_PROGRESS) {
+      setPlanProgressTip('这条计划最多记录 ' + MAX_PLAN_PROGRESS + ' 条进度', 'bad');
+      return false;
+    }
+    var entry = {
+      id: uid(),
+      text: clipPlanProgressText(text),
+      createdAt: Date.now()
+    };
+    var next = state.plans.map(function (item) {
+      if (item.id !== planId) return item;
+      return {
+        id: item.id,
+        text: item.text,
+        done: item.done,
+        createdAt: item.createdAt,
+        completedAt: item.completedAt,
+        progress: (Array.isArray(item.progress) ? item.progress : []).concat(entry)
+      };
+    });
+    var result = commitPlanState(next, '已记录进度');
+    return settleResult(result, function (ok) {
+      if (!ok) {
+        setPlanProgressTip('进度未保存，请检查电脑连接或本机存储后重试', 'bad');
+        return false;
+      }
+      planProgressFormOpen = false;
+      if (el.planProgressInput) el.planProgressInput.value = '';
+      setPlanProgressTip('');
+      renderPlanProgress();
+      focusPlanProgressAdd();
+      return true;
+    });
+  }
+
+  function removePlanProgress(planId, progressId) {
+    var plan = planById(planId);
+    if (!plan) return false;
+    var progress = Array.isArray(plan.progress) ? plan.progress : [];
+    var nextProgress = progress.filter(function (entry) { return entry.id !== progressId; });
+    if (nextProgress.length === progress.length) return false;
+    var next = state.plans.map(function (item) {
+      if (item.id !== planId) return item;
+      return {
+        id: item.id,
+        text: item.text,
+        done: item.done,
+        createdAt: item.createdAt,
+        completedAt: item.completedAt,
+        progress: nextProgress
+      };
+    });
+    return commitPlanState(next, '已删除进度记录');
+  }
+
+  function planProgressTimeLabel(timestamp) {
+    var d = new Date(Number(timestamp));
+    if (!isFinite(d.getTime())) return '';
+    var time = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    var iso = toISO(d);
+    if (iso === todayISO()) return '今天 ' + time;
+    if (iso === toISO(shiftDay(-1))) return '昨天 ' + time;
+    var base = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + time;
+    if (d.getFullYear() !== new Date().getFullYear()) return d.getFullYear() + '年' + base;
+    return base;
+  }
+
+  function planProgressEntryMarkup(entry) {
+    var createdAt = new Date(entry.createdAt);
+    var datetime = isFinite(createdAt.getTime()) ? createdAt.toISOString() : '';
+    return '<li class="progress-item" data-progress-id="' + escapeHTML(entry.id) + '">' +
+      '<span class="progress-dot" aria-hidden="true"></span>' +
+      '<div class="progress-body">' +
+        '<p class="progress-text">' + escapeHTML(entry.text) + '</p>' +
+        '<time class="progress-time" datetime="' + datetime + '">' +
+          escapeHTML(planProgressTimeLabel(entry.createdAt)) +
+        '</time>' +
+      '</div>' +
+      '<button type="button" class="progress-delete" data-progress-delete aria-label="' +
+        escapeHTML('删除进度：' + entry.text) + '">' +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+          'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
+        '</svg>' +
+      '</button>' +
+    '</li>';
+  }
+
+  function focusPlanProgressAdd() {
+    var button = el.planProgressChain ? $('[data-progress-add]', el.planProgressChain) : null;
+    if (button) button.focus();
+  }
+
+  function renderPlanProgress() {
+    if (!activePlanProgressId) return;
+    var plan = planById(activePlanProgressId);
+    if (!plan) {
+      resetPlanProgressView();
+      document.title = '日常计划 · 小账本';
+      toast('这项计划已在另一台设备删除', 'warn');
+      return;
+    }
+    var entries = Array.isArray(plan.progress) ? plan.progress : [];
+    if (el.planProgressTitle) el.planProgressTitle.textContent = plan.text;
+    if (el.planProgressStatus) {
+      el.planProgressStatus.textContent = plan.done ? '已完成' : '待完成';
+      el.planProgressStatus.className = 'plan-progress-status' + (plan.done ? ' is-done' : '');
+    }
+    if (el.planProgressSummary) {
+      el.planProgressSummary.textContent = entries.length
+        ? '共 ' + entries.length + ' 条记录'
+        : '还没有记录';
+    }
+    if (el.planProgressChain) {
+      var html = entries.length
+        ? entries.map(planProgressEntryMarkup).join('')
+        : '<li class="progress-empty">还没有进度记录，点下面添加第一条。</li>';
+      if (!planProgressFormOpen) {
+        html += '<li class="progress-add">' +
+          '<span class="progress-dot progress-dot-add" aria-hidden="true">+</span>' +
+          '<button type="button" class="progress-add-btn" data-progress-add>添加进度</button>' +
+        '</li>';
+      }
+      el.planProgressChain.innerHTML = html;
+      el.planProgressChain.classList.toggle('is-empty', entries.length === 0);
+    }
+    if (el.planProgressForm) el.planProgressForm.hidden = !planProgressFormOpen;
+    document.title = plan.text + ' · 进度 · 小账本';
+  }
+
+  function openPlanProgress(planId) {
+    var plan = planById(planId);
+    if (!plan) return false;
+    activePlanProgressId = plan.id;
+    planProgressFormOpen = false;
+    if (el.plansMainView) el.plansMainView.hidden = true;
+    if (el.planProgressView) el.planProgressView.hidden = false;
+    if (el.planProgressInput) el.planProgressInput.value = '';
+    setPlanProgressTip('');
+    renderPlanProgress();
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+    if (el.planProgressTitle) {
+      try { el.planProgressTitle.focus({ preventScroll: true }); }
+      catch (error) { el.planProgressTitle.focus(); }
+    }
+    return true;
+  }
+
+  function resetPlanProgressView() {
+    activePlanProgressId = '';
+    planProgressFormOpen = false;
+    if (el.plansMainView) el.plansMainView.hidden = false;
+    if (el.planProgressView) el.planProgressView.hidden = true;
+    if (el.planProgressForm) el.planProgressForm.hidden = true;
+    if (el.planProgressInput) el.planProgressInput.value = '';
+    setPlanProgressTip('');
+  }
+
+  function focusPlanProgressLink(id) {
+    var row = planRowById(id);
+    var link = row && row.querySelector('[data-plan-progress-link]');
+    if (!link) return;
+    try { link.focus({ preventScroll: true }); }
+    catch (error) { link.focus(); }
+    if (typeof link.scrollIntoView === 'function') {
+      link.scrollIntoView({ block: 'center' });
+    }
+  }
+
+  function closePlanProgress(restoreFocus) {
+    var previousId = activePlanProgressId;
+    resetPlanProgressView();
+    document.title = '日常计划 · 小账本';
+    renderPlans();
+    if (restoreFocus && previousId) focusPlanProgressLink(previousId);
+  }
+
+  function openPlanProgressForm() {
+    if (!activePlanProgressId) return;
+    planProgressFormOpen = true;
+    renderPlanProgress();
+    if (el.planProgressInput) {
+      el.planProgressInput.value = '';
+      el.planProgressInput.focus();
+    }
+  }
+
+  function closePlanProgressForm() {
+    planProgressFormOpen = false;
+    setPlanProgressTip('');
+    renderPlanProgress();
+    focusPlanProgressAdd();
   }
 
   function planRowById(id) {
@@ -3438,6 +3715,7 @@
 
   function setView(view) {
     var plans = view === 'plans';
+    if (activePlanProgressId) resetPlanProgressView();
     if (el.ledgerView) el.ledgerView.hidden = plans;
     if (el.plansView) el.plansView.hidden = !plans;
     if (el.navLedger) {
@@ -4709,18 +4987,62 @@
         focusPlanCheckbox(id);
       });
       list.addEventListener('click', function (e) {
-        var button = e.target.closest('[data-plan-delete]');
-        var row = button && button.closest('[data-plan-id]');
-        if (!button || !row) return;
-        var id = row.getAttribute('data-plan-id');
-        var plan = state.plans.filter(function (item) { return item.id === id; })[0];
-        if (!plan) return;
-        var preview = plan.text.length > 60 ? plan.text.slice(0, 60) + '…' : plan.text;
-        if (!window.confirm('删除这项计划？\n' + preview + '\n此操作不可恢复。')) return;
-        removePlan(id);
-        if (el.planInput) el.planInput.focus();
+        var deleteButton = e.target.closest('[data-plan-delete]');
+        if (deleteButton) {
+          var deleteRow = deleteButton.closest('[data-plan-id]');
+          if (!deleteRow) return;
+          var deleteId = deleteRow.getAttribute('data-plan-id');
+          var deletePlan = planById(deleteId);
+          if (!deletePlan) return;
+          var preview = deletePlan.text.length > 60 ? deletePlan.text.slice(0, 60) + '…' : deletePlan.text;
+          if (!window.confirm('删除这项计划？\n' + preview + '\n此操作不可恢复。')) return;
+          removePlan(deleteId);
+          if (el.planInput) el.planInput.focus();
+          return;
+        }
+        if (e.target.closest('[data-plan-toggle]')) return;
+        var row = e.target.closest('[data-plan-id]');
+        if (row) openPlanProgress(row.getAttribute('data-plan-id'));
       });
     });
+
+    if (el.btnPlanProgressBack) {
+      el.btnPlanProgressBack.addEventListener('click', function () { closePlanProgress(true); });
+    }
+    if (el.planProgressChain) {
+      el.planProgressChain.addEventListener('click', function (e) {
+        if (e.target.closest('[data-progress-add]')) {
+          openPlanProgressForm();
+          return;
+        }
+        var deleteButton = e.target.closest('[data-progress-delete]');
+        var item = deleteButton && deleteButton.closest('[data-progress-id]');
+        if (!deleteButton || !item || !activePlanProgressId) return;
+        var plan = planById(activePlanProgressId);
+        var progressId = item.getAttribute('data-progress-id');
+        var entry = plan && plan.progress.filter(function (row) { return row.id === progressId; })[0];
+        if (!entry) return;
+        var preview = entry.text.length > 60 ? entry.text.slice(0, 60) + '…' : entry.text;
+        if (!window.confirm('删除这条进度记录？\n' + preview + '\n此操作不可恢复。')) return;
+        var result = removePlanProgress(activePlanProgressId, progressId);
+        settleResult(result, function (ok) {
+          if (ok) focusPlanProgressAdd();
+          return ok;
+        });
+      });
+    }
+    if (el.planProgressForm) {
+      el.planProgressForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        addPlanProgress(activePlanProgressId, el.planProgressInput ? el.planProgressInput.value : '');
+      });
+    }
+    if (el.planProgressInput) {
+      el.planProgressInput.addEventListener('input', function () { setPlanProgressTip(''); });
+    }
+    if (el.btnCancelPlanProgress) {
+      el.btnCancelPlanProgress.addEventListener('click', closePlanProgressForm);
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -6232,6 +6554,7 @@
     if (el.updateModal && !el.updateModal.hidden) { closeUpdateModal(); return; }
     if (el.shareModal && !el.shareModal.hidden) { closeShareModal(true); return; }
     if (el.closeConfirmModal && !el.closeConfirmModal.hidden) { closeCloseConfirm(true, true); return; }
+    if (activePlanProgressId) { closePlanProgress(true); return; }
     if (drawerOpen) { setDrawer(false, true); return; }
     var plugins = nativePlugins();
     if (plugins && plugins.App && typeof plugins.App.minimizeApp === 'function') {

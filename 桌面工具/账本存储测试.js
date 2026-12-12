@@ -253,6 +253,54 @@ try {
   }
   assert.strictEqual(badCategoryRejected, true, '非字符串分类必须拒绝');
 
+  var progressStore = storeAt('计划进度');
+  var progressBook = progressStore.initialize({
+    v: 4,
+    entries: [],
+    checkins: [],
+    plans: [{
+      id: 'progress-plan',
+      text: '带进度的计划',
+      done: false,
+      createdAt: 1,
+      completedAt: null,
+      progress: [
+        { id: 'p2', text: '第二步', createdAt: 20 },
+        { id: 'p1', text: '第一步', createdAt: 10 },
+        { id: 'p1', text: '重复', createdAt: 11 },
+        { id: 'bad', text: ' ', createdAt: 12 }
+      ]
+    }]
+  });
+  assert.deepStrictEqual(progressBook.book.plans[0].progress.map(function (item) {
+    return item.id;
+  }), ['p1', 'p2']);
+  var progressPlan = progressBook.book.plans[0];
+  var progressUpdated = progressStore.applyPatch({
+    entries: { add: [], update: [], remove: [] },
+    plans: {
+      add: [],
+      update: [{
+        id: progressPlan.id,
+        baseHash: bookStoreModule.fingerprint(progressPlan),
+        value: {
+          id: progressPlan.id,
+          text: progressPlan.text,
+          done: true,
+          createdAt: progressPlan.createdAt,
+          completedAt: 30,
+          progress: progressPlan.progress.concat({ id: 'p3', text: '第三步', createdAt: 30 })
+        }
+      }],
+      remove: []
+    }
+  });
+  assert.strictEqual(progressUpdated.changed, true);
+  assert.deepStrictEqual(progressUpdated.book.plans[0].progress.map(function (item) {
+    return item.id;
+  }), ['p1', 'p2', 'p3']);
+  assert.strictEqual(progressUpdated.book.plans[0].done, true);
+
   console.log('✓ 唯一账本：迁移、原子落盘、补丁合并、覆盖提示、删除防复活和清空冲突均通过');
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });

@@ -17,6 +17,8 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    addPlan: addPlan,',
   '    setPlanDone: setPlanDone,',
   '    removePlan: removePlan,',
+  '    addPlanProgress: addPlanProgress,',
+  '    removePlanProgress: removePlanProgress,',
   '    normalizePlan: normalizePlan,',
   '    normalizePlans: normalizePlans,',
   '    prepareLegacyBookForStorage: prepareLegacyBookForStorage,',
@@ -238,6 +240,76 @@ test('新增计划置顶、勾选写入完成时间、恢复与删除', function
   assert.strictEqual(app.api.state.plans.length, 1);
 });
 
+test('计划进度逐条追加、恢复计划后保留并按顺序删除', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  assert.strictEqual(app.api.addPlan('写报告'), true);
+  var plan = app.api.state.plans[0];
+  assert.strictEqual(plan.progress.length, 0);
+
+  assert.strictEqual(app.api.addPlanProgress(plan.id, '  收集资料  '), true);
+  assert.strictEqual(app.api.addPlanProgress(plan.id, '整理提纲'), true);
+  plan = app.api.state.plans[0];
+  assert.strictEqual(plan.progress.map(function (entry) { return entry.text; }).join('|'),
+    '收集资料|整理提纲');
+  assert.ok(plan.progress[0].createdAt > 0);
+
+  assert.strictEqual(app.api.setPlanDone(plan.id, true), true);
+  assert.strictEqual(app.api.setPlanDone(plan.id, false), true);
+  plan = app.api.state.plans[0];
+  assert.strictEqual(plan.progress.length, 2, '完成和恢复计划都不应删除进度');
+
+  var saved = JSON.parse(app.values[STORE_KEY]);
+  assert.strictEqual(saved.plans[0].progress.length, 2, '进度记录应写入账本');
+  assert.strictEqual(app.api.addPlanProgress(plan.id, '   '), false);
+  assert.strictEqual(app.api.state.plans[0].progress.length, 2);
+
+  var firstId = plan.progress[0].id;
+  assert.strictEqual(app.api.removePlanProgress(plan.id, firstId), true);
+  assert.strictEqual(app.api.state.plans[0].progress.map(function (entry) {
+    return entry.text;
+  }).join('|'), '整理提纲');
+  assert.strictEqual(JSON.parse(app.values[STORE_KEY]).plans[0].progress.length, 1);
+});
+
+test('旧计划自动补空进度并校验、排序和限制单条进度内容', function () {
+  var longProgress = new Array(206).join('进');
+  var app = boot(JSON.stringify({
+    v: 4,
+    entries: [],
+    checkins: [],
+    plans: [
+      {
+        id: 'with-progress',
+        text: '有进度',
+        done: false,
+        createdAt: 1,
+        completedAt: null,
+        progress: [
+          { id: 'p2', text: '第二步', createdAt: 20 },
+          { id: 'p1', text: '第一步', createdAt: 10 },
+          { id: 'p1', text: '重复', createdAt: 11 },
+          { id: 'bad-text', text: ' ', createdAt: 12 },
+          { id: 'bad-time', text: '时间错误', createdAt: 0 },
+          { id: 'huge-time', text: '巨大时间', createdAt: 1e20 },
+          { id: 'long', text: longProgress, createdAt: 30 }
+        ]
+      },
+      { id: 'without-progress', text: '旧计划', done: false, createdAt: 2, completedAt: null }
+    ]
+  }));
+  var withProgress = app.api.state.plans.filter(function (plan) {
+    return plan.id === 'with-progress';
+  })[0];
+  assert.strictEqual(withProgress.progress.map(function (entry) {
+    return entry.id;
+  }).join('|'), 'p1|p2|long');
+  assert.strictEqual(withProgress.progress[2].text.length, 200);
+  var withoutProgress = app.api.state.plans.filter(function (plan) {
+    return plan.id === 'without-progress';
+  })[0];
+  assert.strictEqual(withoutProgress.progress.length, 0);
+});
+
 test('保存冲突时计划新增与勾选回滚且不写假数据', function () {
   var seeded = {
     v: 4,
@@ -356,6 +428,38 @@ test('首次合并跳过电脑已删除的记录并识别已落盘补丁', funct
   assert.strictEqual(app.api.patchMatchesRemoteBook({
     entries: [localNew, localEntry],
     plans: []
+  }, patch), false);
+});
+
+test('远端对账识别计划进度差异', function () {
+  var app = boot();
+  var plan = {
+    id: 'progress-plan',
+    text: '计划',
+    done: false,
+    createdAt: 1,
+    completedAt: null,
+    progress: [{ id: 'p1', text: '第一步', createdAt: 2 }]
+  };
+  var patch = {
+    entries: { add: [], update: [], remove: [] },
+    plans: {
+      add: [],
+      update: [{ id: plan.id, value: plan, baseHash: '' }],
+      remove: []
+    }
+  };
+  assert.strictEqual(app.api.patchMatchesRemoteBook({ entries: [], plans: [plan] }, patch), true);
+  assert.strictEqual(app.api.patchMatchesRemoteBook({
+    entries: [],
+    plans: [{
+      id: plan.id,
+      text: plan.text,
+      done: false,
+      createdAt: plan.createdAt,
+      completedAt: null,
+      progress: [{ id: 'p1', text: '不同内容', createdAt: 2 }]
+    }]
   }, patch), false);
 });
 
@@ -547,6 +651,7 @@ test('桌面关闭确认界面、设置入口与主进程握手完整', function
   assert.ok(html.indexOf('id="soundPresets"') !== -1);
   assert.ok(html.indexOf('id="settingSoundVolume"') !== -1);
   assert.ok(html.indexOf('id="btnPreviewSound"') !== -1);
+  assert.ok(html.indexOf('id="planProgressView"') !== -1);
   assert.ok(source.indexOf('playCompletionSound') !== -1);
   assert.ok(main.indexOf("'desktop:close-requested'") !== -1);
   assert.ok(main.indexOf("'desktop:window-to-tray'") !== -1);
@@ -557,8 +662,10 @@ test('桌面关闭确认界面、设置入口与主进程握手完整', function
 test('生成 HTML 中转义记录 ID 且包含导入预览', function () {
   assert.ok(/data-id="' \+ escapeHTML\(e\.id\)/.test(source));
   assert.ok(/escapeHTML\(plan\.text\)/.test(source));
+  assert.ok(/escapeHTML\(entry\.text\)/.test(source));
   assert.ok(/data-plan-id="' \+\s*escapeHTML\(plan\.id\)/.test(source));
   var dist = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面', '小账本.html'), 'utf8');
+  assert.ok(dist.indexOf('id="planProgressView"') !== -1);
   assert.ok(dist.indexOf('id="importModal"') >= 0);
   assert.ok(dist.indexOf('这里只是预览，尚未修改账本') >= 0);
   assert.ok(dist.indexOf('id="plansView"') >= 0);

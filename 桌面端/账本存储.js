@@ -8,6 +8,7 @@ var BOOK_VERSION = 4;
 var MAX_IMPORT_ENTRIES = 50000;
 var MAX_TOMBSTONES = 5000;
 var MAX_PLAN_TEXT = 100;
+var MAX_PLAN_PROGRESS_TEXT = 200;
 var CATEGORY_IDS = {
   food: true,
   transport: true,
@@ -89,6 +90,27 @@ function normalizeEntry(raw) {
   return entry;
 }
 
+function normalizePlanProgressList(list) {
+  var seen = Object.create(null);
+  var out = [];
+  (Array.isArray(list) ? list : []).forEach(function (raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+    var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
+    var text = String(raw.text == null ? '' : raw.text).trim();
+    var createdAt = Number(raw.createdAt);
+    var createdAtDate = new Date(createdAt);
+    if (!id || id.length > 200 || !text || !isFinite(createdAt) || createdAt <= 0 ||
+        !isFinite(createdAtDate.getTime()) || seen[id]) return;
+    seen[id] = true;
+    out.push({
+      id: id,
+      text: Array.from(text).slice(0, MAX_PLAN_PROGRESS_TEXT).join(''),
+      createdAt: createdAt
+    });
+  });
+  return out.sort(function (a, b) { return a.createdAt - b.createdAt; });
+}
+
 function normalizePlan(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
@@ -106,7 +128,8 @@ function normalizePlan(raw) {
     text: Array.from(text).slice(0, MAX_PLAN_TEXT).join(''),
     done: done,
     createdAt: createdAt,
-    completedAt: completedAt
+    completedAt: completedAt,
+    progress: normalizePlanProgressList(raw.progress)
   };
 }
 

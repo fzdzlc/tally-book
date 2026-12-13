@@ -1189,7 +1189,6 @@
 
     el.storeNote = $('#storeNote');
     el.dataNote = $('#dataNote');
-    el.helpDataNote = $('#helpDataNote');
     el.btnShare = $('#btnShare');
     el.shareModal = $('#shareModal');
     el.shareModalTitle = $('#shareModalTitle');
@@ -5399,9 +5398,6 @@
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划实时保存在电脑上；电脑关机、离开同一 Wi-Fi 或断开连接时不能写入。';
       }
-      if (el.helpDataNote) {
-        el.helpDataNote.textContent = '手机连接电脑后使用电脑上的同一份账本；不再分别保存两份，换设备前仍建议导出备份。';
-      }
     } else if (storageMode === 'desktop') {
       var sharing = !!(shareUiState && shareUiState.running);
       el.storeNote.textContent = sharing
@@ -5415,18 +5411,10 @@
         }
         el.dataNote.textContent = dataText;
       }
-      if (el.helpDataNote) {
-        el.helpDataNote.textContent = sharing
-          ? '手机和电脑共用这台电脑上的账本；电脑必须开机，且两台设备在同一 Wi-Fi。'
-          : '数据保存在这台电脑；打开「手机共用」后，可在同一 Wi-Fi 下让手机使用同一份账本。';
-      }
     } else if (nativePlugins()) {
       el.storeNote.textContent = '数据仅保存在本机，不上传';
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
-      }
-      if (el.helpDataNote) {
-        el.helpDataNote.textContent = '数据保存在手机应用内，换设备前用「导出备份」；也可以连接同一 Wi-Fi 下的电脑共用账本。';
       }
     }
     if (el.btnShare) {
@@ -6371,9 +6359,6 @@
     if (el.dataNote) {
       el.dataNote.textContent = '账目、签到和计划保存在程序目录旁边的「账本数据」文件夹；覆盖更新或重装小账本不会清空，建议定期导出备份。';
     }
-    if (el.helpDataNote) {
-      el.helpDataNote.textContent = '账目保存在程序目录旁边的「账本数据」文件夹；更新不会清空，换设备前记得用「导出备份」（含签到和计划）。';
-    }
 
     bindUpdateUi();
     var applyWindowState = function (state) {
@@ -6444,9 +6429,6 @@
     if (el.storeNote) el.storeNote.textContent = '数据仅保存在本机，不上传';
     if (el.dataNote) {
       el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
-    }
-    if (el.helpDataNote) {
-      el.helpDataNote.textContent = '数据保存在手机应用内，换设备前用「导出备份」；导入会先预览，确认后才合并。';
     }
     if (plugins.App && typeof plugins.App.addListener === 'function') {
       plugins.App.addListener('backButton', handleNativeBack);

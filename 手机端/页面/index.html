@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.5.1","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.5.2","platform":"android"};</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -2149,7 +2149,7 @@ html.is-mobile-app .topbar {
 .ck-sum .is-fail b { color: var(--danger); }
 .ck-sum-plans { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
 
-/* ---------- 数据 / 帮助 ---------- */
+/* ---------- 数据 ---------- */
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .data-note {
   margin-top: 10px;
@@ -2157,29 +2157,6 @@ html.is-mobile-app .topbar {
   color: var(--muted);
   line-height: 1.55;
   overflow-wrap: anywhere;
-}
-.help { padding: 4px 20px 10px; }
-.help summary {
-  cursor: pointer;
-  padding: 12px 0;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-2);
-  list-style: none;
-}
-.help summary::-webkit-details-marker { display: none; }
-.help summary::after { content: "+"; float: right; color: var(--muted); font-weight: 400; }
-.help details[open] summary::after { content: "−"; }
-.help ol { margin: 0 0 12px; font-size: var(--fs-xs); color: var(--muted); line-height: 1.75; }
-.help code {
-  padding: 0 4px;
-  border-radius: 4px;
-  border: 1px solid var(--line);
-  background: var(--glass-soft);
-  font-family: var(--font-num);
-  font-size: var(--fs-2xs);
-  color: var(--text-2);
-  white-space: nowrap;
 }
 
 /* ---------- 弹窗 ---------- */
@@ -3159,7 +3136,6 @@ html.is-dark .field select { color-scheme: dark; }
   .checkin { order: 3; }
   .stats { order: 4; }
   .data-card { order: 5; }
-  .help { order: 6; }
 
   .hero { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
   .hero-delta {
@@ -3829,30 +3805,6 @@ html.is-dark .field select { color-scheme: dark; }
           <input type="file" id="importInput" accept="application/json,.json" hidden>
         </div>
         <p class="data-note" id="dataNote">账目、签到和计划保存在本机浏览器，换设备或清理浏览器数据会丢失，建议定期导出。</p>
-      </section>
-
-      <section class="card help">
-        <details>
-          <summary>使用小提示</summary>
-          <ol>
-            <li>底部导航可在「小账本」和「计划」之间切换；计划入口会显示未完成数量。</li>
-            <li>计划只记录事项和完成状态，不设置日期、分类或提醒；点击计划可打开进度链，逐条记录做过的事；勾选后移入「已完成」，取消勾选即可恢复。</li>
-            <li>完成任务时可以播放轻提示音；在右上角「设置」里可开关音效、切换风铃 / 木琴 / 星光、调整音量或试听。</li>
-            <li>先填金额，再点一个分类，回车或点「保存」即可入账。</li>
-            <li>金额可以直接算加减，例如输入 <code>12+8-3</code>，输入框右侧会显示结果，失焦或保存时自动结算。</li>
-            <li>日期默认是今天，记昨天的花销点一下日期框改掉即可；签到会跟着账目日期走。</li>
-            <li>备注可以不填；填了会在明细里显示，方便日后回想。</li>
-            <li>账目日期是哪天，哪天就算签到，不用手动操作；同一天记多笔也只算一次。</li>
-            <li>顶部「记账日均」= 所选月份支出 ÷ 该月实际有消费记录的天数；该月没有消费记录时显示 —。</li>
-            <li>时间行最左侧的「‹ 2026年11月 ›」可以逐月往回翻，最远翻到第一笔记录所在的月份，点「回到本月」跳回当前月。</li>
-            <li>记错了点明细里那一行（或行尾的编辑按钮），就能改金额、分类或日期；行尾的删除按钮可以直接删掉这一笔；编辑金额同样支持 <code>12+8-3</code> 这类加减算式。</li>
-            <li id="helpDataNote">数据存在本机浏览器里，换设备前记得用「导出备份」（含签到和计划）；导入会先预览，确认后才合并。</li>
-            <li>账本数据损坏时会锁定保存，避免空账本覆盖原数据；此时「导出备份」会导出原始异常数据供恢复。</li>
-            <li>右上角的主题按钮可以切换浅色 / 深色 / 跟随系统。</li>
-            <li>电脑上用鼠标划过界面时，会有一束柔光跟随；系统开启「减少动态效果」时会自动隐藏。</li>
-            <li>想在控制台查签到：<code>TallyCheckin.stats()</code> / <code>TallyCheckin.history()</code>。</li>
-          </ol>
-        </details>
       </section>
     </aside>
   </div>
@@ -5401,7 +5353,6 @@ html.is-dark .field select { color-scheme: dark; }
 
     el.storeNote = $('#storeNote');
     el.dataNote = $('#dataNote');
-    el.helpDataNote = $('#helpDataNote');
     el.btnShare = $('#btnShare');
     el.shareModal = $('#shareModal');
     el.shareModalTitle = $('#shareModalTitle');
@@ -9611,9 +9562,6 @@ html.is-dark .field select { color-scheme: dark; }
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划实时保存在电脑上；电脑关机、离开同一 Wi-Fi 或断开连接时不能写入。';
       }
-      if (el.helpDataNote) {
-        el.helpDataNote.textContent = '手机连接电脑后使用电脑上的同一份账本；不再分别保存两份，换设备前仍建议导出备份。';
-      }
     } else if (storageMode === 'desktop') {
       var sharing = !!(shareUiState && shareUiState.running);
       el.storeNote.textContent = sharing
@@ -9627,18 +9575,10 @@ html.is-dark .field select { color-scheme: dark; }
         }
         el.dataNote.textContent = dataText;
       }
-      if (el.helpDataNote) {
-        el.helpDataNote.textContent = sharing
-          ? '手机和电脑共用这台电脑上的账本；电脑必须开机，且两台设备在同一 Wi-Fi。'
-          : '数据保存在这台电脑；打开「手机共用」后，可在同一 Wi-Fi 下让手机使用同一份账本。';
-      }
     } else if (nativePlugins()) {
       el.storeNote.textContent = '数据仅保存在本机，不上传';
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
-      }
-      if (el.helpDataNote) {
-        el.helpDataNote.textContent = '数据保存在手机应用内，换设备前用「导出备份」；也可以连接同一 Wi-Fi 下的电脑共用账本。';
       }
     }
     if (el.btnShare) {
@@ -10583,9 +10523,6 @@ html.is-dark .field select { color-scheme: dark; }
     if (el.dataNote) {
       el.dataNote.textContent = '账目、签到和计划保存在程序目录旁边的「账本数据」文件夹；覆盖更新或重装小账本不会清空，建议定期导出备份。';
     }
-    if (el.helpDataNote) {
-      el.helpDataNote.textContent = '账目保存在程序目录旁边的「账本数据」文件夹；更新不会清空，换设备前记得用「导出备份」（含签到和计划）。';
-    }
 
     bindUpdateUi();
     var applyWindowState = function (state) {
@@ -10656,9 +10593,6 @@ html.is-dark .field select { color-scheme: dark; }
     if (el.storeNote) el.storeNote.textContent = '数据仅保存在本机，不上传';
     if (el.dataNote) {
       el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
-    }
-    if (el.helpDataNote) {
-      el.helpDataNote.textContent = '数据保存在手机应用内，换设备前用「导出备份」；导入会先预览，确认后才合并。';
     }
     if (plugins.App && typeof plugins.App.addListener === 'function') {
       plugins.App.addListener('backButton', handleNativeBack);

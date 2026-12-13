@@ -2134,7 +2134,7 @@ html.is-mobile-app .topbar {
 .ck-sum .is-fail b { color: var(--danger); }
 .ck-sum-plans { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
 
-/* ---------- 数据 / 帮助 ---------- */
+/* ---------- 数据 ---------- */
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .data-note {
   margin-top: 10px;
@@ -2142,29 +2142,6 @@ html.is-mobile-app .topbar {
   color: var(--muted);
   line-height: 1.55;
   overflow-wrap: anywhere;
-}
-.help { padding: 4px 20px 10px; }
-.help summary {
-  cursor: pointer;
-  padding: 12px 0;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-2);
-  list-style: none;
-}
-.help summary::-webkit-details-marker { display: none; }
-.help summary::after { content: "+"; float: right; color: var(--muted); font-weight: 400; }
-.help details[open] summary::after { content: "−"; }
-.help ol { margin: 0 0 12px; font-size: var(--fs-xs); color: var(--muted); line-height: 1.75; }
-.help code {
-  padding: 0 4px;
-  border-radius: 4px;
-  border: 1px solid var(--line);
-  background: var(--glass-soft);
-  font-family: var(--font-num);
-  font-size: var(--fs-2xs);
-  color: var(--text-2);
-  white-space: nowrap;
 }
 
 /* ---------- 弹窗 ---------- */
@@ -3144,7 +3121,6 @@ html.is-dark .field select { color-scheme: dark; }
   .checkin { order: 3; }
   .stats { order: 4; }
   .data-card { order: 5; }
-  .help { order: 6; }
 
   .hero { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
   .hero-delta {

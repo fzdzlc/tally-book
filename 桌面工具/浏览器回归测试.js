@@ -1005,11 +1005,20 @@ async function main() {
       'var del = document.querySelector("#pendingPlanList .plan-delete");' +
       'var item = document.querySelector("#pendingPlanList .plan-item");' +
       'var text = document.querySelector("#pendingPlanList .plan-text");' +
+      'var rowDel = document.querySelector("#recordList .row-btn-del svg");' +
+      'var planDel = item.querySelector(".plan-delete svg");' +
+      'function pathList(svg) {' +
+        'return svg ? Array.prototype.map.call(svg.querySelectorAll("path"), function (path) {' +
+          'return path.getAttribute("d");' +
+        '}) : [];' +
+      '}' +
       'return {' +
         'deleteWidth: Math.round(del.getBoundingClientRect().width),' +
         'deleteHeight: Math.round(del.getBoundingClientRect().height),' +
         'deleteOpacity: getComputedStyle(del).opacity,' +
         'timelineVisible: !!item.querySelector(".plan-timeline"),' +
+        'rowTrashPaths: pathList(rowDel),' +
+        'planTrashPaths: pathList(planDel),' +
         'itemHeight: Math.round(item.getBoundingClientRect().height),' +
         'textWrapped: text.scrollWidth <= text.clientWidth + 1' +
       '};' +
@@ -1018,6 +1027,8 @@ async function main() {
     assert.strictEqual(planTargets.deleteHeight, 44);
     assert.strictEqual(planTargets.deleteOpacity, '1');
     assert.strictEqual(planTargets.timelineVisible, true);
+    assert.ok(planTargets.rowTrashPaths.length > 0);
+    assert.deepStrictEqual(planTargets.rowTrashPaths, planTargets.planTrashPaths);
     assert.ok(planTargets.itemHeight >= 56);
     assert.strictEqual(planTargets.textWrapped, true);
 

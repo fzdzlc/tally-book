@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.5.2","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.6.0","platform":"android"};</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -544,10 +544,14 @@ html.is-mobile-app .topbar {
 }
 .theme-btn-icon { display: inline-flex; align-items: center; }
 .theme-btn-text { font-size: var(--fs-xs); font-weight: 500; }
-.icon-btn.theme-btn:hover,
-.icon-btn.theme-btn[aria-expanded="true"] {
+.icon-btn.theme-btn:hover {
   border-color: var(--brand);
   background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.icon-btn.theme-btn[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--brand) 36%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 72%, var(--panel));
   color: var(--brand-ink);
 }
 .icon-btn.update-btn { position: relative; }
@@ -648,20 +652,74 @@ html.is-mobile-app .topbar {
   right: auto;
   bottom: auto;
   z-index: 65;
-  width: 300px;
+  width: 360px;
+  padding: 16px;
+  overscroll-behavior: contain;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.settings-head-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  box-shadow: inset 0 1px 0 var(--glass-sheen);
+}
+.settings-head-copy { min-width: 0; }
+.settings-head-copy h2 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: .005em;
+}
+.settings-head-copy p {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+}
+.settings-section {
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--glass-soft);
+  box-shadow: inset 0 1px 0 var(--glass-sheen);
+}
+.settings-section + .settings-section { margin-top: 10px; }
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 7px;
+}
+.settings-section-head h3 {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+.settings-item + .settings-item {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 .settings-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 58px;
-  padding: 10px 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--glass-control-bg);
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   cursor: pointer;
 }
-.settings-row:hover { border-color: var(--line-strong); }
 .settings-copy {
   display: flex;
   flex: 1 1 auto;
@@ -712,21 +770,21 @@ html.is-mobile-app .topbar {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+.settings-checkbox:disabled + .settings-switch {
+  opacity: .45;
+  box-shadow: none;
+}
 .settings-hint {
-  margin-top: 9px;
+  margin-top: 6px;
   color: var(--muted);
   font-size: var(--fs-2xs);
   line-height: 1.6;
-}
-.settings-divider {
-  height: 1px;
-  margin: 12px 0;
-  background: var(--line);
 }
 .sound-settings {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  margin-top: 10px;
 }
 .sound-presets {
   display: grid;
@@ -3614,8 +3672,10 @@ html.is-dark .field select { color-scheme: dark; }
               aria-haspopup="dialog" aria-expanded="false" title="打开设置" aria-label="打开设置">
         <span class="theme-btn-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-3v-.08A1.7 1.7 0 0 0 10.68 18.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 14.74 1.7 1.7 0 0 0 5.46 13H5v-3h.46a1.7 1.7 0 0 0 1.56-1.03 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 11.71 3.8V3h3v.8a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.88A1.7 1.7 0 0 0 20.96 10H21v3h-.46A1.7 1.7 0 0 0 19.4 15Z"/>
+            <path d="M14 17H5"/>
+            <path d="M19 7h-9"/>
+            <circle cx="17" cy="17" r="3"/>
+            <circle cx="7" cy="7" r="3"/>
           </svg>
         </span>
         <span class="theme-btn-text">设置</span>
@@ -4062,56 +4122,96 @@ html.is-dark .field select { color-scheme: dark; }
 </div>
 
 <div class="settings-pop theme-pop" id="settingsPop" hidden role="dialog" aria-label="设置">
-  <p class="theme-title">设置</p>
-  <label class="settings-row" for="settingClosePrompt">
-    <span class="settings-copy">
-      <strong>关闭窗口时确认</strong>
-      <small>关闭前可选择最小化到托盘或直接退出</small>
+  <div class="settings-head">
+    <span class="settings-head-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 17H5"/>
+        <path d="M19 7h-9"/>
+        <circle cx="17" cy="17" r="3"/>
+        <circle cx="7" cy="7" r="3"/>
+      </svg>
     </span>
-    <input type="checkbox" class="settings-checkbox" id="settingClosePrompt" checked>
-    <span class="settings-switch" aria-hidden="true"><span></span></span>
-  </label>
-  <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
-
-  <div class="settings-divider" aria-hidden="true"></div>
-
-  <div class="sound-settings">
-    <label class="settings-row" for="settingSoundEnabled">
-      <span class="settings-copy">
-        <strong>任务完成音效</strong>
-        <small>完成计划时播放，给自己一点正反馈</small>
-      </span>
-      <input type="checkbox" class="settings-checkbox" id="settingSoundEnabled" checked>
-      <span class="settings-switch" aria-hidden="true"><span></span></span>
-    </label>
-
-    <div class="sound-presets" id="soundPresets" role="radiogroup" aria-label="音色">
-      <button type="button" class="sound-preset" data-sound-preset="chime"
-              role="radio" aria-checked="true">风铃</button>
-      <button type="button" class="sound-preset" data-sound-preset="wood"
-              role="radio" aria-checked="false">木琴</button>
-      <button type="button" class="sound-preset" data-sound-preset="star"
-              role="radio" aria-checked="false">星光</button>
-    </div>
-
-    <label class="sound-volume" for="settingSoundVolume">
-      <span>音量</span>
-      <input type="range" id="settingSoundVolume" min="0" max="100" step="1" value="60">
-      <span class="sound-volume-value" id="settingsSoundVolumeText">60%</span>
-    </label>
-
-    <div class="sound-actions">
-      <button type="button" class="btn btn-ghost btn-sm sound-preview" id="btnPreviewSound">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/>
-          <path d="M15 9.3a4 4 0 0 1 0 5.4M17.7 6.6a8 8 0 0 1 0 10.8"/>
-        </svg>
-        <span>试听</span>
-      </button>
-      <p class="settings-hint sound-hint" id="settingsSoundHint">当前：完成计划时播放「风铃」，音量 60%。</p>
+    <div class="settings-head-copy">
+      <h2>设置</h2>
+      <p>偏好只保存在这台电脑</p>
     </div>
   </div>
+
+  <section class="settings-section" aria-labelledby="settingsWindowTitle">
+    <div class="settings-section-head">
+      <h3 id="settingsWindowTitle">启动与窗口</h3>
+    </div>
+    <div class="settings-item">
+      <label class="settings-row" for="settingStartupEnabled">
+        <span class="settings-copy">
+          <strong>开机自启</strong>
+          <small>登录 Windows 后在托盘静默启动</small>
+        </span>
+        <input type="checkbox" class="settings-checkbox" id="settingStartupEnabled"
+               aria-describedby="settingsStartupHint" disabled>
+        <span class="settings-switch" aria-hidden="true"><span></span></span>
+      </label>
+      <p class="settings-hint" id="settingsStartupHint">当前：正在读取开机启动状态。</p>
+    </div>
+    <div class="settings-item">
+      <label class="settings-row" for="settingClosePrompt">
+        <span class="settings-copy">
+          <strong>关闭窗口时确认</strong>
+          <small>关闭前可选择最小化到托盘或直接退出</small>
+        </span>
+        <input type="checkbox" class="settings-checkbox" id="settingClosePrompt" checked
+               aria-describedby="settingsCloseHint">
+        <span class="settings-switch" aria-hidden="true"><span></span></span>
+      </label>
+      <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
+    </div>
+  </section>
+
+  <section class="settings-section" aria-labelledby="settingsSoundTitle">
+    <div class="settings-section-head">
+      <h3 id="settingsSoundTitle">任务完成音效</h3>
+    </div>
+    <div class="settings-item">
+      <label class="settings-row" for="settingSoundEnabled">
+        <span class="settings-copy">
+          <strong>完成计划时播放</strong>
+          <small>播放轻提示音，给自己一点正反馈</small>
+        </span>
+        <input type="checkbox" class="settings-checkbox" id="settingSoundEnabled" checked
+               aria-describedby="settingsSoundHint">
+        <span class="settings-switch" aria-hidden="true"><span></span></span>
+      </label>
+    </div>
+
+    <div class="sound-settings">
+      <div class="sound-presets" id="soundPresets" role="radiogroup" aria-label="音色">
+        <button type="button" class="sound-preset" data-sound-preset="chime"
+                role="radio" aria-checked="true">风铃</button>
+        <button type="button" class="sound-preset" data-sound-preset="wood"
+                role="radio" aria-checked="false">木琴</button>
+        <button type="button" class="sound-preset" data-sound-preset="star"
+                role="radio" aria-checked="false">星光</button>
+      </div>
+
+      <label class="sound-volume" for="settingSoundVolume">
+        <span>音量</span>
+        <input type="range" id="settingSoundVolume" min="0" max="100" step="1" value="60">
+        <span class="sound-volume-value" id="settingsSoundVolumeText">60%</span>
+      </label>
+
+      <div class="sound-actions">
+        <button type="button" class="btn btn-ghost btn-sm sound-preview" id="btnPreviewSound">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/>
+            <path d="M15 9.3a4 4 0 0 1 0 5.4M17.7 6.6a8 8 0 0 1 0 10.8"/>
+          </svg>
+          <span>试听</span>
+        </button>
+        <p class="settings-hint sound-hint" id="settingsSoundHint">当前：完成计划时播放「风铃」，音量 60%。</p>
+      </div>
+    </div>
+  </section>
 </div>
 
 <div class="modal" id="closeConfirmModal" hidden>
@@ -5332,6 +5432,8 @@ html.is-dark .field select { color-scheme: dark; }
     el.btnSettings = $('#btnSettings');
     el.appVersion = $('#appVersion');
     el.settingsPop = $('#settingsPop');
+    el.settingStartupEnabled = $('#settingStartupEnabled');
+    el.settingsStartupHint = $('#settingsStartupHint');
     el.settingClosePrompt = $('#settingClosePrompt');
     el.settingsCloseHint = $('#settingsCloseHint');
     el.settingSoundEnabled = $('#settingSoundEnabled');
@@ -9084,6 +9186,8 @@ html.is-dark .field select { color-scheme: dark; }
   var closeFocusBefore = null;
   var soundPreference = { enabled: true, preset: 'chime', volume: 60 };
   var soundContext = null;
+  var startupPreference = { supported: false, enabled: false, blocked: false };
+  var startupSaving = false;
 
   function loadClosePreference() {
     var pref = { prompt: true, action: 'exit' };
@@ -9122,6 +9226,100 @@ html.is-dark .field select { color-scheme: dark; }
         ? '当前：关闭窗口时直接最小化到托盘。'
         : '当前：关闭窗口时直接退出。';
     }
+  }
+
+  function normalizeStartupState(state) {
+    return {
+      supported: !!state && state.supported === true,
+      enabled: !!state && state.enabled === true,
+      blocked: !!state && state.blocked === true
+    };
+  }
+
+  function syncStartupSettingUI(state, message) {
+    if (state) startupPreference = normalizeStartupState(state);
+    if (el.settingStartupEnabled) {
+      el.settingStartupEnabled.checked = startupPreference.enabled;
+      el.settingStartupEnabled.disabled = startupSaving || !startupPreference.supported;
+    }
+    if (!el.settingsStartupHint) return;
+    if (message) {
+      el.settingsStartupHint.textContent = message;
+      return;
+    }
+    if (!startupPreference.supported) {
+      el.settingsStartupHint.textContent = '当前：仅安装版支持开机自启。';
+    } else if (startupPreference.blocked) {
+      el.settingsStartupHint.textContent = '当前：Windows 已禁用此启动项，请到“设置 > 应用 > 启动”中允许。';
+    } else if (startupPreference.enabled) {
+      el.settingsStartupHint.textContent = '当前：登录 Windows 后会在托盘后台启动。';
+    } else {
+      el.settingsStartupHint.textContent = '当前：开机启动已关闭。';
+    }
+  }
+
+  function refreshStartupState() {
+    if (!desktopBridge || typeof desktopBridge.getStartupState !== 'function') {
+      startupSaving = false;
+      syncStartupSettingUI({ supported: false, enabled: false, blocked: false });
+      return Promise.resolve();
+    }
+    if (startupSaving) return Promise.resolve();
+    return Promise.resolve(desktopBridge.getStartupState()).then(function (state) {
+      startupSaving = false;
+      syncStartupSettingUI(state);
+    }).catch(function (error) {
+      console.warn('开机启动状态读取失败', error);
+      startupSaving = false;
+      syncStartupSettingUI(
+        { supported: false, enabled: false, blocked: false },
+        '当前：无法读取开机启动状态。'
+      );
+    });
+  }
+
+  function startupErrorMessage(error) {
+    var message = String(error && error.message ? error.message : '');
+    if (message.indexOf('仅安装版') >= 0 || message.indexOf('UNSUPPORTED') >= 0) {
+      return '当前：仅安装版支持开机自启。';
+    }
+    if (message.indexOf('未能启用') >= 0 || message.indexOf('BLOCKED') >= 0) {
+      return '当前：Windows 已禁用此启动项，请到“设置 > 应用 > 启动”中允许。';
+    }
+    return '当前：修改失败，请稍后重试。';
+  }
+
+  function changeStartupEnabled(enabled) {
+    if (!desktopBridge || typeof desktopBridge.setStartupEnabled !== 'function' || startupSaving) {
+      syncStartupSettingUI();
+      return;
+    }
+    var previous = {
+      enabled: startupPreference.enabled,
+      blocked: startupPreference.blocked
+    };
+    startupPreference = {
+      supported: startupPreference.supported,
+      enabled: enabled === true,
+      blocked: false
+    };
+    startupSaving = true;
+    syncStartupSettingUI();
+    Promise.resolve(desktopBridge.setStartupEnabled(enabled === true)).then(function (state) {
+      startupSaving = false;
+      syncStartupSettingUI(state, enabled
+        ? '当前：已开启，登录 Windows 后会在托盘后台启动。'
+        : '当前：开机启动已关闭。');
+    }).catch(function (error) {
+      console.warn('开机启动设置失败', error);
+      startupSaving = false;
+      startupPreference = {
+        supported: startupPreference.supported,
+        enabled: previous.enabled,
+        blocked: previous.blocked
+      };
+      syncStartupSettingUI(null, startupErrorMessage(error));
+    });
   }
 
   function normalizeSoundPreference(raw) {
@@ -9266,7 +9464,7 @@ html.is-dark .field select { color-scheme: dark; }
   function positionSettingsPop() {
     if (!el.settingsPop || !el.btnSettings) return;
     var rect = el.btnSettings.getBoundingClientRect();
-    var width = Math.min(318, window.innerWidth - 24);
+    var width = Math.min(360, window.innerWidth - 24);
     var left = Math.min(Math.max(12, rect.left), window.innerWidth - width - 12);
     var top = rect.bottom + 10;
     el.settingsPop.style.width = width + 'px';
@@ -9281,6 +9479,7 @@ html.is-dark .field select { color-scheme: dark; }
     positionSettingsPop();
     el.settingsPop.hidden = false;
     el.btnSettings.setAttribute('aria-expanded', 'true');
+    refreshStartupState();
     if (el.settingClosePrompt) el.settingClosePrompt.focus();
   }
 
@@ -9377,6 +9576,7 @@ html.is-dark .field select { color-scheme: dark; }
     soundPreference = loadSoundPreference();
     syncCloseSettingUI();
     syncSoundSettingUI();
+    refreshStartupState();
 
     if (el.btnSettings) {
       el.btnSettings.hidden = false;
@@ -9392,6 +9592,11 @@ html.is-dark .field select { color-scheme: dark; }
     if (el.settingClosePrompt) {
       el.settingClosePrompt.addEventListener('change', function () {
         saveClosePreference(el.settingClosePrompt.checked, closePreference.action);
+      });
+    }
+    if (el.settingStartupEnabled) {
+      el.settingStartupEnabled.addEventListener('change', function () {
+        changeStartupEnabled(el.settingStartupEnabled.checked);
       });
     }
     if (el.settingSoundEnabled) {

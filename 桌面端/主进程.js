@@ -14,6 +14,7 @@ var updater = require('./更新器.js');
 var dataDirectory = require('./数据目录.js');
 var bookStoreModule = require('./账本存储.js');
 var shareServiceModule = require('./手机共用服务.js');
+var startupModule = require('./开机启动.js');
 
 var APP_ID = 'com.fzdzlc.tallybook';
 var appRoot = path.resolve(__dirname, '..');
@@ -21,6 +22,7 @@ var pagePath = path.join(__dirname, '页面', '小账本.html');
 var iconPath = path.join(__dirname, '图标.png');
 var isCloseTest = process.argv.indexOf('--close-test') !== -1;
 var isSmokeTest = process.argv.indexOf('--smoke-test') !== -1 || isCloseTest;
+var isStartupLaunch = process.argv.indexOf(startupModule.STARTUP_ARG) !== -1;
 var smokeUserData = '';
 var smokeDownloadDir = '';
 var mainWindow = null;
@@ -34,6 +36,12 @@ var smokeCloseRequested = false;
 var tray = null;
 var bookStore = null;
 var shareService = null;
+var startupService = startupModule.createStartupService({
+  app: app,
+  platform: process.platform,
+  isPackaged: app.isPackaged,
+  execPath: process.execPath
+});
 
 process.argv.forEach(function (arg) {
   if (arg.indexOf('--smoke-user-data=') === 0) smokeUserData = arg.slice('--smoke-user-data='.length);
@@ -221,6 +229,21 @@ ipcMain.on('desktop:window-to-tray', function (event) {
 ipcMain.on('desktop:window-close-cancel', function (event) {
   if (!isMainWindowSender(event)) return;
   closeRequestPending = false;
+});
+
+ipcMain.handle('desktop:get-startup-state', function (event) {
+  requireMainWindow(event);
+  return startupService.getState();
+});
+
+ipcMain.handle('desktop:set-startup-enabled', function (event, enabled) {
+  requireMainWindow(event);
+  if (typeof enabled !== 'boolean') {
+    var error = new Error('开机启动参数无效');
+    error.code = 'BAD_REQUEST';
+    throw error;
+  }
+  return startupService.setEnabled(enabled);
 });
 
 function requireMainWindow(event) {
@@ -748,6 +771,8 @@ async function runCloseUiTest(window) {
       '    viewportWidth: window.innerWidth,',
       '    zIndex: getComputedStyle(panel).zIndex,',
       '    scrollable: panel.scrollHeight > panel.clientHeight,',
+      '    startupDisabled: document.querySelector("#settingStartupEnabled").disabled,',
+      '    startupHint: document.querySelector("#settingsStartupHint").textContent,',
       '    onTop: (function () {',
       '      var hit = document.elementFromPoint(rect.left + 16, rect.top + 16);',
       '      return !!hit && panel.contains(hit);',
@@ -765,6 +790,10 @@ async function runCloseUiTest(window) {
       throw new Error('左下角设置弹层横向超出窗口：' + JSON.stringify(settingsPanel));
     }
     if (!settingsPanel.onTop) throw new Error('左下角设置弹层被其他界面遮挡');
+    if (!settingsPanel.startupDisabled) throw new Error('开发版开机自启开关应禁用');
+    if (settingsPanel.startupHint.indexOf('仅安装版') === -1) {
+      throw new Error('开发版开机自启说明不正确：' + settingsPanel.startupHint);
+    }
     await capture('TALLY_SETTINGS_SCREENSHOT');
     await contents.executeJavaScript([
       '(function () {',
@@ -1025,7 +1054,7 @@ async function runCloseUiTest(window) {
     await wait(180);
     if (!smokeCloseRequested) throw new Error('直接退出未触发关闭动作');
 
-    console.log('[close-smoke-ok] 设置、音效、完成动效、确认、取消、标题栏最小化保留任务栏、关闭后最小化到托盘、记住选择与恢复均通过');
+    console.log('[close-smoke-ok] 开机自启说明、设置、音效、完成动效、确认、取消、标题栏最小化保留任务栏、关闭后最小化到托盘、记住选择与恢复均通过');
     app.exit(0);
   } catch (error) {
     console.error('[close-smoke-fail] ' + (error && error.stack ? error.stack : error));
@@ -1090,7 +1119,7 @@ function createWindow() {
   });
 
   mainWindow.once('ready-to-show', function () {
-    if (!isSmokeTest && mainWindow) mainWindow.show();
+    if (!isSmokeTest && mainWindow && (!isStartupLaunch || !tray)) mainWindow.show();
     notifyWindowState(mainWindow);
   });
   mainWindow.on('close', function (event) {

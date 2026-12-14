@@ -122,8 +122,10 @@
               aria-haspopup="dialog" aria-expanded="false" title="打开设置" aria-label="打开设置">
         <span class="theme-btn-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-3v-.08A1.7 1.7 0 0 0 10.68 18.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 14.74 1.7 1.7 0 0 0 5.46 13H5v-3h.46a1.7 1.7 0 0 0 1.56-1.03 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 11.71 3.8V3h3v.8a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.88A1.7 1.7 0 0 0 20.96 10H21v3h-.46A1.7 1.7 0 0 0 19.4 15Z"/>
+            <path d="M14 17H5"/>
+            <path d="M19 7h-9"/>
+            <circle cx="17" cy="17" r="3"/>
+            <circle cx="7" cy="7" r="3"/>
           </svg>
         </span>
         <span class="theme-btn-text">设置</span>
@@ -570,56 +572,96 @@
 </div>
 
 <div class="settings-pop theme-pop" id="settingsPop" hidden role="dialog" aria-label="设置">
-  <p class="theme-title">设置</p>
-  <label class="settings-row" for="settingClosePrompt">
-    <span class="settings-copy">
-      <strong>关闭窗口时确认</strong>
-      <small>关闭前可选择最小化到托盘或直接退出</small>
+  <div class="settings-head">
+    <span class="settings-head-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 17H5"/>
+        <path d="M19 7h-9"/>
+        <circle cx="17" cy="17" r="3"/>
+        <circle cx="7" cy="7" r="3"/>
+      </svg>
     </span>
-    <input type="checkbox" class="settings-checkbox" id="settingClosePrompt" checked>
-    <span class="settings-switch" aria-hidden="true"><span></span></span>
-  </label>
-  <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
-
-  <div class="settings-divider" aria-hidden="true"></div>
-
-  <div class="sound-settings">
-    <label class="settings-row" for="settingSoundEnabled">
-      <span class="settings-copy">
-        <strong>任务完成音效</strong>
-        <small>完成计划时播放，给自己一点正反馈</small>
-      </span>
-      <input type="checkbox" class="settings-checkbox" id="settingSoundEnabled" checked>
-      <span class="settings-switch" aria-hidden="true"><span></span></span>
-    </label>
-
-    <div class="sound-presets" id="soundPresets" role="radiogroup" aria-label="音色">
-      <button type="button" class="sound-preset" data-sound-preset="chime"
-              role="radio" aria-checked="true">风铃</button>
-      <button type="button" class="sound-preset" data-sound-preset="wood"
-              role="radio" aria-checked="false">木琴</button>
-      <button type="button" class="sound-preset" data-sound-preset="star"
-              role="radio" aria-checked="false">星光</button>
-    </div>
-
-    <label class="sound-volume" for="settingSoundVolume">
-      <span>音量</span>
-      <input type="range" id="settingSoundVolume" min="0" max="100" step="1" value="60">
-      <span class="sound-volume-value" id="settingsSoundVolumeText">60%</span>
-    </label>
-
-    <div class="sound-actions">
-      <button type="button" class="btn btn-ghost btn-sm sound-preview" id="btnPreviewSound">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/>
-          <path d="M15 9.3a4 4 0 0 1 0 5.4M17.7 6.6a8 8 0 0 1 0 10.8"/>
-        </svg>
-        <span>试听</span>
-      </button>
-      <p class="settings-hint sound-hint" id="settingsSoundHint">当前：完成计划时播放「风铃」，音量 60%。</p>
+    <div class="settings-head-copy">
+      <h2>设置</h2>
+      <p>偏好只保存在这台电脑</p>
     </div>
   </div>
+
+  <section class="settings-section" aria-labelledby="settingsWindowTitle">
+    <div class="settings-section-head">
+      <h3 id="settingsWindowTitle">启动与窗口</h3>
+    </div>
+    <div class="settings-item">
+      <label class="settings-row" for="settingStartupEnabled">
+        <span class="settings-copy">
+          <strong>开机自启</strong>
+          <small>登录 Windows 后在托盘静默启动</small>
+        </span>
+        <input type="checkbox" class="settings-checkbox" id="settingStartupEnabled"
+               aria-describedby="settingsStartupHint" disabled>
+        <span class="settings-switch" aria-hidden="true"><span></span></span>
+      </label>
+      <p class="settings-hint" id="settingsStartupHint">当前：正在读取开机启动状态。</p>
+    </div>
+    <div class="settings-item">
+      <label class="settings-row" for="settingClosePrompt">
+        <span class="settings-copy">
+          <strong>关闭窗口时确认</strong>
+          <small>关闭前可选择最小化到托盘或直接退出</small>
+        </span>
+        <input type="checkbox" class="settings-checkbox" id="settingClosePrompt" checked
+               aria-describedby="settingsCloseHint">
+        <span class="settings-switch" aria-hidden="true"><span></span></span>
+      </label>
+      <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
+    </div>
+  </section>
+
+  <section class="settings-section" aria-labelledby="settingsSoundTitle">
+    <div class="settings-section-head">
+      <h3 id="settingsSoundTitle">任务完成音效</h3>
+    </div>
+    <div class="settings-item">
+      <label class="settings-row" for="settingSoundEnabled">
+        <span class="settings-copy">
+          <strong>完成计划时播放</strong>
+          <small>播放轻提示音，给自己一点正反馈</small>
+        </span>
+        <input type="checkbox" class="settings-checkbox" id="settingSoundEnabled" checked
+               aria-describedby="settingsSoundHint">
+        <span class="settings-switch" aria-hidden="true"><span></span></span>
+      </label>
+    </div>
+
+    <div class="sound-settings">
+      <div class="sound-presets" id="soundPresets" role="radiogroup" aria-label="音色">
+        <button type="button" class="sound-preset" data-sound-preset="chime"
+                role="radio" aria-checked="true">风铃</button>
+        <button type="button" class="sound-preset" data-sound-preset="wood"
+                role="radio" aria-checked="false">木琴</button>
+        <button type="button" class="sound-preset" data-sound-preset="star"
+                role="radio" aria-checked="false">星光</button>
+      </div>
+
+      <label class="sound-volume" for="settingSoundVolume">
+        <span>音量</span>
+        <input type="range" id="settingSoundVolume" min="0" max="100" step="1" value="60">
+        <span class="sound-volume-value" id="settingsSoundVolumeText">60%</span>
+      </label>
+
+      <div class="sound-actions">
+        <button type="button" class="btn btn-ghost btn-sm sound-preview" id="btnPreviewSound">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/>
+            <path d="M15 9.3a4 4 0 0 1 0 5.4M17.7 6.6a8 8 0 0 1 0 10.8"/>
+          </svg>
+          <span>试听</span>
+        </button>
+        <p class="settings-hint sound-hint" id="settingsSoundHint">当前：完成计划时播放「风铃」，音量 60%。</p>
+      </div>
+    </div>
+  </section>
 </div>
 
 <div class="modal" id="closeConfirmModal" hidden>

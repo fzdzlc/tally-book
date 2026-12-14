@@ -1,6 +1,6 @@
 {
   "name": "tally-book",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "private": true,
   "description": "小账本：本地记账与日常计划工具",
   "homepage": "https://github.com/fzdzlc/tally-book",
@@ -59,6 +59,7 @@
       "桌面端/数据目录.js",
       "桌面端/账本存储.js",
       "桌面端/手机共用服务.js",
+      "桌面端/开机启动.js",
       "桌面端/图标.png",
       "桌面端/页面/小账本.html",
       "package.json"

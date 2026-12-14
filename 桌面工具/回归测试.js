@@ -7,6 +7,7 @@ var vm = require('vm');
 
 var STORE_KEY = 'xiaozhangben.v1';
 var SOUND_PREF_KEY = STORE_KEY + '_sound';
+var startupModule = require(path.join(__dirname, '..', '桌面端', '开机启动.js'));
 var source = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '资源', '脚本.js'), 'utf8');
 source = source.replace(/\}\)\(\);\s*$/, [
   '  globalThis.__test = {',
@@ -635,10 +636,82 @@ test('三种内置音色均可生成提示音', function () {
   assert.strictEqual(app.audio.contexts, 1, '多次播放应复用同一个音频上下文');
 });
 
+test('开发版不写入系统开机启动项', function () {
+  var calls = [];
+  var service = startupModule.createStartupService({
+    app: {
+      getLoginItemSettings: function () { calls.push('get'); return {}; },
+      setLoginItemSettings: function () { calls.push('set'); }
+    },
+    platform: 'win32',
+    isPackaged: false,
+    execPath: 'C:\\Apps\\小账本.exe'
+  });
+  assert.deepStrictEqual(service.getState(), { supported: false, enabled: false, blocked: false });
+  assert.throws(function () { service.setEnabled(true); }, function (error) {
+    return error.code === 'UNSUPPORTED';
+  });
+  assert.deepStrictEqual(calls, [], '开发版不应访问系统启动项');
+});
+
+test('安装版开机启动写入隐藏启动参数并同步开关状态', function () {
+  var state = { openAtLogin: false, executableWillLaunchAtLogin: false };
+  var writes = [];
+  var service = startupModule.createStartupService({
+    app: {
+      getLoginItemSettings: function () {
+        return {
+          openAtLogin: state.openAtLogin,
+          executableWillLaunchAtLogin: state.executableWillLaunchAtLogin
+        };
+      },
+      setLoginItemSettings: function (settings) {
+        writes.push(settings);
+        state.openAtLogin = settings.openAtLogin === true;
+        state.executableWillLaunchAtLogin = state.openAtLogin && settings.enabled === true;
+      }
+    },
+    platform: 'win32',
+    isPackaged: true,
+    execPath: 'C:\\Apps\\小账本.exe'
+  });
+
+  assert.deepStrictEqual(service.getState(), { supported: true, enabled: false, blocked: false });
+  assert.deepStrictEqual(service.setEnabled(true), { supported: true, enabled: true, blocked: false });
+  assert.strictEqual(writes[0].path, 'C:\\Apps\\小账本.exe');
+  assert.deepStrictEqual(writes[0].args, ['--startup']);
+  assert.strictEqual(writes[0].name, '小账本');
+  assert.strictEqual(writes[0].enabled, true);
+
+  assert.deepStrictEqual(service.setEnabled(false), { supported: true, enabled: false, blocked: false });
+  assert.strictEqual(writes[1].openAtLogin, false);
+  assert.strictEqual(writes[1].enabled, false);
+});
+
+test('Windows 禁用启动项时报告 blocked 且启用失败会报错', function () {
+  var service = startupModule.createStartupService({
+    app: {
+      getLoginItemSettings: function () {
+        return { openAtLogin: true, executableWillLaunchAtLogin: false };
+      },
+      setLoginItemSettings: function () {}
+    },
+    platform: 'win32',
+    isPackaged: true,
+    execPath: 'C:\\Apps\\小账本.exe'
+  });
+
+  assert.deepStrictEqual(service.getState(), { supported: true, enabled: false, blocked: true });
+  assert.throws(function () { service.setEnabled(true); }, function (error) {
+    return error.code === 'BLOCKED';
+  });
+});
+
 test('桌面关闭确认界面、设置入口与主进程握手完整', function () {
   var html = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '页面.html'), 'utf8');
   var main = fs.readFileSync(path.join(__dirname, '..', '桌面端', '主进程.js'), 'utf8');
   var preload = fs.readFileSync(path.join(__dirname, '..', '桌面端', '预加载.js'), 'utf8');
+  var pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 
   assert.ok(html.indexOf('id="btnSettings"') !== -1);
   assert.ok(html.indexOf('id="sidebarDataLabel"') === -1);
@@ -653,12 +726,21 @@ test('桌面关闭确认界面、设置入口与主进程握手完整', function
   assert.ok(html.indexOf('id="soundPresets"') !== -1);
   assert.ok(html.indexOf('id="settingSoundVolume"') !== -1);
   assert.ok(html.indexOf('id="btnPreviewSound"') !== -1);
+  assert.ok(html.indexOf('id="settingStartupEnabled"') !== -1);
+  assert.ok(html.indexOf('id="settingsStartupHint"') !== -1);
   assert.ok(html.indexOf('id="planProgressView"') !== -1);
   assert.ok(source.indexOf('playCompletionSound') !== -1);
+  assert.ok(source.indexOf('getStartupState') !== -1);
   assert.ok(main.indexOf("'desktop:close-requested'") !== -1);
   assert.ok(main.indexOf("'desktop:window-to-tray'") !== -1);
+  assert.ok(main.indexOf("'desktop:get-startup-state'") !== -1);
+  assert.ok(main.indexOf("'desktop:set-startup-enabled'") !== -1);
+  assert.ok(main.indexOf('isStartupLaunch') !== -1);
   assert.ok(main.indexOf("new Tray(") !== -1);
   assert.ok(preload.indexOf('onCloseRequested') !== -1);
+  assert.ok(preload.indexOf('getStartupState') !== -1);
+  assert.ok(preload.indexOf('setStartupEnabled') !== -1);
+  assert.ok(pkg.build.files.indexOf('桌面端/开机启动.js') !== -1, '安装包必须包含开机启动模块');
 });
 
 test('生成 HTML 中转义记录 ID 且包含导入预览', function () {
@@ -674,6 +756,8 @@ test('生成 HTML 中转义记录 ID 且包含导入预览', function () {
   assert.ok(dist.indexOf('新增计划') >= 0);
   assert.ok(dist.indexOf('id="settingSoundEnabled"') >= 0);
   assert.ok(dist.indexOf('id="btnPreviewSound"') >= 0);
+  assert.ok(dist.indexOf('id="settingStartupEnabled"') >= 0);
+  assert.ok(dist.indexOf('id="settingsStartupHint"') >= 0);
 });
 
 test('手机版版本号与桌面版保持一致', function () {

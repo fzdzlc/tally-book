@@ -1168,6 +1168,8 @@
     el.btnSettings = $('#btnSettings');
     el.appVersion = $('#appVersion');
     el.settingsPop = $('#settingsPop');
+    el.settingStartupEnabled = $('#settingStartupEnabled');
+    el.settingsStartupHint = $('#settingsStartupHint');
     el.settingClosePrompt = $('#settingClosePrompt');
     el.settingsCloseHint = $('#settingsCloseHint');
     el.settingSoundEnabled = $('#settingSoundEnabled');
@@ -4920,6 +4922,8 @@
   var closeFocusBefore = null;
   var soundPreference = { enabled: true, preset: 'chime', volume: 60 };
   var soundContext = null;
+  var startupPreference = { supported: false, enabled: false, blocked: false };
+  var startupSaving = false;
 
   function loadClosePreference() {
     var pref = { prompt: true, action: 'exit' };
@@ -4958,6 +4962,100 @@
         ? '当前：关闭窗口时直接最小化到托盘。'
         : '当前：关闭窗口时直接退出。';
     }
+  }
+
+  function normalizeStartupState(state) {
+    return {
+      supported: !!state && state.supported === true,
+      enabled: !!state && state.enabled === true,
+      blocked: !!state && state.blocked === true
+    };
+  }
+
+  function syncStartupSettingUI(state, message) {
+    if (state) startupPreference = normalizeStartupState(state);
+    if (el.settingStartupEnabled) {
+      el.settingStartupEnabled.checked = startupPreference.enabled;
+      el.settingStartupEnabled.disabled = startupSaving || !startupPreference.supported;
+    }
+    if (!el.settingsStartupHint) return;
+    if (message) {
+      el.settingsStartupHint.textContent = message;
+      return;
+    }
+    if (!startupPreference.supported) {
+      el.settingsStartupHint.textContent = '当前：仅安装版支持开机自启。';
+    } else if (startupPreference.blocked) {
+      el.settingsStartupHint.textContent = '当前：Windows 已禁用此启动项，请到“设置 > 应用 > 启动”中允许。';
+    } else if (startupPreference.enabled) {
+      el.settingsStartupHint.textContent = '当前：登录 Windows 后会在托盘后台启动。';
+    } else {
+      el.settingsStartupHint.textContent = '当前：开机启动已关闭。';
+    }
+  }
+
+  function refreshStartupState() {
+    if (!desktopBridge || typeof desktopBridge.getStartupState !== 'function') {
+      startupSaving = false;
+      syncStartupSettingUI({ supported: false, enabled: false, blocked: false });
+      return Promise.resolve();
+    }
+    if (startupSaving) return Promise.resolve();
+    return Promise.resolve(desktopBridge.getStartupState()).then(function (state) {
+      startupSaving = false;
+      syncStartupSettingUI(state);
+    }).catch(function (error) {
+      console.warn('开机启动状态读取失败', error);
+      startupSaving = false;
+      syncStartupSettingUI(
+        { supported: false, enabled: false, blocked: false },
+        '当前：无法读取开机启动状态。'
+      );
+    });
+  }
+
+  function startupErrorMessage(error) {
+    var message = String(error && error.message ? error.message : '');
+    if (message.indexOf('仅安装版') >= 0 || message.indexOf('UNSUPPORTED') >= 0) {
+      return '当前：仅安装版支持开机自启。';
+    }
+    if (message.indexOf('未能启用') >= 0 || message.indexOf('BLOCKED') >= 0) {
+      return '当前：Windows 已禁用此启动项，请到“设置 > 应用 > 启动”中允许。';
+    }
+    return '当前：修改失败，请稍后重试。';
+  }
+
+  function changeStartupEnabled(enabled) {
+    if (!desktopBridge || typeof desktopBridge.setStartupEnabled !== 'function' || startupSaving) {
+      syncStartupSettingUI();
+      return;
+    }
+    var previous = {
+      enabled: startupPreference.enabled,
+      blocked: startupPreference.blocked
+    };
+    startupPreference = {
+      supported: startupPreference.supported,
+      enabled: enabled === true,
+      blocked: false
+    };
+    startupSaving = true;
+    syncStartupSettingUI();
+    Promise.resolve(desktopBridge.setStartupEnabled(enabled === true)).then(function (state) {
+      startupSaving = false;
+      syncStartupSettingUI(state, enabled
+        ? '当前：已开启，登录 Windows 后会在托盘后台启动。'
+        : '当前：开机启动已关闭。');
+    }).catch(function (error) {
+      console.warn('开机启动设置失败', error);
+      startupSaving = false;
+      startupPreference = {
+        supported: startupPreference.supported,
+        enabled: previous.enabled,
+        blocked: previous.blocked
+      };
+      syncStartupSettingUI(null, startupErrorMessage(error));
+    });
   }
 
   function normalizeSoundPreference(raw) {
@@ -5102,7 +5200,7 @@
   function positionSettingsPop() {
     if (!el.settingsPop || !el.btnSettings) return;
     var rect = el.btnSettings.getBoundingClientRect();
-    var width = Math.min(318, window.innerWidth - 24);
+    var width = Math.min(360, window.innerWidth - 24);
     var left = Math.min(Math.max(12, rect.left), window.innerWidth - width - 12);
     var top = rect.bottom + 10;
     el.settingsPop.style.width = width + 'px';
@@ -5117,6 +5215,7 @@
     positionSettingsPop();
     el.settingsPop.hidden = false;
     el.btnSettings.setAttribute('aria-expanded', 'true');
+    refreshStartupState();
     if (el.settingClosePrompt) el.settingClosePrompt.focus();
   }
 
@@ -5213,6 +5312,7 @@
     soundPreference = loadSoundPreference();
     syncCloseSettingUI();
     syncSoundSettingUI();
+    refreshStartupState();
 
     if (el.btnSettings) {
       el.btnSettings.hidden = false;
@@ -5228,6 +5328,11 @@
     if (el.settingClosePrompt) {
       el.settingClosePrompt.addEventListener('change', function () {
         saveClosePreference(el.settingClosePrompt.checked, closePreference.action);
+      });
+    }
+    if (el.settingStartupEnabled) {
+      el.settingStartupEnabled.addEventListener('change', function () {
+        changeStartupEnabled(el.settingStartupEnabled.checked);
       });
     }
     if (el.settingSoundEnabled) {

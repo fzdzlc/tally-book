@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.6.0","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.6.1","platform":"android"};</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -9250,7 +9250,7 @@ html.is-dark .field select { color-scheme: dark; }
     if (!startupPreference.supported) {
       el.settingsStartupHint.textContent = '当前：仅安装版支持开机自启。';
     } else if (startupPreference.blocked) {
-      el.settingsStartupHint.textContent = '当前：Windows 已禁用此启动项，请到“设置 > 应用 > 启动”中允许。';
+      el.settingsStartupHint.textContent = '当前：Windows 曾禁用此启动项；打开开关会直接尝试恢复。';
     } else if (startupPreference.enabled) {
       el.settingsStartupHint.textContent = '当前：登录 Windows 后会在托盘后台启动。';
     } else {
@@ -9284,7 +9284,7 @@ html.is-dark .field select { color-scheme: dark; }
       return '当前：仅安装版支持开机自启。';
     }
     if (message.indexOf('未能启用') >= 0 || message.indexOf('BLOCKED') >= 0) {
-      return '当前：Windows 已禁用此启动项，请到“设置 > 应用 > 启动”中允许。';
+      return '当前：未能开启开机自启，请重试；若持续失败，请检查安全软件或系统策略。';
     }
     return '当前：修改失败，请稍后重试。';
   }

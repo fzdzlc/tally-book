@@ -636,8 +636,30 @@ test('三种内置音色均可生成提示音', function () {
   assert.strictEqual(app.audio.contexts, 1, '多次播放应复用同一个音频上下文');
 });
 
+function createApprovalStore(initialState) {
+  return {
+    state: initialState || 'missing',
+    calls: [],
+    failEnable: false,
+    read: function () {
+      this.calls.push('read');
+      return this.state;
+    },
+    enable: function () {
+      this.calls.push('enable');
+      if (this.failEnable) throw new Error('模拟写入失败');
+      this.state = 'enabled';
+    },
+    clear: function () {
+      this.calls.push('clear');
+      this.state = 'missing';
+    }
+  };
+}
+
 test('开发版不写入系统开机启动项', function () {
   var calls = [];
+  var approval = createApprovalStore('missing');
   var service = startupModule.createStartupService({
     app: {
       getLoginItemSettings: function () { calls.push('get'); return {}; },
@@ -645,18 +667,21 @@ test('开发版不写入系统开机启动项', function () {
     },
     platform: 'win32',
     isPackaged: false,
-    execPath: 'C:\\Apps\\小账本.exe'
+    execPath: 'C:\\Apps\\小账本.exe',
+    approvalStore: approval
   });
   assert.deepStrictEqual(service.getState(), { supported: false, enabled: false, blocked: false });
   assert.throws(function () { service.setEnabled(true); }, function (error) {
     return error.code === 'UNSUPPORTED';
   });
   assert.deepStrictEqual(calls, [], '开发版不应访问系统启动项');
+  assert.deepStrictEqual(approval.calls, [], '开发版不应访问启动审批标记');
 });
 
 test('安装版开机启动写入隐藏启动参数并同步开关状态', function () {
   var state = { openAtLogin: false, executableWillLaunchAtLogin: false };
   var writes = [];
+  var approval = createApprovalStore('missing');
   var service = startupModule.createStartupService({
     app: {
       getLoginItemSettings: function () {
@@ -673,7 +698,8 @@ test('安装版开机启动写入隐藏启动参数并同步开关状态', funct
     },
     platform: 'win32',
     isPackaged: true,
-    execPath: 'C:\\Apps\\小账本.exe'
+    execPath: 'C:\\Apps\\小账本.exe',
+    approvalStore: approval
   });
 
   assert.deepStrictEqual(service.getState(), { supported: true, enabled: false, blocked: false });
@@ -682,13 +708,16 @@ test('安装版开机启动写入隐藏启动参数并同步开关状态', funct
   assert.deepStrictEqual(writes[0].args, ['--startup']);
   assert.strictEqual(writes[0].name, '小账本');
   assert.strictEqual(writes[0].enabled, true);
+  assert.ok(approval.calls.indexOf('enable') !== -1, '缺少审批值时应写入启用标记');
 
   assert.deepStrictEqual(service.setEnabled(false), { supported: true, enabled: false, blocked: false });
   assert.strictEqual(writes[1].openAtLogin, false);
   assert.strictEqual(writes[1].enabled, false);
+  assert.ok(approval.calls.indexOf('clear') !== -1, '关闭时应清理审批标记');
 });
 
-test('Windows 禁用启动项时报告 blocked 且启用失败会报错', function () {
+test('启动项已存在但审批值缺失时视为已启用', function () {
+  var approval = createApprovalStore('missing');
   var service = startupModule.createStartupService({
     app: {
       getLoginItemSettings: function () {
@@ -698,13 +727,97 @@ test('Windows 禁用启动项时报告 blocked 且启用失败会报错', functi
     },
     platform: 'win32',
     isPackaged: true,
-    execPath: 'C:\\Apps\\小账本.exe'
+    execPath: 'C:\\Apps\\小账本.exe',
+    approvalStore: approval
+  });
+
+  assert.deepStrictEqual(service.getState(), { supported: true, enabled: true, blocked: false });
+});
+
+test('启动列表已登记但 openAtLogin 未识别参数时仍视为已启用', function () {
+  var approval = createApprovalStore('enabled');
+  var service = startupModule.createStartupService({
+    app: {
+      getLoginItemSettings: function () {
+        return {
+          openAtLogin: false,
+          executableWillLaunchAtLogin: true,
+          launchItems: [{
+            name: '小账本',
+            path: 'C:\\Apps\\小账本.exe',
+            args: [],
+            enabled: true,
+            scope: 'user'
+          }]
+        };
+      },
+      setLoginItemSettings: function () {}
+    },
+    platform: 'win32',
+    isPackaged: true,
+    execPath: 'C:\\Apps\\小账本.exe',
+    approvalStore: approval
+  });
+
+  assert.deepStrictEqual(service.getState(), { supported: true, enabled: true, blocked: false });
+});
+
+test('Windows 禁用启动项时打开开关会直接恢复', function () {
+  var approval = createApprovalStore('disabled');
+  var settings = { openAtLogin: true, executableWillLaunchAtLogin: false };
+  var service = startupModule.createStartupService({
+    app: {
+      getLoginItemSettings: function () {
+        return {
+          openAtLogin: settings.openAtLogin,
+          executableWillLaunchAtLogin: settings.executableWillLaunchAtLogin
+        };
+      },
+      setLoginItemSettings: function (next) {
+        settings.openAtLogin = next.openAtLogin === true;
+        settings.executableWillLaunchAtLogin = settings.openAtLogin && next.enabled === true;
+      }
+    },
+    platform: 'win32',
+    isPackaged: true,
+    execPath: 'C:\\Apps\\小账本.exe',
+    approvalStore: approval
+  });
+
+  assert.deepStrictEqual(service.getState(), { supported: true, enabled: false, blocked: true });
+  assert.deepStrictEqual(service.setEnabled(true), { supported: true, enabled: true, blocked: false });
+  assert.strictEqual(approval.state, 'enabled');
+  assert.ok(approval.calls.indexOf('enable') !== -1);
+});
+
+test('Windows 阻止恢复启动项时返回 BLOCKED', function () {
+  var approval = createApprovalStore('disabled');
+  approval.failEnable = true;
+  var service = startupModule.createStartupService({
+    app: {
+      getLoginItemSettings: function () {
+        return { openAtLogin: true, executableWillLaunchAtLogin: false };
+      },
+      setLoginItemSettings: function () {}
+    },
+    platform: 'win32',
+    isPackaged: true,
+    execPath: 'C:\\Apps\\小账本.exe',
+    approvalStore: approval
   });
 
   assert.deepStrictEqual(service.getState(), { supported: true, enabled: false, blocked: true });
   assert.throws(function () { service.setEnabled(true); }, function (error) {
     return error.code === 'BLOCKED';
   });
+});
+
+test('Windows 启动审批值可区分启用、禁用、缺失和编码', function () {
+  var parse = startupModule.parseStartupApprovalOutput;
+  assert.strictEqual(parse('小账本    REG_BINARY    020000000000000000000000'), 'enabled');
+  assert.strictEqual(parse('小账本    REG_BINARY    030000001122334455667788'), 'disabled');
+  assert.strictEqual(parse('错误: 系统找不到指定的注册表项或值。'), 'missing');
+  assert.strictEqual(parse(Buffer.from('小账本    REG_BINARY    030000001122', 'utf16le')), 'disabled');
 });
 
 test('桌面关闭确认界面、设置入口与主进程握手完整', function () {
@@ -731,6 +844,8 @@ test('桌面关闭确认界面、设置入口与主进程握手完整', function
   assert.ok(html.indexOf('id="planProgressView"') !== -1);
   assert.ok(source.indexOf('playCompletionSound') !== -1);
   assert.ok(source.indexOf('getStartupState') !== -1);
+  assert.ok(source.indexOf('打开开关会直接尝试恢复') !== -1);
+  assert.ok(source.indexOf('请到“设置 > 应用 > 启动”中允许') === -1);
   assert.ok(main.indexOf("'desktop:close-requested'") !== -1);
   assert.ok(main.indexOf("'desktop:window-to-tray'") !== -1);
   assert.ok(main.indexOf("'desktop:get-startup-state'") !== -1);

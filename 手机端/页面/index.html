@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.6.2","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.6.3","platform":"android"};</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -1415,119 +1415,284 @@ html.is-mobile-app .topbar {
 }
 .plan-progress-title:focus { outline: none; }
 .plan-progress-card { padding-bottom: 18px; }
-.plan-progress-head { margin-bottom: 4px; }
+.plan-progress-head { margin-bottom: var(--sp-2); }
+.plan-progress-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-top: var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.progress-summary-count {
+  color: var(--text-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.progress-summary-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  white-space: nowrap;
+}
+.progress-summary-meta::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
 .progress-chain {
   position: relative;
   margin: 0;
-  padding: 6px 0 0;
+  padding: var(--sp-2) 0 0;
   list-style: none;
 }
-.progress-chain::before {
-  content: "";
-  position: absolute;
-  left: 10px;
-  top: 20px;
-  bottom: 24px;
-  width: 2px;
-  border-radius: 2px;
-  background: linear-gradient(to bottom,
-    color-mix(in srgb, var(--brand) 55%, var(--line)),
-    var(--line));
-}
 .progress-chain.is-empty::before { display: none; }
-.progress-item,
-.progress-add {
+.progress-item {
   position: relative;
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 32px minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
-  padding: 10px 0;
+  gap: var(--sp-3);
+  padding: 0 0 var(--sp-3);
 }
-.progress-dot {
+.progress-item::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--brand) 50%, var(--line));
+}
+.progress-item:first-child.is-past::before {
+  background: linear-gradient(to bottom,
+    transparent 0 22px,
+    color-mix(in srgb, var(--brand) 50%, var(--line)) 22px 100%);
+}
+.progress-item.is-latest::before {
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--brand) 50%, var(--line)) 0 22px,
+    var(--line) 22px 100%);
+}
+.progress-item:first-child.is-latest::before {
+  background: linear-gradient(to bottom, transparent 0 22px, var(--line) 22px 100%);
+}
+.progress-rail {
   position: relative;
   z-index: 1;
-  display: block;
-  width: 11px;
-  height: 11px;
-  margin: 7px 0 0 5px;
-  border-radius: 50%;
-  background: var(--brand);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 12%, transparent);
+  display: flex;
+  justify-content: center;
 }
-.progress-body { min-width: 0; }
-.progress-text {
-  font-size: var(--fs-base);
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+.progress-node {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: var(--sp-2);
+  border: 1px solid color-mix(in srgb, var(--brand) 34%, var(--line));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--brand-soft) 72%, var(--panel));
+  color: var(--brand-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--panel) 38%, transparent);
+}
+.progress-item.is-latest .progress-node {
+  border-color: color-mix(in srgb, var(--brand) 64%, transparent);
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand) 16%, transparent),
+    0 8px 20px -12px color-mix(in srgb, var(--brand) 62%, transparent);
+}
+.progress-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--panel) 26%, transparent);
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+.progress-item.is-latest .progress-card {
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--line));
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--brand-soft) 58%, transparent),
+    color-mix(in srgb, var(--panel) 32%, transparent));
+  box-shadow: 0 14px 30px -26px color-mix(in srgb, var(--brand) 46%, transparent);
+}
+.progress-card-meta {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+.progress-step-label {
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.progress-item.is-latest .progress-step-label { color: var(--brand-ink); }
+.progress-latest-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
 }
 .progress-time {
-  display: block;
-  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--fill) 58%, transparent);
   color: var(--muted);
   font-size: var(--fs-2xs);
   font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  white-space: nowrap;
 }
+.progress-item.is-latest .progress-time {
+  background: color-mix(in srgb, var(--brand-soft) 72%, transparent);
+  color: var(--brand-ink);
+}
+.progress-text {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-base);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.progress-item.is-past .progress-text { color: var(--text-2); }
 .progress-delete {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: start;
   display: inline-grid;
   place-items: center;
   width: 30px;
   height: 30px;
-  margin-top: -2px;
+  margin: 0;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-pill);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  opacity: 1;
   transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
-    color var(--dur) var(--ease);
+    color var(--dur) var(--ease), opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
 .progress-delete:hover {
   border-color: color-mix(in srgb, var(--danger) 20%, var(--line));
   background: var(--danger-soft);
   color: var(--danger);
 }
+.progress-delete:active { transform: scale(.92); }
+@media (min-width: 721px) and (hover: hover) and (pointer: fine) {
+  .progress-delete { opacity: 0; }
+  .progress-item:hover .progress-delete,
+  .progress-item:focus-within .progress-delete {
+    opacity: 1;
+  }
+}
 .progress-empty {
-  margin: 10px 0 2px 34px;
-  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 96px;
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-5) var(--sp-4);
   border: 1px dashed var(--line-strong);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--panel) 22%, transparent);
   color: var(--muted);
   font-size: var(--fs-xs);
-  line-height: 1.65;
+  line-height: 1.7;
+  text-align: center;
 }
 .progress-add {
-  align-items: center;
-  padding-top: 12px;
-  padding-bottom: 2px;
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
 }
-.progress-dot-add {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin: 0;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1;
-  box-shadow: none;
+.progress-chain.is-empty .progress-add {
+  margin-top: 0;
+  padding-top: var(--sp-3);
+  border-top: 0;
 }
 .progress-add-btn {
-  justify-self: start;
-  min-height: 36px;
-  padding: 6px 2px;
-  border: 0;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-2);
+  min-height: 44px;
+  padding: 0 var(--sp-4);
+  border: 1px dashed color-mix(in srgb, var(--brand) 30%, var(--line));
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--brand-soft) 32%, transparent);
   color: var(--brand-ink);
   font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
 }
-.progress-add-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.progress-add-btn:hover {
+  border-color: color-mix(in srgb, var(--brand) 48%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 56%, transparent);
+  transform: translateY(-1px);
+}
+.progress-add-btn:active { transform: translateY(0) scale(.99); }
+.progress-add-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+}
+@keyframes progressEntryIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes progressNodeIn {
+  0% { opacity: .35; transform: scale(.72); }
+  70% { transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.progress-item.is-entering .progress-card {
+  animation: progressEntryIn .3s var(--ease);
+}
+.progress-item.is-entering .progress-node {
+  animation: progressNodeIn .36s var(--ease);
+}
 .progress-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -3312,8 +3477,8 @@ html.is-dark .field select { color-scheme: dark; }
   .plan-progress-link { padding-left: 6px; }
   .plan-progress-title { font-size: var(--fs-lg); }
   .progress-delete { width: 44px; height: 44px; margin-top: -6px; }
-  .progress-empty { margin-left: 30px; }
-  .progress-add-btn { min-height: 44px; }
+  .progress-card { padding: var(--sp-3); }
+  .progress-add-btn { width: 100%; min-height: 44px; justify-content: center; }
   .progress-form { grid-template-columns: 1fr 1fr; }
   .progress-form input {
     grid-column: 1 / -1;
@@ -3976,7 +4141,7 @@ html.is-dark .field select { color-scheme: dark; }
         <div class="card-head plan-progress-head">
           <div>
             <h2 id="planProgressChainTitle">进度链</h2>
-            <p class="card-sub" id="planProgressSummary" aria-live="polite">还没有记录</p>
+            <div class="plan-progress-summary" id="planProgressSummary" aria-live="polite">还没有记录</div>
           </div>
         </div>
 
@@ -4478,6 +4643,7 @@ html.is-dark .field select { color-scheme: dark; }
   var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
   var activePlanProgressId = '';      // 当前打开进度链的计划 ID
   var planProgressFormOpen = false;   // 进度链的添加表单是否展开
+  var enteringPlanProgressId = '';    // 刚加入的记录，渲染时播放一次出现动效
   var lastSavedRaw = '';              // 本标签页最后一次读到/写入的原始存储串
   var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
   var bookLocked = false;             // 原始账本无法解析时禁止覆盖
@@ -7660,6 +7826,10 @@ html.is-dark .field select { color-scheme: dark; }
       text: clipPlanProgressText(text),
       createdAt: Date.now()
     };
+    enteringPlanProgressId = entry.id;
+    setTimeout(function () {
+      if (enteringPlanProgressId === entry.id) enteringPlanProgressId = '';
+    }, 800);
     var next = state.plans.map(function (item) {
       if (item.id !== planId) return item;
       return {
@@ -7718,24 +7888,45 @@ html.is-dark .field select { color-scheme: dark; }
     return base;
   }
 
-  function planProgressEntryMarkup(entry) {
+  function planProgressSummaryMarkup(entries) {
+    if (!entries.length) return '还没有记录';
+    var first = entries[0];
+    var latest = entries[entries.length - 1];
+    return '<span class="progress-summary-count">共 ' + entries.length + ' 条记录</span>' +
+      '<span class="progress-summary-meta">首次记录 ' +
+        escapeHTML(planProgressTimeLabel(first.createdAt)) + '</span>' +
+      '<span class="progress-summary-meta">最近更新 ' +
+        escapeHTML(planProgressTimeLabel(latest.createdAt)) + '</span>';
+  }
+
+  function planProgressEntryMarkup(entry, index, total) {
     var createdAt = new Date(entry.createdAt);
     var datetime = isFinite(createdAt.getTime()) ? createdAt.toISOString() : '';
-    return '<li class="progress-item" data-progress-id="' + escapeHTML(entry.id) + '">' +
-      '<span class="progress-dot" aria-hidden="true"></span>' +
-      '<div class="progress-body">' +
+    var latest = index === total - 1;
+    var stateClass = latest ? ' is-latest' : ' is-past';
+    if (entry.id === enteringPlanProgressId) stateClass += ' is-entering';
+    var step = index + 1;
+    return '<li class="progress-item' + stateClass + '" data-progress-id="' + escapeHTML(entry.id) + '">' +
+      '<span class="progress-rail" aria-hidden="true">' +
+        '<span class="progress-node">' + step + '</span>' +
+      '</span>' +
+      '<div class="progress-card">' +
+        '<div class="progress-card-meta">' +
+          '<span class="progress-step-label">第 ' + step + ' 步</span>' +
+          (latest ? '<span class="progress-latest-badge">最新进度</span>' : '') +
+          '<time class="progress-time" datetime="' + datetime + '">' +
+            escapeHTML(planProgressTimeLabel(entry.createdAt)) +
+          '</time>' +
+        '</div>' +
         '<p class="progress-text">' + escapeHTML(entry.text) + '</p>' +
-        '<time class="progress-time" datetime="' + datetime + '">' +
-          escapeHTML(planProgressTimeLabel(entry.createdAt)) +
-        '</time>' +
+        '<button type="button" class="progress-delete" data-progress-delete aria-label="' +
+          escapeHTML('删除进度：' + entry.text) + '">' +
+          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+            'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
+          '</svg>' +
+        '</button>' +
       '</div>' +
-      '<button type="button" class="progress-delete" data-progress-delete aria-label="' +
-        escapeHTML('删除进度：' + entry.text) + '">' +
-        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
-          'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-          '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
-        '</svg>' +
-      '</button>' +
     '</li>';
   }
 
@@ -7760,18 +7951,20 @@ html.is-dark .field select { color-scheme: dark; }
       el.planProgressStatus.className = 'plan-progress-status' + (plan.done ? ' is-done' : '');
     }
     if (el.planProgressSummary) {
-      el.planProgressSummary.textContent = entries.length
-        ? '共 ' + entries.length + ' 条记录'
-        : '还没有记录';
+      el.planProgressSummary.innerHTML = planProgressSummaryMarkup(entries);
     }
     if (el.planProgressChain) {
       var html = entries.length
-        ? entries.map(planProgressEntryMarkup).join('')
+        ? entries.map(function (entry, index) {
+            return planProgressEntryMarkup(entry, index, entries.length);
+          }).join('')
         : '<li class="progress-empty">还没有进度记录，点下面添加第一条。</li>';
       if (!planProgressFormOpen) {
         html += '<li class="progress-add">' +
-          '<span class="progress-dot progress-dot-add" aria-hidden="true">+</span>' +
-          '<button type="button" class="progress-add-btn" data-progress-add>添加进度</button>' +
+          '<button type="button" class="progress-add-btn" data-progress-add>' +
+            '<span class="progress-add-icon" aria-hidden="true">+</span>' +
+            '<span>添加进度</span>' +
+          '</button>' +
         '</li>';
       }
       el.planProgressChain.innerHTML = html;

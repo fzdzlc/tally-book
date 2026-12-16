@@ -471,13 +471,38 @@ async function main() {
         'items: document.querySelectorAll("#planProgressChain .progress-item").length,' +
         'text: document.querySelector("#planProgressChain .progress-text").textContent,' +
         'time: document.querySelector("#planProgressChain .progress-time").textContent,' +
-        'summary: document.querySelector("#planProgressSummary").textContent' +
+        'summary: document.querySelector("#planProgressSummary").textContent,' +
+        'step: document.querySelector("#planProgressChain .progress-step-label").textContent,' +
+        'latest: document.querySelector("#planProgressChain .progress-latest-badge").textContent,' +
+        'itemClass: document.querySelector("#planProgressChain .progress-item").className,' +
+        'entering: document.querySelector("#planProgressChain .progress-item").classList.contains("is-entering"),' +
+        'deleteOpacity: getComputedStyle(document.querySelector("#planProgressChain .progress-delete")).opacity,' +
+        'hoverMedia: matchMedia("(hover: hover) and (pointer: fine)").matches' +
       '};' +
     '})()');
     assert.strictEqual(progressUi.items, 1);
     assert.strictEqual(progressUi.text, '完成第一步');
     assert.ok(progressUi.time.length > 0);
     assert.ok(progressUi.summary.indexOf('1 条') >= 0);
+    assert.ok(progressUi.summary.indexOf('首次记录') >= 0);
+    assert.ok(progressUi.summary.indexOf('最近更新') >= 0);
+    assert.strictEqual(progressUi.step, '第 1 步');
+    assert.strictEqual(progressUi.latest, '最新进度');
+    assert.ok(progressUi.itemClass.indexOf('is-latest') >= 0);
+    assert.strictEqual(progressUi.entering, true);
+    if (progressUi.hoverMedia) assert.strictEqual(progressUi.deleteOpacity, '0');
+    await evaluate('document.querySelector("#planProgressChain .progress-delete").focus()');
+    await delay(300);
+    var progressDeleteFocus = await evaluate('(function () {' +
+      'var del = document.querySelector("#planProgressChain .progress-delete");' +
+      'return {' +
+        'focused: document.activeElement === del,' +
+        'opacity: getComputedStyle(del).opacity' +
+      '};' +
+    '})()');
+    assert.strictEqual(progressDeleteFocus.focused, true);
+    assert.strictEqual(progressDeleteFocus.opacity, '1');
+    await evaluate('document.activeElement.blur()');
 
     await evaluate('document.querySelector("#planProgressChain [data-progress-add]").click()');
     await evaluate('(function () {' +
@@ -488,6 +513,20 @@ async function main() {
     progressPlan = planData.plans.filter(function (plan) { return plan.text === '第二件事'; })[0];
     assert.strictEqual(progressPlan.progress.map(function (entry) { return entry.text; }).join('|'),
       '完成第一步|完成第二步');
+    var progressHierarchy = await evaluate('(function () {' +
+      'var items = Array.prototype.slice.call(document.querySelectorAll("#planProgressChain .progress-item"));' +
+      'return {' +
+        'steps: items.map(function (item) { return item.querySelector(".progress-step-label").textContent; }),' +
+        'classes: items.map(function (item) { return item.className; }),' +
+        'latestCount: document.querySelectorAll("#planProgressChain .progress-latest-badge").length,' +
+        'summary: document.querySelector("#planProgressSummary").textContent' +
+      '};' +
+    '})()');
+    assert.deepStrictEqual(progressHierarchy.steps, ['第 1 步', '第 2 步']);
+    assert.ok(progressHierarchy.classes[0].indexOf('is-past') >= 0);
+    assert.ok(progressHierarchy.classes[1].indexOf('is-latest') >= 0);
+    assert.strictEqual(progressHierarchy.latestCount, 1);
+    assert.ok(progressHierarchy.summary.indexOf('共 2 条记录') >= 0);
 
     await evaluate('document.querySelector("#btnPlanProgressBack").click()');
     var progressBack = await evaluate('(function () {' +
@@ -556,15 +595,25 @@ async function main() {
 
     var doneTextClick = await evaluate('(function () {' +
       'var row = document.querySelector("#donePlanList .plan-item.is-done");' +
+      'var probe = document.createElement("span");' +
+      'probe.style.color = "var(--brand)";' +
+      'document.body.appendChild(probe);' +
+      'var brandColor = getComputedStyle(probe).color;' +
+      'probe.remove();' +
       'var before = localStorage.getItem(' + KEY_JSON + ');' +
       'row.querySelector(".plan-text").click();' +
+      'var items = Array.prototype.slice.call(document.querySelectorAll("#planProgressChain .progress-item"));' +
+      'var last = items[items.length - 1];' +
       'return {' +
         'same: localStorage.getItem(' + KEY_JSON + ') === before,' +
         'checked: row.querySelector("[data-plan-toggle]").checked,' +
         'progressVisible: !document.querySelector("#planProgressView").hidden,' +
         'title: document.querySelector("#planProgressTitle").textContent,' +
         'status: document.querySelector("#planProgressStatus").textContent,' +
-        'items: document.querySelectorAll("#planProgressChain .progress-item").length' +
+        'items: document.querySelectorAll("#planProgressChain .progress-item").length,' +
+        'lastClass: last.className,' +
+        'doneNodeColor: getComputedStyle(last.querySelector(".progress-node")).backgroundColor,' +
+        'brandColor: brandColor' +
       '};' +
     '})()');
     assert.strictEqual(doneTextClick.same, true);
@@ -573,6 +622,8 @@ async function main() {
     assert.strictEqual(doneTextClick.title, '第二件事');
     assert.strictEqual(doneTextClick.status, '已完成');
     assert.strictEqual(doneTextClick.items, 2);
+    assert.ok(doneTextClick.lastClass.indexOf('is-done') < 0);
+    assert.strictEqual(doneTextClick.doneNodeColor, doneTextClick.brandColor);
 
     await evaluate('document.querySelector("#planProgressChain .progress-delete").click()');
     await waitActionConfirm();
@@ -1050,7 +1101,17 @@ async function main() {
         'backHeight: Math.round(document.querySelector("#btnPlanProgressBack").getBoundingClientRect().height),' +
         'addHeight: Math.round(document.querySelector("#planProgressChain [data-progress-add]").getBoundingClientRect().height),' +
         'deleteWidth: Math.round(document.querySelector("#planProgressChain .progress-delete").getBoundingClientRect().width),' +
-        'formHidden: document.querySelector("#planProgressForm").hidden' +
+        'deleteHeight: Math.round(document.querySelector("#planProgressChain .progress-delete").getBoundingClientRect().height),' +
+        'deleteOpacity: getComputedStyle(document.querySelector("#planProgressChain .progress-delete")).opacity,' +
+        'formHidden: document.querySelector("#planProgressForm").hidden,' +
+        'textWrapped: (function () {' +
+          'var text = document.querySelector("#planProgressChain .progress-text");' +
+          'var original = text.textContent;' +
+          'text.textContent = new Array(60).join("很长的进度文字");' +
+          'var wrapped = text.scrollWidth <= text.clientWidth + 1;' +
+          'text.textContent = original;' +
+          'return wrapped;' +
+        '})()' +
       '};' +
     '})()');
     assert.strictEqual(mobileProgressLayout.visible, true);
@@ -1058,7 +1119,10 @@ async function main() {
     assert.ok(mobileProgressLayout.backHeight >= 44);
     assert.ok(mobileProgressLayout.addHeight >= 44);
     assert.strictEqual(mobileProgressLayout.deleteWidth, 44);
+    assert.strictEqual(mobileProgressLayout.deleteHeight, 44);
+    assert.strictEqual(mobileProgressLayout.deleteOpacity, '1');
     assert.strictEqual(mobileProgressLayout.formHidden, true);
+    assert.strictEqual(mobileProgressLayout.textWrapped, true);
     await evaluate('document.querySelector("#planProgressChain [data-progress-add]").click()');
     await assertNoOverflow('手机添加进度');
     var mobileProgressForm = await evaluate('(function () {' +

@@ -185,6 +185,7 @@
   var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
   var activePlanProgressId = '';      // 当前打开进度链的计划 ID
   var planProgressFormOpen = false;   // 进度链的添加表单是否展开
+  var enteringPlanProgressId = '';    // 刚加入的记录，渲染时播放一次出现动效
   var lastSavedRaw = '';              // 本标签页最后一次读到/写入的原始存储串
   var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
   var bookLocked = false;             // 原始账本无法解析时禁止覆盖
@@ -3367,6 +3368,10 @@
       text: clipPlanProgressText(text),
       createdAt: Date.now()
     };
+    enteringPlanProgressId = entry.id;
+    setTimeout(function () {
+      if (enteringPlanProgressId === entry.id) enteringPlanProgressId = '';
+    }, 800);
     var next = state.plans.map(function (item) {
       if (item.id !== planId) return item;
       return {
@@ -3425,24 +3430,45 @@
     return base;
   }
 
-  function planProgressEntryMarkup(entry) {
+  function planProgressSummaryMarkup(entries) {
+    if (!entries.length) return '还没有记录';
+    var first = entries[0];
+    var latest = entries[entries.length - 1];
+    return '<span class="progress-summary-count">共 ' + entries.length + ' 条记录</span>' +
+      '<span class="progress-summary-meta">首次记录 ' +
+        escapeHTML(planProgressTimeLabel(first.createdAt)) + '</span>' +
+      '<span class="progress-summary-meta">最近更新 ' +
+        escapeHTML(planProgressTimeLabel(latest.createdAt)) + '</span>';
+  }
+
+  function planProgressEntryMarkup(entry, index, total) {
     var createdAt = new Date(entry.createdAt);
     var datetime = isFinite(createdAt.getTime()) ? createdAt.toISOString() : '';
-    return '<li class="progress-item" data-progress-id="' + escapeHTML(entry.id) + '">' +
-      '<span class="progress-dot" aria-hidden="true"></span>' +
-      '<div class="progress-body">' +
+    var latest = index === total - 1;
+    var stateClass = latest ? ' is-latest' : ' is-past';
+    if (entry.id === enteringPlanProgressId) stateClass += ' is-entering';
+    var step = index + 1;
+    return '<li class="progress-item' + stateClass + '" data-progress-id="' + escapeHTML(entry.id) + '">' +
+      '<span class="progress-rail" aria-hidden="true">' +
+        '<span class="progress-node">' + step + '</span>' +
+      '</span>' +
+      '<div class="progress-card">' +
+        '<div class="progress-card-meta">' +
+          '<span class="progress-step-label">第 ' + step + ' 步</span>' +
+          (latest ? '<span class="progress-latest-badge">最新进度</span>' : '') +
+          '<time class="progress-time" datetime="' + datetime + '">' +
+            escapeHTML(planProgressTimeLabel(entry.createdAt)) +
+          '</time>' +
+        '</div>' +
         '<p class="progress-text">' + escapeHTML(entry.text) + '</p>' +
-        '<time class="progress-time" datetime="' + datetime + '">' +
-          escapeHTML(planProgressTimeLabel(entry.createdAt)) +
-        '</time>' +
+        '<button type="button" class="progress-delete" data-progress-delete aria-label="' +
+          escapeHTML('删除进度：' + entry.text) + '">' +
+          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+            'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
+          '</svg>' +
+        '</button>' +
       '</div>' +
-      '<button type="button" class="progress-delete" data-progress-delete aria-label="' +
-        escapeHTML('删除进度：' + entry.text) + '">' +
-        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
-          'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-          '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
-        '</svg>' +
-      '</button>' +
     '</li>';
   }
 
@@ -3467,18 +3493,20 @@
       el.planProgressStatus.className = 'plan-progress-status' + (plan.done ? ' is-done' : '');
     }
     if (el.planProgressSummary) {
-      el.planProgressSummary.textContent = entries.length
-        ? '共 ' + entries.length + ' 条记录'
-        : '还没有记录';
+      el.planProgressSummary.innerHTML = planProgressSummaryMarkup(entries);
     }
     if (el.planProgressChain) {
       var html = entries.length
-        ? entries.map(planProgressEntryMarkup).join('')
+        ? entries.map(function (entry, index) {
+            return planProgressEntryMarkup(entry, index, entries.length);
+          }).join('')
         : '<li class="progress-empty">还没有进度记录，点下面添加第一条。</li>';
       if (!planProgressFormOpen) {
         html += '<li class="progress-add">' +
-          '<span class="progress-dot progress-dot-add" aria-hidden="true">+</span>' +
-          '<button type="button" class="progress-add-btn" data-progress-add>添加进度</button>' +
+          '<button type="button" class="progress-add-btn" data-progress-add>' +
+            '<span class="progress-add-icon" aria-hidden="true">+</span>' +
+            '<span>添加进度</span>' +
+          '</button>' +
         '</li>';
       }
       el.planProgressChain.innerHTML = html;

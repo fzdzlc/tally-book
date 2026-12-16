@@ -610,7 +610,7 @@ async function runSmokeTest(window) {
     if (secondBook.book.plans[0].text !== 'Windows 桌面冒烟测试') throw new Error('重启页面后计划未保留');
     if (secondPass.planText !== 'Windows 桌面冒烟测试') throw new Error('重启页面后计划未显示');
 
-    var shareState = await contents.executeJavaScript([
+    var shareUi = await contents.executeJavaScript([
       '(async function () {',
       '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
       '  var button = document.querySelector("#btnShare");',
@@ -626,14 +626,39 @@ async function runSmokeTest(window) {
       '    await wait(50);',
       '  }',
       '  if (enable) enable.click();',
-      '  for (var k = 0; k < 120; k++) {',
+      '  for (var k = 0; k < 160; k++) {',
       '    var result = await window.tallyDesktop.getShareState();',
-      '    if (result && result.ok && result.state && result.state.running && result.state.pairingCode) return result.state;',
+      '    var body = document.querySelector("#shareModalBody");',
+      '    var actions = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button"));',
+      '    var refresh = actions.filter(function (item) { return item.textContent === "刷新地址"; })[0];',
+      '    if (result && result.ok && result.state && result.state.running && result.state.pairingCode &&',
+      '        body && body.textContent.indexOf("推荐地址") >= 0 && refresh) {',
+      '      refresh.click();',
+      '      for (var r = 0; r < 80; r++) {',
+      '        await wait(50);',
+      '        var current = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).filter(function (item) {',
+      '          return item.textContent === "刷新地址";',
+      '        })[0];',
+      '        if (current && !current.disabled) break;',
+      '      }',
+      '      var finalState = await window.tallyDesktop.getShareState();',
+      '      return {',
+      '        state: finalState.state,',
+      '        body: document.querySelector("#shareModalBody").textContent,',
+      '        actions: Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).map(function (item) {',
+      '          return item.textContent;',
+      '        })',
+      '      };',
+      '    }',
       '    await wait(50);',
       '  }',
       '  throw new Error("手机共用未能开启");',
       '})()'
     ].join('\n'), true);
+    var shareState = shareUi.state;
+    if (shareUi.body.indexOf('校园网限制一号一设备时') < 0) throw new Error('手机共用弹窗缺少热点说明');
+    if (shareUi.actions.indexOf('刷新地址') < 0) throw new Error('手机共用弹窗缺少刷新地址入口');
+    if (shareUi.actions.indexOf('正在刷新…') >= 0) throw new Error('刷新地址后按钮未恢复');
 
     var pairResponse = await fetch('http://127.0.0.1:' + shareState.port + '/api/pair', {
       method: 'POST',

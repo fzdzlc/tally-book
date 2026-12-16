@@ -13,6 +13,13 @@ var PAIR_CODE_TTL_MS = 5 * 60 * 1000;
 var PAIR_ATTEMPT_WINDOW_MS = 60 * 1000;
 var PAIR_ATTEMPT_LIMIT = 12;
 var ACTIVE_DEVICE_MS = 12 * 1000;
+var URL_KIND_ORDER = {
+  computerHotspot: 0,
+  wifi: 1,
+  lan: 2,
+  virtual: 3,
+  linkLocal: 4
+};
 
 function nowMs() {
   return Date.now();
@@ -63,8 +70,24 @@ function isAllowedRemote(value) {
   return isPrivateIPv4(address);
 }
 
-function lanUrls(port) {
-  var interfaces = os.networkInterfaces();
+function classifyInterface(name, address) {
+  var interfaceName = String(name || '');
+  if (/^169\.254\./.test(address)) return 'linkLocal';
+  if (address === '192.168.137.1' ||
+      /hotspot|移动热点|wi-?fi\s+direct|无线直连|local area connection\s*\*|本地连接\s*\*/i.test(interfaceName)) {
+    return 'computerHotspot';
+  }
+  if (/vethernet|hyper-?v|virtual|vmware|virtualbox|vbox|docker|wsl|tailscale|zero\s*tier|wireguard|openvpn|vpn|bluetooth|蓝牙|isatap|teredo|^tap\d*$|^tun\d*$/i.test(interfaceName)) {
+    return 'virtual';
+  }
+  if (/(?:^|[^a-z])wlan(?:\s*\d+)?(?:[^a-z]|$)|wi-?fi|wireless|无线局域网|无线网络|无线连接/i.test(interfaceName)) {
+    return 'wifi';
+  }
+  return 'lan';
+}
+
+function lanUrls(port, networkInterfaces) {
+  var interfaces = (typeof networkInterfaces === 'function' ? networkInterfaces : os.networkInterfaces)();
   var urls = [];
   Object.keys(interfaces).forEach(function (name) {
     (interfaces[name] || []).forEach(function (item) {
@@ -72,14 +95,17 @@ function lanUrls(port) {
       if (!isPrivateIPv4(item.address)) return;
       var url = 'http://' + item.address + ':' + port;
       if (urls.every(function (existing) { return existing.url !== url; })) {
-        urls.push({ name: name, address: item.address, url: url });
+        urls.push({
+          name: name,
+          address: item.address,
+          url: url,
+          kind: classifyInterface(name, item.address)
+        });
       }
     });
   });
   urls.sort(function (left, right) {
-    var leftLinkLocal = left.address.indexOf('169.254.') === 0 ? 1 : 0;
-    var rightLinkLocal = right.address.indexOf('169.254.') === 0 ? 1 : 0;
-    return leftLinkLocal - rightLinkLocal;
+    return URL_KIND_ORDER[left.kind] - URL_KIND_ORDER[right.kind];
   });
   return urls;
 }
@@ -212,6 +238,9 @@ function createShareService(options) {
   var settingsPath = path.resolve(String(options.settingsPath || ''));
   var appVersion = String(options.appVersion || '');
   var clock = typeof options.now === 'function' ? options.now : nowMs;
+  var networkInterfaces = typeof options.networkInterfaces === 'function'
+    ? options.networkInterfaces
+    : os.networkInterfaces;
   var stateError = '';
   var settings;
   try {
@@ -240,7 +269,7 @@ function createShareService(options) {
   }
 
   function getState() {
-    var urls = settings.enabled ? lanUrls(settings.port) : [];
+    var urls = settings.enabled ? lanUrls(settings.port, networkInterfaces) : [];
     var activeCount = 0;
     var cutoff = clock() - ACTIVE_DEVICE_MS;
     Object.keys(activeDevices).forEach(function (id) {

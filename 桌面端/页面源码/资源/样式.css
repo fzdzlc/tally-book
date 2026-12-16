@@ -2278,6 +2278,7 @@ html.is-mobile-app .topbar {
 }
 .share-status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
@@ -2297,11 +2298,39 @@ html.is-mobile-app .topbar {
 }
 .share-status.is-on::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .share-status.is-off::before { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.share-primary { border-color: color-mix(in srgb, var(--ok) 28%, var(--line)); }
 .share-status code {
   padding: 2px 5px;
   border-radius: 5px;
   background: var(--glass-soft);
   color: var(--text);
+  word-break: break-all;
+}
+.share-address-list {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+}
+.share-address-list > span {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.share-address-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.share-address-item span { flex: 0 1 auto; }
+.share-address-item code {
+  color: var(--muted);
+  text-align: right;
   word-break: break-all;
 }
 .share-code-box {

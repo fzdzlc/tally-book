@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.6.1","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.6.2","platform":"android"};</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -2293,6 +2293,7 @@ html.is-mobile-app .topbar {
 }
 .share-status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
@@ -2312,11 +2313,39 @@ html.is-mobile-app .topbar {
 }
 .share-status.is-on::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .share-status.is-off::before { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.share-primary { border-color: color-mix(in srgb, var(--ok) 28%, var(--line)); }
 .share-status code {
   padding: 2px 5px;
   border-radius: 5px;
   background: var(--glass-soft);
   color: var(--text);
+  word-break: break-all;
+}
+.share-address-list {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--glass-soft);
+}
+.share-address-list > span {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.share-address-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.share-address-item span { flex: 0 1 auto; }
+.share-address-item code {
+  color: var(--muted);
+  text-align: right;
   word-break: break-all;
 }
 .share-code-box {
@@ -4472,6 +4501,9 @@ html.is-dark .field select { color-scheme: dark; }
   var pairingBusy = false;
   var syncStartupMessage = '';
   var shareUiBound = false;
+  var mobileAddressEditing = false;
+  var mobileAddressDraft = '';
+  var desktopShareRefreshing = false;
 
   // 统一签到日期：只认 YYYY-MM-DD，去重后升序 —— "同一天只算一次"从数据层保证
   function normalizeCheckins(list) {
@@ -4926,6 +4958,8 @@ html.is-dark .field select { color-scheme: dark; }
     };
   }
 
+  var REMOTE_NETWORK_ERROR = '连不上电脑，请确认两台设备连接同一个 Wi-Fi 或个人热点、电脑开着小账本，并允许 Windows 防火墙访问';
+
   function remoteRequest(pathname, method, body, overrideConfig) {
     var config = overrideConfig || remoteConfig;
     if (!config || !config.url) return Promise.reject(new Error('尚未连接电脑'));
@@ -4944,7 +4978,9 @@ html.is-dark .field select { color-scheme: dark; }
         connectTimeout: 4000,
         readTimeout: 8000,
         disableRedirects: true
-      }).then(parseRemoteResponse);
+      }).then(parseRemoteResponse, function () {
+        throw new Error(REMOTE_NETWORK_ERROR);
+      });
     }
     return fetch(url, {
       method: method || 'GET',
@@ -4960,6 +4996,8 @@ html.is-dark .field select { color-scheme: dark; }
         }
         return { status: response.status, data: data };
       });
+    }, function () {
+      throw new Error(REMOTE_NETWORK_ERROR);
     });
   }
 
@@ -5245,7 +5283,7 @@ html.is-dark .field select { color-scheme: dark; }
         toast('电脑连接已恢复，但这次保存没有落盘；请重试', 'bad');
         return false;
       } catch (verifyError) {
-        updateRemoteConnection(false, '电脑连接中断，无法确认这次保存；请确认电脑开着并在同一 Wi-Fi');
+        updateRemoteConnection(false, '电脑连接中断，无法确认这次保存；请确认电脑开着并已连接同一个 Wi-Fi 或个人热点');
         return false;
       }
     }).then(finishSharedSave);
@@ -9724,7 +9762,8 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   async function pollRemoteBook() {
-    if (storageMode !== 'remote' || !remoteConfig || saveInFlight || remotePollInFlight) return;
+    if (storageMode !== 'remote' || !remoteConfig || saveInFlight || remotePollInFlight ||
+        mobileAddressEditing || pairingBusy) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     remotePollInFlight = true;
     try {
@@ -9752,7 +9791,7 @@ html.is-dark .field select { color-scheme: dark; }
         ? response.data.message
         : '电脑没有返回最新账本');
     } catch (error) {
-      updateRemoteConnection(false, '电脑连接中断，请确认电脑开着并在同一 Wi-Fi');
+      updateRemoteConnection(false, '电脑连接中断，请确认电脑开着并已连接同一个 Wi-Fi 或个人热点');
     } finally {
       remotePollInFlight = false;
     }
@@ -9765,7 +9804,7 @@ html.is-dark .field select { color-scheme: dark; }
         ? '与电脑共用 · 已连接'
         : '与电脑共用 · 未连接，暂不能保存';
       if (el.dataNote) {
-        el.dataNote.textContent = '账目、签到和计划实时保存在电脑上；电脑关机、离开同一 Wi-Fi 或断开连接时不能写入。';
+        el.dataNote.textContent = '账目、签到和计划实时保存在电脑上；电脑关机、离开同一 Wi-Fi 或个人热点或断开连接时不能写入。';
       }
     } else if (storageMode === 'desktop') {
       var sharing = !!(shareUiState && shareUiState.running);
@@ -9774,7 +9813,7 @@ html.is-dark .field select { color-scheme: dark; }
         : '账目仅保存在这台电脑，不上传';
       if (el.dataNote && desktopInfo && desktopInfo.dataPath) {
         var dataText = '账目、签到和计划保存在 ' + desktopInfo.dataPath +
-          (sharing ? '；已开启手机共用，手机通过同一 Wi-Fi 读写这份账本。' : '；手机共用未开启。');
+          (sharing ? '；已开启手机共用，手机通过同一 Wi-Fi 或个人热点读写这份账本。' : '；手机共用未开启。');
         if (sharing && shareUiState.urls && shareUiState.urls.length) {
           dataText += ' 连接地址：' + shareUiState.urls[0].url;
         }
@@ -9797,6 +9836,8 @@ html.is-dark .field select { color-scheme: dark; }
     el.shareModal.hidden = true;
     pendingPairing = null;
     pairingBusy = false;
+    mobileAddressEditing = false;
+    mobileAddressDraft = '';
     syncStartupMessage = '';
     if (restoreFocus && shareFocusBefore && typeof shareFocusBefore.focus === 'function') {
       shareFocusBefore.focus();
@@ -9820,8 +9861,31 @@ html.is-dark .field select { color-scheme: dark; }
     });
   }
 
-  function shareAddressMarkup(url) {
-    return '<span class="share-status is-on">电脑地址 <code>' + escapeHTML(url || '尚未获取到局域网地址') + '</code></span>';
+  function shareAddressKindLabel(kind) {
+    if (kind === 'computerHotspot') return '电脑热点';
+    if (kind === 'wifi') return 'WLAN';
+    if (kind === 'lan') return '局域网';
+    if (kind === 'virtual') return '虚拟网卡';
+    if (kind === 'linkLocal') return '链路本地地址';
+    return '局域网';
+  }
+
+  function shareAddressOptionLabel(item) {
+    var kind = shareAddressKindLabel(item && item.kind);
+    var name = String(item && item.name ? item.name : '').trim();
+    if (name && kind && name !== kind) return name + ' · ' + kind;
+    return name || kind || '其他地址';
+  }
+
+  function shareAddressMarkup(item) {
+    var url = item && item.url ? item.url : '';
+    if (!url) {
+      return '<span class="share-status is-off">尚未找到可用地址，请先让电脑连接手机热点，再点“刷新地址”。</span>';
+    }
+    var kind = shareAddressKindLabel(item.kind);
+    var label = kind + (item.kind === 'wifi' ? '，手机热点优先' : '');
+    return '<span class="share-status is-on share-primary">推荐地址（' +
+      escapeHTML(label) + '） <code>' + escapeHTML(url) + '</code></span>';
   }
 
   function renderDesktopShare() {
@@ -9837,7 +9901,7 @@ html.is-dark .field select { color-scheme: dark; }
     if (!state.enabled || !state.running) {
       setShareModalContent(
         '手机共用',
-        '<p class="share-intro">开启后，这台电脑会保存唯一账本；手机和电脑在同一 Wi-Fi 下即可一起记账。<br>账目不会上传到外部服务。电脑关机或退出小账本后，手机暂时不能使用。</p>' +
+        '<p class="share-intro">开启后，这台电脑会保存唯一账本；手机和电脑在同一 Wi-Fi 或个人热点下即可一起记账。<br>账目不会上传到外部服务。电脑关机或退出小账本后，手机暂时不能使用。</p>' +
         (state.error ? '<p class="share-status is-off">' + escapeHTML(state.error) + '</p>' : ''),
         [{
           label: '开启手机共用',
@@ -9849,24 +9913,34 @@ html.is-dark .field select { color-scheme: dark; }
     }
     var urls = Array.isArray(state.urls) ? state.urls : [];
     var url = state.recommendedUrl || (urls[0] && urls[0].url) || '';
+    var recommended = urls.filter(function (item) { return item && item.url === url; })[0] ||
+      (urls[0] || { url: url });
     var codeExpired = !state.pairingCodeExpiresAt || Date.now() > state.pairingCodeExpiresAt;
     var body = '<p class="share-intro">电脑账本是唯一数据。手机首次连接时输入下面两项；之后会自动记住。</p>' +
-      shareAddressMarkup(url) +
+      shareAddressMarkup(recommended) +
       '<div class="share-code-box"><span>6 位配对码</span><b class="share-code">' +
         escapeHTML(state.pairingCode || '——') + '</b><span>' +
         (codeExpired ? '已过期，请换一个' : '5 分钟内有效') + '</span></div>' +
-      '<p class="share-hint">手机打开「小账本 → 数据 → 电脑共用」，输入地址和配对码。若地址连不上，请确认 Windows 防火墙允许小账本访问专用网络。</p>' +
-      '<p class="share-hint">只在可信 Wi-Fi 使用；局域网 HTTP 不加密，不要在公共网络开启。</p>' +
+      '<p class="share-hint">校园网限制一号一设备时：手机开热点，电脑连接该热点，并优先填写上面的推荐地址。</p>' +
+      '<p class="share-hint">手机打开「小账本 → 数据 → 电脑共用」，输入地址和配对码。若连不上，请确认两端在同一个热点，并在 Windows 防火墙中允许小账本。</p>' +
+      '<p class="share-hint">只在可信 Wi-Fi 或个人热点使用；局域网 HTTP 不加密，不要在公共网络开启。</p>' +
       '<div class="share-status ' + (state.activeDevices ? 'is-on' : 'is-off') + '">' +
         (state.activeDevices ? state.activeDevices + ' 台手机正在连接' : '暂时没有手机连接') +
         ' · 已配对 ' + state.devices.length + ' 台</div>';
     if (urls.length > 1) {
-      body += '<p class="share-hint">其他可用地址：' + urls.slice(1).map(function (item) {
-        return '<code>' + escapeHTML(item.url) + '</code>';
-      }).join('、') + '</p>';
+      body += '<div class="share-address-list"><span>其他可用地址</span>' +
+        urls.slice(1).map(function (item) {
+          return '<div class="share-address-item"><span>' + escapeHTML(shareAddressOptionLabel(item)) +
+            '</span><code>' + escapeHTML(item.url) + '</code></div>';
+        }).join('') + '</div>';
     }
     setShareModalContent('手机共用', body, [
       { label: '换配对码', onClick: refreshDesktopPairingCode },
+      {
+        label: desktopShareRefreshing ? '正在刷新…' : '刷新地址',
+        disabled: pairingBusy || desktopShareRefreshing,
+        onClick: refreshDesktopAddress
+      },
       {
         label: '解除全部配对',
         onClick: unpairDesktopDevices,
@@ -9904,6 +9978,26 @@ html.is-dark .field select { color-scheme: dark; }
       return;
     }
 
+    if (remoteConfig && mobileAddressEditing) {
+      var editBody = '<p class="share-intro">热点重新开启后，电脑地址可能变化。这里只更新连接位置，不会断开原配对或合并手机缓存。</p>' +
+        (syncStartupMessage ? '<p class="share-status is-off">' + escapeHTML(syncStartupMessage) + '</p>' : '') +
+        '<div class="share-fields">' +
+          '<label class="share-field"><span>新的电脑地址</span><input id="shareAddress" inputmode="url" autocomplete="off" value="' +
+            escapeHTML(mobileAddressDraft || remoteConfig.url) + '" placeholder="例如 http://192.168.137.1:47831"></label>' +
+        '</div>' +
+        '<p class="share-hint">请填写电脑端当前显示的推荐地址。更新成功后会读取电脑最新账本；失败时原连接保持不变。</p>';
+      setShareModalContent('电脑共用 · 更改地址', editBody, [
+        { label: '取消', onClick: cancelComputerAddressEdit },
+        {
+          label: pairingBusy ? '正在更新…' : '更新地址',
+          className: 'btn-primary',
+          disabled: pairingBusy,
+          onClick: updateComputerAddress
+        }
+      ]);
+      return;
+    }
+
     if (remoteConfig) {
       var body = '<span class="share-status ' + (remoteOnline ? 'is-on' : 'is-off') + '">' +
         (remoteOnline ? '已连接 ' : '未连接 ') + escapeHTML(remoteConfig.serverName || '电脑小账本') +
@@ -9915,19 +10009,20 @@ html.is-dark .field select { color-scheme: dark; }
           label: remoteOnline ? '刷新状态' : '重新连接',
           onClick: retryComputerConnection
         },
+        { label: '更改电脑地址', onClick: beginComputerAddressEdit },
         { label: '断开并回本机账本', onClick: disconnectComputer }
       ]);
       return;
     }
 
-    var form = '<p class="share-intro">在电脑端打开「手机共用」，把显示的地址和 6 位配对码填到这里。两台设备必须在同一 Wi-Fi。</p>' +
+    var form = '<p class="share-intro">在电脑端打开「手机共用」，把显示的地址和 6 位配对码填到这里。两台设备必须在同一 Wi-Fi 或个人热点。</p>' +
       (syncStartupMessage ? '<p class="share-status is-off">' + escapeHTML(syncStartupMessage) + '</p>' : '') +
       '<div class="share-fields">' +
         '<label class="share-field"><span>电脑地址</span><input id="shareAddress" inputmode="url" autocomplete="off" placeholder="例如 http://192.168.1.23:47831"></label>' +
         '<label class="share-field"><span>配对码</span><input id="sharePairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"></label>' +
       '</div>' +
-      '<p class="share-hint">配对成功后会记住这台电脑；电脑 IP 变了需要重新填写。</p>';
-    form += '<p class="share-hint">只在可信 Wi-Fi 使用；局域网 HTTP 不加密，不要在公共网络连接。</p>';
+      '<p class="share-hint">配对成功后会记住这台电脑；热点或网络变化导致地址变了，可在连接卡片中点“更改电脑地址”。</p>';
+    form += '<p class="share-hint">只在可信 Wi-Fi 或个人热点使用；局域网 HTTP 不加密，不要在公共网络连接。</p>';
     setShareModalContent('电脑共用', form, [
       {
         label: pairingBusy ? '正在连接…' : '连接电脑',
@@ -9948,6 +10043,36 @@ html.is-dark .field select { color-scheme: dark; }
       syncStartupMessage = error && error.message ? error.message : '读取手机共用状态失败';
     }
     updateSyncNotes();
+  }
+
+  async function refreshDesktopAddress() {
+    if (pairingBusy || desktopShareRefreshing) return;
+    pairingBusy = true;
+    desktopShareRefreshing = true;
+    syncStartupMessage = '';
+    renderDesktopShare();
+    try {
+      await refreshDesktopShareState();
+      if (syncStartupMessage) toast(syncStartupMessage, 'bad');
+      else if (shareUiState && shareUiState.urls && shareUiState.urls.length) toast('电脑地址已刷新');
+      else toast('暂未找到可用地址，请先让电脑连接手机热点', 'warn');
+    } finally {
+      pairingBusy = false;
+      desktopShareRefreshing = false;
+      renderDesktopShare();
+    }
+  }
+
+  async function refreshDesktopShareOnFocus() {
+    if (desktopShareRefreshing || pairingBusy || storageMode !== 'desktop' ||
+        !el.shareModal || el.shareModal.hidden) return;
+    desktopShareRefreshing = true;
+    try {
+      await refreshDesktopShareState();
+    } finally {
+      desktopShareRefreshing = false;
+    }
+    if (!el.shareModal.hidden && storageMode === 'desktop') renderDesktopShare();
   }
 
   async function enableDesktopShare() {
@@ -10191,6 +10316,101 @@ html.is-dark .field select { color-scheme: dark; }
     }
   }
 
+  function beginComputerAddressEdit() {
+    if (!remoteConfig || pairingBusy) return;
+    mobileAddressEditing = true;
+    mobileAddressDraft = remoteConfig.url;
+    syncStartupMessage = '';
+    renderMobileShare();
+    var input = $('#shareAddress', el.shareModal);
+    if (input) {
+      input.focus();
+      if (typeof input.select === 'function') input.select();
+    }
+  }
+
+  function cancelComputerAddressEdit() {
+    mobileAddressEditing = false;
+    mobileAddressDraft = '';
+    syncStartupMessage = '';
+    renderMobileShare();
+  }
+
+  async function updateComputerAddress() {
+    if (!remoteConfig || pairingBusy) return;
+    if (saveInFlight) {
+      syncStartupMessage = '正在保存上一笔，请稍候再更新地址';
+      renderMobileShare();
+      return;
+    }
+    var addressInput = $('#shareAddress', el.shareModal);
+    mobileAddressDraft = String(addressInput ? addressInput.value : '').trim();
+    var normalized = normalizeComputerAddress(mobileAddressDraft);
+    if (!normalized) {
+      syncStartupMessage = '请输入电脑上显示的 http:// 私有局域网地址';
+      renderMobileShare();
+      return;
+    }
+    mobileAddressDraft = normalized.url;
+    pairingBusy = true;
+    syncStartupMessage = '正在连接新地址…';
+    renderMobileShare();
+    try {
+      var helloResponse = await remoteRequest('/api/hello', 'GET', undefined, {
+        url: normalized.url,
+        token: ''
+      });
+      if (helloResponse.status !== 200 || !helloResponse.data ||
+          helloResponse.data.app !== '小账本' || !helloResponse.data.serverId) {
+        throw new Error('新地址不是小账本电脑端，请核对电脑端推荐地址');
+      }
+      if (String(helloResponse.data.serverId) !== String(remoteConfig.serverId)) {
+        throw new Error('这不是原来连接的电脑，请断开后重新连接');
+      }
+      var candidateConfig = {
+        url: normalized.url,
+        token: remoteConfig.token,
+        serverId: remoteConfig.serverId,
+        serverName: helloResponse.data.serverName || remoteConfig.serverName || '电脑小账本'
+      };
+      var response = await remoteRequest('/api/book?since=0', 'GET', undefined, candidateConfig);
+      if (saveInFlight) {
+        pairingBusy = false;
+        syncStartupMessage = '正在保存上一笔，请稍候再更新地址';
+        renderMobileShare();
+        return;
+      }
+      if (response.status === 401) {
+        throw new Error('电脑已取消这台手机的配对，请断开后重新配对');
+      }
+      if (response.status !== 200 || !response.data || !response.data.book) {
+        throw new Error(response.data && response.data.message
+          ? response.data.message
+          : '电脑没有返回最新账本');
+      }
+      remoteConfig = candidateConfig;
+      persistRemoteConfig(candidateConfig);
+      applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
+      writeRemoteCache(response.data.book, response.data.revision);
+      remoteOnline = true;
+      syncStartupMessage = '';
+      mobileAddressEditing = false;
+      mobileAddressDraft = '';
+      startRemotePolling();
+      renderAll();
+      updateSyncNotes();
+      closeShareModal(false);
+      toast('电脑地址已更新，已连接同一个账本');
+    } catch (error) {
+      pairingBusy = false;
+      syncStartupMessage = error && error.message ? error.message : '无法连接电脑';
+      updateSyncNotes();
+      renderMobileShare();
+    } finally {
+      pairingBusy = false;
+    }
+  }
+
   async function retryComputerConnection() {
     if (!remoteConfig) return;
     if (saveInFlight) {
@@ -10259,6 +10479,8 @@ html.is-dark .field select { color-scheme: dark; }
   async function openShareModal() {
     if (!el.shareModal) return;
     shareFocusBefore = document.activeElement;
+    mobileAddressEditing = false;
+    mobileAddressDraft = '';
     el.shareModal.hidden = false;
     if (storageMode === 'desktop') {
       renderDesktopShare();
@@ -10286,6 +10508,9 @@ html.is-dark .field select { color-scheme: dark; }
     });
     el.shareModal.addEventListener('click', function (event) {
       if (event.target === el.shareModal) closeShareModal(true);
+    });
+    window.addEventListener('focus', function () {
+      refreshDesktopShareOnFocus().catch(function () {});
     });
     if (storageMode === 'desktop') refreshDesktopShareState().catch(function () {});
     updateSyncNotes();

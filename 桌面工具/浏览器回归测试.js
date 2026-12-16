@@ -153,6 +153,15 @@ async function main() {
     });
     await delay(100);
   }
+  async function clickShareAction(label) {
+    await evaluate('(function () {' +
+      'var button = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).filter(function (item) {' +
+        'return item.textContent === ' + JSON.stringify(label) + ';' +
+      '})[0];' +
+      'if (!button) throw new Error("未找到共用按钮：' + label + '");' +
+      'button.click();' +
+    '})()');
+  }
 
   try {
     await send('Page.enable');
@@ -1093,6 +1102,223 @@ async function main() {
     console.log('✓ 手机底部 Tab 切换、编辑 sheet 贴底与 44px 行尾按钮');
     console.log('✓ 手机进度页、长计划换行、44px 触控目标及表单状态保留');
 
+    var shareToday = new Date();
+    shareToday = shareToday.getFullYear() + '-' +
+      String(shareToday.getMonth() + 1).padStart(2, '0') + '-' +
+      String(shareToday.getDate()).padStart(2, '0');
+    function remoteEntry(id, amount, note) {
+      return {
+        id: id,
+        amount: amount,
+        merchant: '',
+        date: shareToday,
+        time: '',
+        category: 'food',
+        note: note,
+        source: 'manual',
+        edited: false,
+        createdAt: 1
+      };
+    }
+    var shareConfigKey = STORE_KEY + '_computer_share';
+    var shareCacheKey = STORE_KEY + '_computer_cache';
+    var oldRemoteUrl = 'http://192.168.43.10:47831';
+    var newRemoteUrl = 'http://192.168.137.1:47831';
+    var firstRemoteBook = {
+      v: 4,
+      entries: [remoteEntry('hotspot-old', 11, '热点旧记录')],
+      checkins: [],
+      plans: []
+    };
+    var updatedRemoteBook = {
+      v: 4,
+      entries: [
+        remoteEntry('hotspot-old', 11, '热点旧记录'),
+        remoteEntry('hotspot-new', 22, '新地址记录')
+      ],
+      checkins: [],
+      plans: []
+    };
+    var remoteConfig = {
+      url: oldRemoteUrl,
+      token: 'hotspot-token',
+      serverId: 'server-hotspot',
+      serverName: '宿舍电脑'
+    };
+    await evaluate('localStorage.setItem(' + JSON.stringify(shareConfigKey) + ', ' +
+      JSON.stringify(JSON.stringify(remoteConfig)) + ');' +
+      'localStorage.setItem(' + JSON.stringify(shareCacheKey) + ', ' +
+      JSON.stringify(JSON.stringify({ revision: 3, book: firstRemoteBook, savedAt: 1 })) + ');');
+    var shareMockSource = [
+      'window.__shareCalls = [];',
+      'window.__shareMode = "ok";',
+      'window.__shareServerId = "server-hotspot";',
+      'window.__shareBook = ' + JSON.stringify(firstRemoteBook) + ';',
+      'window.__shareRevision = 3;',
+      'window.Capacitor = {',
+      '  isNativePlatform: function () { return true; },',
+      '  Plugins: {',
+      '    CapacitorHttp: {',
+      '      request: function (options) {',
+      '        window.__shareCalls.push({',
+      '          url: options.url,',
+      '          method: options.method,',
+      '          headers: options.headers || {},',
+      '          data: options.data',
+      '        });',
+      '        if (window.__shareMode === "network") return Promise.reject(new Error("offline"));',
+      '        if (options.url.slice(-10) === "/api/hello") return Promise.resolve({',
+      '          status: 200,',
+      '          data: { app: "小账本", serverId: window.__shareServerId, serverName: "宿舍电脑", version: "1.6.2" }',
+      '        });',
+      '        if (window.__shareMode === "401") return Promise.resolve({',
+      '          status: 401,',
+      '          data: { error: "UNAUTHORIZED", message: "需要先在电脑端配对" }',
+      '        });',
+      '        return Promise.resolve({',
+      '          status: 200,',
+      '          data: {',
+      '            exists: true,',
+      '            revision: window.__shareRevision,',
+      '            updatedAt: 1,',
+      '            book: window.__shareBook,',
+      '            deletedEntries: [],',
+      '            deletedPlans: []',
+      '          }',
+      '        });',
+      '      }',
+      '    }',
+      '  }',
+      '};'
+    ].join('\n');
+    var shareMockScript = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: shareMockSource
+    });
+    await navigate();
+    await waitFor('!document.querySelector("#btnShare").hidden && ' +
+      'document.querySelector("#recordList").textContent.indexOf("热点旧记录") >= 0');
+    await evaluate('document.querySelector("#btnShare").click()');
+    await waitFor('!document.querySelector("#shareModal").hidden && ' +
+      'Array.prototype.some.call(document.querySelectorAll("#shareModalActions button"), function (item) {' +
+        'return item.textContent === "更改电脑地址";' +
+      '})');
+    await clickShareAction('更改电脑地址');
+    await waitFor('document.querySelector("#shareAddress") && ' +
+      'document.querySelector("#shareModalTitle").textContent === "电脑共用 · 更改地址"');
+    assert.strictEqual(await evaluate('document.querySelector("#shareAddress").value'), oldRemoteUrl);
+    await assertNoOverflow('手机更改电脑地址');
+
+    await evaluate('window.__shareBook = ' + JSON.stringify(updatedRemoteBook) + ';' +
+      'window.__shareRevision = 4; window.__shareMode = "ok"; window.__shareCalls = [];' +
+      'document.querySelector("#shareAddress").value = ' + JSON.stringify(newRemoteUrl) + ';');
+    await clickShareAction('更新地址');
+    await waitFor('JSON.parse(localStorage.getItem(' + JSON.stringify(shareConfigKey) + ')).url === ' +
+      JSON.stringify(newRemoteUrl));
+    await waitFor('document.querySelector("#recordList").textContent.indexOf("新地址记录") >= 0');
+    var updatedShare = await evaluate('(function () {' +
+      'return {' +
+        'config: JSON.parse(localStorage.getItem(' + JSON.stringify(shareConfigKey) + ')),' +
+        'cache: JSON.parse(localStorage.getItem(' + JSON.stringify(shareCacheKey) + ')),' +
+        'calls: window.__shareCalls,' +
+        'modalHidden: document.querySelector("#shareModal").hidden' +
+      '};' +
+    '})()');
+    assert.strictEqual(updatedShare.config.url, newRemoteUrl);
+    assert.strictEqual(updatedShare.config.token, 'hotspot-token');
+    assert.strictEqual(updatedShare.config.serverId, 'server-hotspot');
+    assert.strictEqual(updatedShare.cache.revision, 4);
+    assert.ok(updatedShare.cache.book.entries.some(function (entry) { return entry.id === 'hotspot-new'; }));
+    assert.ok(updatedShare.calls.some(function (call) {
+      return call.method === 'GET' &&
+        call.url === newRemoteUrl + '/api/book?since=0' &&
+        call.headers.Authorization === 'Bearer hotspot-token';
+    }), '更改地址应使用原设备令牌读取新地址');
+    var helloCall = updatedShare.calls.filter(function (call) {
+      return call.url === newRemoteUrl + '/api/hello';
+    })[0];
+    assert.ok(helloCall, '更改地址前应确认电脑身份');
+    assert.ok(!helloCall.headers.Authorization, '确认电脑身份时不能发送设备令牌');
+    assert.strictEqual(updatedShare.calls.some(function (call) {
+      return call.url.indexOf('/api/pair') >= 0 || call.url.indexOf('/api/book/apply') >= 0;
+    }), false, '更改地址不能重新配对或触发旧账本合并');
+    assert.strictEqual(updatedShare.modalHidden, true);
+
+    await evaluate('document.querySelector("#btnShare").click()');
+    await waitFor('!document.querySelector("#shareModal").hidden && ' +
+      'Array.prototype.some.call(document.querySelectorAll("#shareModalActions button"), function (item) {' +
+        'return item.textContent === "更改电脑地址";' +
+      '})');
+    await clickShareAction('更改电脑地址');
+    await waitFor('!!document.querySelector("#shareAddress")');
+    await evaluate('window.__shareServerId = "server-other"; window.__shareMode = "ok"; window.__shareCalls = [];' +
+      'document.querySelector("#shareAddress").value = "http://192.168.43.30:47831";');
+    await clickShareAction('更新地址');
+    await waitFor('document.querySelector("#shareModalBody").textContent.indexOf("这不是原来连接的电脑") >= 0');
+    var wrongShare = await evaluate('(function () {' +
+      'var update = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).filter(function (item) {' +
+        'return item.textContent === "更新地址";' +
+      '})[0];' +
+      'return {' +
+        'config: JSON.parse(localStorage.getItem(' + JSON.stringify(shareConfigKey) + ')),' +
+        'updateReady: !!(update && !update.disabled),' +
+        'calls: window.__shareCalls' +
+      '};' +
+    '})()');
+    assert.strictEqual(wrongShare.config.url, newRemoteUrl);
+    assert.strictEqual(wrongShare.updateReady, true);
+    assert.strictEqual(wrongShare.calls.every(function (call) {
+      return call.url === 'http://192.168.43.30:47831/api/hello' && !call.headers.Authorization;
+    }), true, '不是原电脑时只能请求 hello，不能发送令牌或账本请求');
+
+    await evaluate('window.__shareServerId = "server-hotspot"; window.__shareMode = "401"; window.__shareCalls = [];' +
+      'document.querySelector("#shareAddress").value = "http://192.168.43.20:47831";');
+    await clickShareAction('更新地址');
+    await waitFor('document.querySelector("#shareModalBody").textContent.indexOf("电脑已取消这台手机的配对") >= 0');
+    var revokedShare = await evaluate('(function () {' +
+      'var update = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).filter(function (item) {' +
+        'return item.textContent === "更新地址";' +
+      '})[0];' +
+      'return {' +
+        'config: JSON.parse(localStorage.getItem(' + JSON.stringify(shareConfigKey) + ')),' +
+        'modalHidden: document.querySelector("#shareModal").hidden,' +
+        'updateReady: !!(update && !update.disabled),' +
+        'calls: window.__shareCalls' +
+      '};' +
+    '})()');
+    assert.strictEqual(revokedShare.config.url, newRemoteUrl);
+    assert.strictEqual(revokedShare.modalHidden, false);
+    assert.strictEqual(revokedShare.updateReady, true);
+    assert.ok(revokedShare.calls.some(function (call) {
+      return call.url === 'http://192.168.43.20:47831/api/book?since=0' &&
+        call.headers.Authorization === 'Bearer hotspot-token';
+    }));
+
+    await evaluate('window.__shareMode = "network"; window.__shareCalls = [];' +
+      'document.querySelector("#shareAddress").value = "http://172.20.10.3:47831";');
+    await clickShareAction('更新地址');
+    await waitFor('document.querySelector("#shareModalBody").textContent.indexOf("连不上电脑") >= 0');
+    var offlineShare = await evaluate('(function () {' +
+      'var update = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).filter(function (item) {' +
+        'return item.textContent === "更新地址";' +
+      '})[0];' +
+      'return {' +
+        'config: JSON.parse(localStorage.getItem(' + JSON.stringify(shareConfigKey) + ')),' +
+        'body: document.querySelector("#shareModalBody").textContent,' +
+        'updateReady: !!(update && !update.disabled)' +
+      '};' +
+    '})()');
+    assert.strictEqual(offlineShare.config.url, newRemoteUrl);
+    assert.strictEqual(offlineShare.updateReady, true);
+    assert.ok(offlineShare.body.indexOf('个人热点') >= 0);
+    assert.ok(offlineShare.body.indexOf('Windows 防火墙') >= 0);
+    console.log('✓ 手机更改电脑地址保留令牌且不触发首次合并，失败后原配置不变');
+
+    await send('Page.removeScriptToEvaluateOnNewDocument', {
+      identifier: shareMockScript.identifier
+    });
+    await evaluate('localStorage.removeItem(' + JSON.stringify(shareConfigKey) + ');' +
+      'localStorage.removeItem(' + JSON.stringify(shareCacheKey) + ');');
+
     var legacyTheme = JSON.stringify({ mode: 'custom', custom: { brand: '#ff0000' }, dark: true, vars: { '--bg': '#ff0000' } });
     await evaluate('localStorage.setItem(' + JSON.stringify('xiaozhangben.theme.v1') + ', ' +
       JSON.stringify(JSON.stringify(legacyTheme)) + ');');
@@ -1184,7 +1410,7 @@ async function main() {
     await assertNoOverflow('桌面聚光灯');
     console.log('✓ 鼠标聚光灯跟随指针、失焦隐藏并在减少动态时关闭');
 
-    console.log('\n浏览器回归测试通过：19/19 组');
+    console.log('\n浏览器回归测试通过：20/20 组');
   } finally {
     socket.close();
   }

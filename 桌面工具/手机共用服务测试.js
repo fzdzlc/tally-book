@@ -54,10 +54,17 @@ function freePort() {
     });
     store.initialize({ v: 4, entries: [entry('seed', 8)], checkins: [], plans: [] });
     var changedRevisions = [];
+    var currentInterfaces = {
+      '以太网': [{ address: '10.34.128.32', family: 'IPv4', internal: false }],
+      'WLAN': [{ address: '192.168.43.88', family: 'IPv4', internal: false }],
+      'vEthernet (MyApps vSwitch)': [{ address: '172.17.80.1', family: 'IPv4', internal: false }],
+      '蓝牙网络连接': [{ address: '169.254.10.2', family: 'IPv4', internal: false }]
+    };
     var service = shareModule.createShareService({
       store: store,
       settingsPath: settingsPath,
-      appVersion: '1.2.0'
+      appVersion: '1.2.0',
+      networkInterfaces: function () { return currentInterfaces; }
     });
     service.setBookChangedHandler(function (result) {
       changedRevisions.push(result.revision);
@@ -68,6 +75,50 @@ function freePort() {
     assert.strictEqual(initial.running, true);
     assert.ok(/^\d{6}$/.test(initial.pairingCode));
     assert.ok(initial.pairingCodeExpiresAt > Date.now());
+    assert.deepStrictEqual(initial.urls.map(function (item) { return item.kind; }),
+      ['wifi', 'lan', 'virtual', 'linkLocal']);
+    assert.strictEqual(initial.urls[0].name, 'WLAN');
+    assert.strictEqual(initial.recommendedUrl, 'http://192.168.43.88:' + port);
+
+    currentInterfaces = {
+      '以太网': [{ address: '10.34.128.32', family: 'IPv4', internal: false }],
+      '本地连接* 12': [{ address: '192.168.137.1', family: 'IPv4', internal: false }],
+      'vEthernet (MyApps vSwitch)': [{ address: '172.17.80.1', family: 'IPv4', internal: false }]
+    };
+    var hotspotState = service.getState();
+    assert.deepStrictEqual(hotspotState.urls.map(function (item) { return item.kind; }),
+      ['computerHotspot', 'lan', 'virtual']);
+    assert.strictEqual(hotspotState.urls[0].name, '本地连接* 12');
+    assert.strictEqual(hotspotState.recommendedUrl, 'http://192.168.137.1:' + port);
+
+    currentInterfaces = {
+      '以太网': [{ address: '10.34.128.32', family: 'IPv4', internal: false }],
+      '移动热点': [{ address: '192.168.42.1', family: 'IPv4', internal: false }]
+    };
+    var namedHotspotState = service.getState();
+    assert.deepStrictEqual(namedHotspotState.urls.map(function (item) { return item.kind; }),
+      ['computerHotspot', 'lan']);
+    assert.strictEqual(namedHotspotState.recommendedUrl, 'http://192.168.42.1:' + port);
+
+    currentInterfaces = {
+      '蓝牙网络连接': [{ address: '169.254.10.2', family: 'IPv4', internal: false }]
+    };
+    var linkLocalState = service.getState();
+    assert.deepStrictEqual(linkLocalState.urls.map(function (item) { return item.kind; }),
+      ['linkLocal']);
+    assert.strictEqual(linkLocalState.recommendedUrl, 'http://169.254.10.2:' + port);
+
+    currentInterfaces = {};
+    var noAddressState = service.getState();
+    assert.deepStrictEqual(noAddressState.urls, []);
+    assert.strictEqual(noAddressState.recommendedUrl, '');
+
+    currentInterfaces = {
+      '以太网': [{ address: '10.34.128.32', family: 'IPv4', internal: false }],
+      'WLAN': [{ address: '192.168.43.88', family: 'IPv4', internal: false }],
+      'vEthernet (MyApps vSwitch)': [{ address: '172.17.80.1', family: 'IPv4', internal: false }],
+      '蓝牙网络连接': [{ address: '169.254.10.2', family: 'IPv4', internal: false }]
+    };
 
     var baseUrl = 'http://127.0.0.1:' + port;
     var hello = await fetch(baseUrl + '/api/hello');
@@ -275,7 +326,7 @@ function freePort() {
     assert.strictEqual(restarted.getState().running, false);
     await restarted.close();
 
-    console.log('✓ 手机共用：配对、鉴权、修订轮询、补丁通知、过期清空和解除配对均通过');
+    console.log('✓ 手机共用：地址排序、配对、鉴权、修订轮询、补丁通知、过期清空和解除配对均通过');
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }

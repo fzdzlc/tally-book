@@ -467,6 +467,17 @@ async function main() {
     assert.strictEqual(progressPlan.progress[0].text, '完成第一步');
     assert.ok(progressPlan.progress[0].createdAt > 0);
     var progressUi = await evaluate('(function () {' +
+      'function paths(svg) {' +
+        'return svg ? Array.prototype.map.call(svg.querySelectorAll("path"), function (path) {' +
+          'return path.getAttribute("d");' +
+        '}) : [];' +
+      '}' +
+      'var back = document.querySelector("#btnPlanProgressBack");' +
+      'var backStyle = getComputedStyle(back);' +
+      'var progressDelete = document.querySelector("#planProgressChain .progress-delete");' +
+      'var planDelete = document.querySelector("#pendingPlanList .plan-delete");' +
+      'var progressDeleteStyle = getComputedStyle(progressDelete);' +
+      'var planDeleteStyle = getComputedStyle(planDelete);' +
       'return {' +
         'items: document.querySelectorAll("#planProgressChain .progress-item").length,' +
         'text: document.querySelector("#planProgressChain .progress-text").textContent,' +
@@ -476,7 +487,23 @@ async function main() {
         'latest: document.querySelector("#planProgressChain .progress-latest-badge").textContent,' +
         'itemClass: document.querySelector("#planProgressChain .progress-item").className,' +
         'entering: document.querySelector("#planProgressChain .progress-item").classList.contains("is-entering"),' +
-        'deleteOpacity: getComputedStyle(document.querySelector("#planProgressChain .progress-delete")).opacity,' +
+        'deleteOpacity: progressDeleteStyle.opacity,' +
+        'deleteWidth: Math.round(progressDelete.getBoundingClientRect().width),' +
+        'deleteHeight: Math.round(progressDelete.getBoundingClientRect().height),' +
+        'deleteRadius: progressDeleteStyle.borderRadius,' +
+        'deleteBorder: progressDeleteStyle.borderTopWidth,' +
+        'progressTrashPaths: paths(progressDelete.querySelector("svg")),' +
+        'planTrashPaths: paths(planDelete.querySelector("svg")),' +
+        'planDeleteWidth: planDeleteStyle.width,' +
+        'planDeleteHeight: planDeleteStyle.height,' +
+        'planDeleteRadius: planDeleteStyle.borderRadius,' +
+        'backText: back.textContent.trim(),' +
+        'backType: back.getAttribute("type"),' +
+        'backHeight: Math.round(back.getBoundingClientRect().height),' +
+        'backBackground: backStyle.backgroundColor,' +
+        'backBorder: backStyle.borderTopWidth,' +
+        'backRadius: backStyle.borderTopLeftRadius,' +
+        'backIconHidden: back.querySelector(".plan-progress-back-icon").getAttribute("aria-hidden"),' +
         'hoverMedia: matchMedia("(hover: hover) and (pointer: fine)").matches' +
       '};' +
     '})()');
@@ -490,18 +517,58 @@ async function main() {
     assert.strictEqual(progressUi.latest, '最新进度');
     assert.ok(progressUi.itemClass.indexOf('is-latest') >= 0);
     assert.strictEqual(progressUi.entering, true);
+    assert.strictEqual(progressUi.deleteWidth + 'px', progressUi.planDeleteWidth);
+    assert.strictEqual(progressUi.deleteHeight + 'px', progressUi.planDeleteHeight);
+    assert.strictEqual(progressUi.deleteRadius, progressUi.planDeleteRadius);
+    assert.strictEqual(progressUi.deleteBorder, '0px');
+    assert.deepStrictEqual(progressUi.progressTrashPaths, progressUi.planTrashPaths);
+    assert.strictEqual(progressUi.backText, '返回计划');
+    assert.strictEqual(progressUi.backType, 'button');
+    assert.strictEqual(progressUi.backHeight, 40);
+    assert.notStrictEqual(progressUi.backBackground, 'rgba(0, 0, 0, 0)');
+    assert.notStrictEqual(progressUi.backBorder, '0px');
+    assert.strictEqual(progressUi.backIconHidden, 'true');
     if (progressUi.hoverMedia) assert.strictEqual(progressUi.deleteOpacity, '0');
+    await evaluate('document.querySelector("#btnPlanProgressBack").focus()');
+    var progressBackFocus = await evaluate('(function () {' +
+      'var back = document.querySelector("#btnPlanProgressBack");' +
+      'var style = getComputedStyle(back);' +
+      'return {' +
+        'focused: document.activeElement === back,' +
+        'outlineStyle: style.outlineStyle,' +
+        'outlineWidth: style.outlineWidth' +
+      '};' +
+    '})()');
+    assert.strictEqual(progressBackFocus.focused, true);
+    assert.notStrictEqual(progressBackFocus.outlineStyle, 'none');
+    assert.notStrictEqual(progressBackFocus.outlineWidth, '0px');
     await evaluate('document.querySelector("#planProgressChain .progress-delete").focus()');
     await delay(300);
     var progressDeleteFocus = await evaluate('(function () {' +
       'var del = document.querySelector("#planProgressChain .progress-delete");' +
+      'var style = getComputedStyle(del);' +
+      'var hoverBackground = "";' +
+      'Array.prototype.forEach.call(document.styleSheets, function (sheet) {' +
+        'try {' +
+          'Array.prototype.forEach.call(sheet.cssRules, function (rule) {' +
+            'if (rule.selectorText && rule.selectorText.indexOf(".progress-delete:hover") >= 0) {' +
+              'hoverBackground = rule.style.getPropertyValue("background");' +
+            '}' +
+          '});' +
+        '} catch (error) {}' +
+      '});' +
       'return {' +
         'focused: document.activeElement === del,' +
-        'opacity: getComputedStyle(del).opacity' +
+        'opacity: style.opacity,' +
+        'color: style.color,' +
+        'background: style.backgroundColor,' +
+        'hoverBackground: hoverBackground' +
       '};' +
     '})()');
     assert.strictEqual(progressDeleteFocus.focused, true);
     assert.strictEqual(progressDeleteFocus.opacity, '1');
+    assert.notStrictEqual(progressDeleteFocus.background, 'rgba(0, 0, 0, 0)');
+    assert.strictEqual(progressDeleteFocus.hoverBackground, 'var(--danger-soft)');
     await evaluate('document.activeElement.blur()');
 
     await evaluate('document.querySelector("#planProgressChain [data-progress-add]").click()');
@@ -1095,14 +1162,28 @@ async function main() {
     await evaluate('document.querySelector("#pendingPlanList .plan-text").click()');
     await assertNoOverflow('手机计划进度');
     var mobileProgressLayout = await evaluate('(function () {' +
+      'function paths(svg) {' +
+        'return svg ? Array.prototype.map.call(svg.querySelectorAll("path"), function (path) {' +
+          'return path.getAttribute("d");' +
+        '}) : [];' +
+      '}' +
+      'var progressDelete = document.querySelector("#planProgressChain .progress-delete");' +
+      'var planDelete = document.querySelector("#pendingPlanList .plan-delete");' +
+      'var back = document.querySelector("#btnPlanProgressBack");' +
       'return {' +
         'visible: !document.querySelector("#planProgressView").hidden,' +
         'items: document.querySelectorAll("#planProgressChain .progress-item").length,' +
-        'backHeight: Math.round(document.querySelector("#btnPlanProgressBack").getBoundingClientRect().height),' +
+        'backHeight: Math.round(back.getBoundingClientRect().height),' +
+        'backText: back.textContent.trim(),' +
         'addHeight: Math.round(document.querySelector("#planProgressChain [data-progress-add]").getBoundingClientRect().height),' +
-        'deleteWidth: Math.round(document.querySelector("#planProgressChain .progress-delete").getBoundingClientRect().width),' +
-        'deleteHeight: Math.round(document.querySelector("#planProgressChain .progress-delete").getBoundingClientRect().height),' +
-        'deleteOpacity: getComputedStyle(document.querySelector("#planProgressChain .progress-delete")).opacity,' +
+        'deleteWidth: Math.round(progressDelete.getBoundingClientRect().width),' +
+        'deleteHeight: Math.round(progressDelete.getBoundingClientRect().height),' +
+        'deleteOpacity: getComputedStyle(progressDelete).opacity,' +
+        'deleteRadius: getComputedStyle(progressDelete).borderRadius,' +
+        'deleteBorder: getComputedStyle(progressDelete).borderTopWidth,' +
+        'progressTrashPaths: paths(progressDelete.querySelector("svg")),' +
+        'planTrashPaths: paths(planDelete.querySelector("svg")),' +
+        'planDeleteRadius: getComputedStyle(planDelete).borderRadius,' +
         'formHidden: document.querySelector("#planProgressForm").hidden,' +
         'textWrapped: (function () {' +
           'var text = document.querySelector("#planProgressChain .progress-text");' +
@@ -1117,10 +1198,14 @@ async function main() {
     assert.strictEqual(mobileProgressLayout.visible, true);
     assert.strictEqual(mobileProgressLayout.items, 2);
     assert.ok(mobileProgressLayout.backHeight >= 44);
+    assert.strictEqual(mobileProgressLayout.backText, '返回计划');
     assert.ok(mobileProgressLayout.addHeight >= 44);
     assert.strictEqual(mobileProgressLayout.deleteWidth, 44);
     assert.strictEqual(mobileProgressLayout.deleteHeight, 44);
     assert.strictEqual(mobileProgressLayout.deleteOpacity, '1');
+    assert.strictEqual(mobileProgressLayout.deleteRadius, mobileProgressLayout.planDeleteRadius);
+    assert.strictEqual(mobileProgressLayout.deleteBorder, '0px');
+    assert.deepStrictEqual(mobileProgressLayout.progressTrashPaths, mobileProgressLayout.planTrashPaths);
     assert.strictEqual(mobileProgressLayout.formHidden, true);
     assert.strictEqual(mobileProgressLayout.textWrapped, true);
     await evaluate('document.querySelector("#planProgressChain [data-progress-add]").click()');

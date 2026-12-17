@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.6.3","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.6.4","platform":"android"};</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -1376,11 +1376,50 @@ html.is-mobile-app .topbar {
   gap: 12px;
   margin-bottom: 8px;
 }
-.plan-progress-back {
+.btn.plan-progress-back {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding-inline: 9px;
+  gap: 8px;
+  height: 40px;
+  padding: 0 15px 0 8px;
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--line));
+  border-radius: var(--r-pill);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, .06) 55%),
+    color-mix(in srgb, var(--brand-soft) 82%, var(--panel));
+  color: var(--brand-ink);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 var(--glass-sheen),
+    inset 0 -1px 1px rgba(0, 100, 210, .08),
+    0 4px 12px -8px color-mix(in srgb, var(--brand) 58%, transparent);
+}
+.plan-progress-back-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .42),
+    0 2px 6px -3px color-mix(in srgb, var(--brand) 72%, transparent);
+}
+.btn.plan-progress-back:hover {
+  border-color: color-mix(in srgb, var(--brand) 68%, var(--line));
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .48), rgba(255, 255, 255, .08) 55%),
+    color-mix(in srgb, var(--brand-soft) 88%, var(--brand) 12%);
+  color: var(--brand-ink);
+  box-shadow: inset 0 1px 0 var(--glass-sheen),
+    0 6px 16px -9px color-mix(in srgb, var(--brand) 70%, transparent);
+}
+.btn.plan-progress-back:active {
+  transform: scale(.97);
+}
+.btn.plan-progress-back:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
 }
 .plan-progress-status {
   display: inline-flex;
@@ -1596,17 +1635,20 @@ html.is-mobile-app .topbar {
   height: 30px;
   margin: 0;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--r-pill);
+  border: 0;
+  border-radius: 50%;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   opacity: 1;
-  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+  transition: background-color var(--dur) var(--ease),
     color var(--dur) var(--ease), opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
 .progress-delete:hover {
-  border-color: color-mix(in srgb, var(--danger) 20%, var(--line));
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.progress-delete:focus-visible {
   background: var(--danger-soft);
   color: var(--danger);
 }
@@ -3473,7 +3515,7 @@ html.is-dark .field select { color-scheme: dark; }
   .plan-delete { width: 44px; height: 44px; margin-top: 1px; }
   .plan-timeline { gap: 6px; }
   .plan-node { gap: 4px; }
-  .plan-progress-back { min-height: 44px; }
+  .btn.plan-progress-back { height: 44px; padding: 0 16px 0 8px; }
   .plan-progress-link { padding-left: 6px; }
   .plan-progress-title { font-size: var(--fs-lg); }
   .progress-delete { width: 44px; height: 44px; margin-top: -6px; }
@@ -4123,12 +4165,14 @@ html.is-dark .field select { color-scheme: dark; }
     <section class="plan-progress-view" id="planProgressView" hidden aria-labelledby="planProgressTitle">
       <section class="hero plan-progress-hero">
         <div class="plan-progress-top">
-          <button type="button" class="btn btn-ghost btn-sm plan-progress-back" id="btnPlanProgressBack">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M15 18l-6-6 6-6"/>
-            </svg>
-            返回计划
+          <button type="button" class="btn plan-progress-back" id="btnPlanProgressBack">
+            <span class="plan-progress-back-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+                   stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 18l-6-6 6-6"/>
+              </svg>
+            </span>
+            <span>返回计划</span>
           </button>
           <span class="plan-progress-status" id="planProgressStatus">待完成</span>
         </div>
@@ -7624,6 +7668,14 @@ html.is-dark .field select { color-scheme: dark; }
       ' aria-label="' + escapeHTML((plan.done ? '标记未完成：' : '标记完成：') + plan.text) + '">';
   }
 
+  function planTrashIconMarkup() {
+    return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
+      '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>' +
+    '</svg>';
+  }
+
   function planTimelineMarkup(plan) {
     var createdDate = new Date(Number(plan.createdAt));
     var createdDatetime = isFinite(createdDate.getTime()) ? createdDate.toISOString() : '';
@@ -7675,11 +7727,7 @@ html.is-dark .field select { color-scheme: dark; }
       '</div>' +
       '<button type="button" class="plan-delete" data-plan-delete aria-label="' +
         escapeHTML('删除计划：' + plan.text) + '">' +
-        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
-          'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-          '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
-          '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>' +
-        '</svg>' +
+        planTrashIconMarkup() +
       '</button>' +
     '</li>';
   }
@@ -7921,10 +7969,7 @@ html.is-dark .field select { color-scheme: dark; }
         '<p class="progress-text">' + escapeHTML(entry.text) + '</p>' +
         '<button type="button" class="progress-delete" data-progress-delete aria-label="' +
           escapeHTML('删除进度：' + entry.text) + '">' +
-          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
-            'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-            '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
-          '</svg>' +
+          planTrashIconMarkup() +
         '</button>' +
       '</div>' +
     '</li>';

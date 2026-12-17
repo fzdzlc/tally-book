@@ -3166,6 +3166,14 @@
       ' aria-label="' + escapeHTML((plan.done ? '标记未完成：' : '标记完成：') + plan.text) + '">';
   }
 
+  function planTrashIconMarkup() {
+    return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
+      '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>' +
+    '</svg>';
+  }
+
   function planTimelineMarkup(plan) {
     var createdDate = new Date(Number(plan.createdAt));
     var createdDatetime = isFinite(createdDate.getTime()) ? createdDate.toISOString() : '';
@@ -3217,11 +3225,7 @@
       '</div>' +
       '<button type="button" class="plan-delete" data-plan-delete aria-label="' +
         escapeHTML('删除计划：' + plan.text) + '">' +
-        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
-          'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-          '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
-          '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>' +
-        '</svg>' +
+        planTrashIconMarkup() +
       '</button>' +
     '</li>';
   }
@@ -3463,10 +3467,7 @@
         '<p class="progress-text">' + escapeHTML(entry.text) + '</p>' +
         '<button type="button" class="progress-delete" data-progress-delete aria-label="' +
           escapeHTML('删除进度：' + entry.text) + '">' +
-          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
-            'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-            '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>' +
-          '</svg>' +
+          planTrashIconMarkup() +
         '</button>' +
       '</div>' +
     '</li>';

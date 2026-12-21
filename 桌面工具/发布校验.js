@@ -53,7 +53,7 @@ if (!new RegExp('^version: ' + escapeRegExp(pkg.version) + '$', 'm').test(update
 if (!new RegExp('^path: ' + escapeRegExp(fileName) + '$', 'm').test(updateManifest)) {
   throw new Error('latest.yml 没有指向当前安装包');
 }
-var manifestSize = Number((updateManifest.match(/^size:\s*(\d+)/m) || [])[1]);
+var manifestSize = Number((updateManifest.match(/^[ \t]*size:\s*(\d+)/m) || [])[1]);
 if (!isFinite(manifestSize) || manifestSize !== fs.statSync(artifactPath).size) {
   throw new Error('latest.yml 的文件大小与安装包不一致');
 }

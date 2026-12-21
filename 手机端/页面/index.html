@@ -934,6 +934,19 @@ html.is-mobile-app .topbar {
 }
 .col-main, .col-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 
+/* 宽屏上按内容密度分配四张功能卡：记一笔、统计、签到并排，数据横向收尾 */
+@media (min-width: 1241px) {
+  .layout {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .col-main, .col-side { display: contents; }
+  .entry-card { grid-column: span 5; }
+  .stats { grid-column: span 4; }
+  .checkin { grid-column: span 3; }
+  .data-card { grid-column: 1 / -1; }
+}
+
 .card {
   position: relative;
   background: var(--glass-panel-bg);
@@ -2076,6 +2089,7 @@ html.is-mobile-app .topbar {
 }
 
 /* ---------- 明细列表 ---------- */
+.records { margin-top: var(--sp-4); }
 .record-list { display: flex; flex-direction: column; gap: 18px; }
 .day-group { display: flex; flex-direction: column; gap: 2px; content-visibility: auto; contain-intrinsic-size: auto 140px; }
 .day-head {
@@ -3970,62 +3984,6 @@ html.is-dark .field select { color-scheme: dark; }
         </form>
       </section>
 
-      <!-- 明细 -->
-      <section class="card records">
-        <div class="card-head">
-          <h2>消费明细</h2>
-          <p class="card-sub" id="listSummary">共 0 笔</p>
-        </div>
-
-        <div class="filters">
-          <div class="range-row" role="group" aria-label="时间范围">
-            <div class="month-nav" id="monthNav" role="group" aria-label="按月份查看">
-              <button type="button" class="month-step" id="monthPrev" aria-label="上一个月" title="上一个月">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
-              </button>
-              <span class="month-current" id="monthCurrent" aria-live="polite">本月</span>
-              <button type="button" class="month-step" id="monthNext" aria-label="下一个月" title="下一个月">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-              </button>
-            </div>
-            <button type="button" class="chip chip-now" id="monthNow" hidden>回到本月</button>
-            <button type="button" class="chip" data-range="month">按月</button>
-            <button type="button" class="chip" data-range="7">近7天</button>
-            <button type="button" class="chip" data-range="30">近30天</button>
-            <button type="button" class="chip" data-range="all">全部</button>
-            <button type="button" class="chip" data-range="custom">自定义</button>
-          </div>
-          <div class="custom-range" id="customRange" hidden>
-            <span class="field-inline"><label for="dateFrom">从</label>
-              <span class="date-wrap">
-                <input type="date" id="dateFrom" aria-haspopup="dialog" aria-expanded="false">
-                <button type="button" class="date-trigger" tabindex="-1" aria-hidden="true"></button>
-              </span>
-            </span>
-            <span class="field-inline"><label for="dateTo">到</label>
-              <span class="date-wrap">
-                <input type="date" id="dateTo" aria-haspopup="dialog" aria-expanded="false">
-                <button type="button" class="date-trigger" tabindex="-1" aria-hidden="true"></button>
-              </span>
-            </span>
-          </div>
-          <div class="search-row">
-            <div class="search">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/>
-              </svg>
-              <input type="search" id="searchInput" placeholder="搜索备注" aria-label="搜索备注">
-            </div>
-          </div>
-          <div class="cat-row" id="catRow" role="group" aria-label="按类别筛选"></div>
-        </div>
-
-        <div id="recordList" class="record-list"></div>
-        <div class="list-more" id="listMore" hidden></div>
-      </section>
-    </div>
-
-    <aside class="col-side">
       <section class="card stats">
         <div class="card-head">
           <h2>消费统计</h2>
@@ -4045,7 +4003,9 @@ html.is-dark .field select { color-scheme: dark; }
           <div class="bars" id="bars"></div>
         </div>
       </section>
+    </div>
 
+    <aside class="col-side">
       <!-- 每日签到：账目日期是哪天，哪天就自动算签到 -->
       <section class="card checkin" id="checkinCard" aria-labelledby="checkinTitle">
         <div class="card-head">
@@ -4087,6 +4047,60 @@ html.is-dark .field select { color-scheme: dark; }
       </section>
     </aside>
   </div>
+
+  <!-- 消费明细 -->
+  <section class="card records">
+    <div class="card-head">
+      <h2>消费明细</h2>
+      <p class="card-sub" id="listSummary">共 0 笔</p>
+    </div>
+
+    <div class="filters">
+      <div class="range-row" role="group" aria-label="时间范围">
+        <div class="month-nav" id="monthNav" role="group" aria-label="按月份查看">
+          <button type="button" class="month-step" id="monthPrev" aria-label="上一个月" title="上一个月">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+          </button>
+          <span class="month-current" id="monthCurrent" aria-live="polite">本月</span>
+          <button type="button" class="month-step" id="monthNext" aria-label="下一个月" title="下一个月">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+        <button type="button" class="chip chip-now" id="monthNow" hidden>回到本月</button>
+        <button type="button" class="chip" data-range="month">按月</button>
+        <button type="button" class="chip" data-range="7">近7天</button>
+        <button type="button" class="chip" data-range="30">近30天</button>
+        <button type="button" class="chip" data-range="all">全部</button>
+        <button type="button" class="chip" data-range="custom">自定义</button>
+      </div>
+      <div class="custom-range" id="customRange" hidden>
+        <span class="field-inline"><label for="dateFrom">从</label>
+          <span class="date-wrap">
+            <input type="date" id="dateFrom" aria-haspopup="dialog" aria-expanded="false">
+            <button type="button" class="date-trigger" tabindex="-1" aria-hidden="true"></button>
+          </span>
+        </span>
+        <span class="field-inline"><label for="dateTo">到</label>
+          <span class="date-wrap">
+            <input type="date" id="dateTo" aria-haspopup="dialog" aria-expanded="false">
+            <button type="button" class="date-trigger" tabindex="-1" aria-hidden="true"></button>
+          </span>
+        </span>
+      </div>
+      <div class="search-row">
+        <div class="search">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/>
+          </svg>
+          <input type="search" id="searchInput" placeholder="搜索备注" aria-label="搜索备注">
+        </div>
+      </div>
+      <div class="cat-row" id="catRow" role="group" aria-label="按类别筛选"></div>
+    </div>
+
+    <div id="recordList" class="record-list"></div>
+    <div class="list-more" id="listMore" hidden></div>
+  </section>
   </section>
 
   <section class="view view-plans" id="plansView" hidden aria-labelledby="plansTitle">

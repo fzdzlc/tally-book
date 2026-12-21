@@ -918,6 +918,19 @@ html.is-mobile-app .topbar {
 }
 .col-main, .col-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 
+/* 宽屏上按内容密度分配四张功能卡：记一笔、统计、签到并排，数据横向收尾 */
+@media (min-width: 1241px) {
+  .layout {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .col-main, .col-side { display: contents; }
+  .entry-card { grid-column: span 5; }
+  .stats { grid-column: span 4; }
+  .checkin { grid-column: span 3; }
+  .data-card { grid-column: 1 / -1; }
+}
+
 .card {
   position: relative;
   background: var(--glass-panel-bg);
@@ -2060,6 +2073,7 @@ html.is-mobile-app .topbar {
 }
 
 /* ---------- 明细列表 ---------- */
+.records { margin-top: var(--sp-4); }
 .record-list { display: flex; flex-direction: column; gap: 18px; }
 .day-group { display: flex; flex-direction: column; gap: 2px; content-visibility: auto; contain-intrinsic-size: auto 140px; }
 .day-head {

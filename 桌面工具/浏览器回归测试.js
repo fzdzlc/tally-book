@@ -189,6 +189,9 @@ async function main() {
 
     var desktop = await evaluate('(function () {' +
       'var tabbar = document.querySelector("#tabbar");' +
+      'var ledger = document.querySelector("#ledgerView");' +
+      'var records = ledger.querySelector(".records");' +
+      'var modules = ledger.querySelectorAll(".layout .card");' +
       'return {' +
         'tabPosition: getComputedStyle(tabbar).position,' +
         'tabVisible: getComputedStyle(tabbar).display !== "none",' +
@@ -196,7 +199,11 @@ async function main() {
         'sidebarGone: document.querySelector("#sidebar") === null && document.querySelector("#btnMenu") === null,' +
         'ledgerVisible: !document.querySelector("#ledgerView").hidden,' +
         'plansHidden: document.querySelector("#plansView").hidden,' +
-        'navCount: document.querySelector("#planNavCount").textContent' +
+        'navCount: document.querySelector("#planNavCount").textContent,' +
+        'recordsLast: ledger.lastElementChild === records,' +
+        'recordsBelowModules: Array.prototype.every.call(modules, function (module) {' +
+          'return records.getBoundingClientRect().top > module.getBoundingClientRect().bottom;' +
+        '})' +
       '};' +
     '})()');
     assert.strictEqual(desktop.tabPosition, 'fixed');
@@ -206,6 +213,8 @@ async function main() {
     assert.strictEqual(desktop.ledgerVisible, true);
     assert.strictEqual(desktop.plansHidden, true);
     assert.strictEqual(desktop.navCount, '0');
+    assert.strictEqual(desktop.recordsLast, true);
+    assert.strictEqual(desktop.recordsBelowModules, true);
     await assertNoOverflow('桌面账本');
     console.log('✓ 旧 v3 自动迁移到 v4，底部 Tab 栏与默认账本视图正确');
 
@@ -227,15 +236,22 @@ async function main() {
       'var layout = document.querySelector(".layout");' +
       'return {' +
         'wrap: Math.round(document.querySelector(".wrap").getBoundingClientRect().width),' +
-        'side: Math.round(document.querySelector(".col-side").getBoundingClientRect().width),' +
+        'entry: Math.round(document.querySelector(".entry-card").getBoundingClientRect().width),' +
+        'stats: Math.round(document.querySelector(".stats").getBoundingClientRect().width),' +
+        'checkin: Math.round(document.querySelector(".checkin").getBoundingClientRect().width),' +
+        'data: Math.round(document.querySelector(".data-card").getBoundingClientRect().width),' +
+        'layoutWidth: Math.round(layout.getBoundingClientRect().width),' +
         'recordsMax: parseFloat(getComputedStyle(document.querySelector(".records")).maxHeight),' +
         'layoutCols: getComputedStyle(layout).gridTemplateColumns.split(" ").length' +
       '};' +
     '})()');
     assertNear(wide2560.wrap, 1880, '2560 内容宽度');
-    assertNear(wide2560.side, 440, '2560 账本侧栏');
+    assertNear(wide2560.entry, 748, '2560 记一笔宽度');
+    assertNear(wide2560.stats, 595, '2560 消费统计宽度');
+    assertNear(wide2560.checkin, 441, '2560 每日签到宽度');
+    assertNear(wide2560.data, wide2560.layoutWidth, '2560 数据卡横跨整行');
     assertNear(wide2560.recordsMax, 1120, '2560 明细最大高度');
-    assert.strictEqual(wide2560.layoutCols, 2);
+    assert.strictEqual(wide2560.layoutCols, 12);
     await evaluate('document.querySelector("#navPlans").click()');
     var plans2560 = await evaluate('(function () {' +
       'var card = document.querySelector(".plans-card");' +
@@ -265,11 +281,15 @@ async function main() {
     var wide1920 = await evaluate('(function () {' +
       'return {' +
         'wrap: Math.round(document.querySelector(".wrap").getBoundingClientRect().width),' +
-        'side: Math.round(document.querySelector(".col-side").getBoundingClientRect().width)' +
+        'entry: Math.round(document.querySelector(".entry-card").getBoundingClientRect().width),' +
+        'stats: Math.round(document.querySelector(".stats").getBoundingClientRect().width),' +
+        'checkin: Math.round(document.querySelector(".checkin").getBoundingClientRect().width)' +
       '};' +
     '})()');
     assertNear(wide1920.wrap, 1680, '1920 内容宽度');
-    assertNear(wide1920.side, 420, '1920 账本侧栏');
+    assertNear(wide1920.entry, 665, '1920 记一笔宽度');
+    assertNear(wide1920.stats, 528, '1920 消费统计宽度');
+    assertNear(wide1920.checkin, 391, '1920 每日签到宽度');
     await evaluate('document.querySelector("#navPlans").click()');
     var plans1920 = await evaluate('(function () {' +
       'var cols = getComputedStyle(document.querySelector(".plans-card")).gridTemplateColumns.split(" ");' +
@@ -287,11 +307,15 @@ async function main() {
     var wide1440 = await evaluate('(function () {' +
       'return {' +
         'wrap: Math.round(document.querySelector(".wrap").getBoundingClientRect().width),' +
-        'side: Math.round(document.querySelector(".col-side").getBoundingClientRect().width)' +
+        'entry: Math.round(document.querySelector(".entry-card").getBoundingClientRect().width),' +
+        'stats: Math.round(document.querySelector(".stats").getBoundingClientRect().width),' +
+        'checkin: Math.round(document.querySelector(".checkin").getBoundingClientRect().width)' +
       '};' +
     '})()');
     assertNear(wide1440.wrap, 1320, '1440 内容宽度');
-    assertNear(wide1440.side, 400, '1440 账本侧栏');
+    assertNear(wide1440.entry, 516, '1440 记一笔宽度');
+    assertNear(wide1440.stats, 409, '1440 消费统计宽度');
+    assertNear(wide1440.checkin, 303, '1440 每日签到宽度');
     await evaluate('document.querySelector("#navPlans").click()');
     var plans1440 = await evaluate('(function () {' +
       'var card = document.querySelector(".plans-card");' +
@@ -309,6 +333,7 @@ async function main() {
     assert.strictEqual(plans1440.groupsDisplay, 'flex');
 
     await setViewport(1280, 860, false);
+    await assertNoOverflow('1280 账本');
     await evaluate('document.querySelector("#navPlans").click()');
     var base1280 = await evaluate('(function () {' +
       'return {' +
@@ -322,7 +347,7 @@ async function main() {
     assert.strictEqual(base1280.cardDisplay, 'block');
     await assertNoOverflow('1280 桌面');
     await setViewport(1440, 900, false);
-    console.log('✓ 大屏三档自适应：2560 内容 1880/计划 1600 双栏，1920/1440 阶梯正确，1280 保持原样');
+    console.log('✓ 大屏三档自适应：上方功能卡按 5/4/3 比例分配，数据横跨整行，计划页保持原样');
 
     await evaluate('document.querySelector("#navPlans").click()');
     assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), true);
@@ -1045,6 +1070,9 @@ async function main() {
 
     assert.strictEqual(await evaluate('window.innerWidth'), 390);
     var mobileLayout = await evaluate('(function () {' +
+      'var ledger = document.querySelector("#ledgerView");' +
+      'var records = ledger.querySelector(".records");' +
+      'var modules = ledger.querySelectorAll(".layout .card");' +
       'return {' +
         'tabVisible: getComputedStyle(document.querySelector("#tabbar")).display !== "none",' +
         'tabFits: document.querySelector("#tabbar").getBoundingClientRect().right <= window.innerWidth &&' +
@@ -1053,7 +1081,11 @@ async function main() {
         'dateInputWidth: Math.round(document.querySelector("#entryDate").getBoundingClientRect().width),' +
         'sidebarGone: document.querySelector("#sidebar") === null && document.querySelector("#drawerScrim") === null,' +
         'appMargin: parseFloat(getComputedStyle(document.querySelector(".app-main")).marginLeft),' +
-        'navCount: document.querySelector("#planNavCount").textContent' +
+        'navCount: document.querySelector("#planNavCount").textContent,' +
+        'recordsLast: ledger.lastElementChild === records,' +
+        'recordsBelowModules: Array.prototype.every.call(modules, function (module) {' +
+          'return records.getBoundingClientRect().top > module.getBoundingClientRect().bottom;' +
+        '})' +
       '};' +
     '})()');
     assert.strictEqual(mobileLayout.tabVisible, true);
@@ -1063,6 +1095,8 @@ async function main() {
     assert.strictEqual(mobileLayout.sidebarGone, true);
     assert.strictEqual(mobileLayout.appMargin, 0);
     assert.strictEqual(mobileLayout.navCount, '1');
+    assert.strictEqual(mobileLayout.recordsLast, true);
+    assert.strictEqual(mobileLayout.recordsBelowModules, true);
     await assertNoOverflow('手机账本');
 
     await evaluate('(function () {' +

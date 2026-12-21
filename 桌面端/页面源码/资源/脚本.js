@@ -36,6 +36,7 @@
   var MAX_PLAN_TEXT = 100;
   var MAX_PLAN_PROGRESS = 500;
   var MAX_PLAN_PROGRESS_TEXT = 200;
+  var MAX_THUMB_CHARS = 256 * 1024;
   var COMPUTER_SHARE_PORT = 47831;
   var SYNC_CONFIG_KEY = STORE_KEY + '_computer_share';
   var SYNC_CACHE_KEY = STORE_KEY + '_computer_cache';
@@ -71,6 +72,7 @@
   var MOBILE_RELEASES_API = 'https://api.github.com/repos/fzdzlc/tally-book/releases/latest';
   var MOBILE_RELEASES_URL = 'https://github.com/fzdzlc/tally-book/releases/latest';
   var desktopInfo = null;
+  var baseDataNote = '';
   var lastDesktopThemeKey = '';
 
   /* ------------------------------------------------------------------ *
@@ -79,6 +81,28 @@
 
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  function trapFocusWithin(container, event) {
+    if (!container) return;
+    var selector = 'button:not([disabled]):not([hidden]), [href], input:not([disabled]):not([type="hidden"]), ' +
+      'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    var nodes = Array.prototype.slice.call(container.querySelectorAll(selector)).filter(function (node) {
+      return node.getClientRects().length > 0;
+    });
+    if (!nodes.length) return;
+    var first = nodes[0];
+    var last = nodes[nodes.length - 1];
+    var active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !container.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !container.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 
   function pad2(n) { return n < 10 ? '0' + n : String(n); }
   function toISO(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
@@ -101,13 +125,7 @@
   // 一律按 UTC 计算：本地时间做 ±86400000 的加减，遇到夏令时会偏移一小时，
   // 跨天判断就会错一天。签到要按"自然日"去重，必须稳。
   function todayISO() { return toISO(new Date()); }
-  function isISODate(s) {
-    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
-    // 反向校验：2026-02-31 / 2026-13-01 这类"格式对但日子不存在"的串要挡掉
-    var p = s.split('-');
-    var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
-    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) === s;
-  }
+  function isISODate(s) { return window.TallyCore.isISODate(s); }
   function dayAdd(iso, n) {
     var p = String(iso).split('-');
     var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) + n * 86400000);
@@ -180,9 +198,14 @@
     editingId: null
   };
 
+  var currentView = 'ledger';
+
   var lastAddedId = '';               // 刚保存的记录，渲染时高亮一下
   var recordsExpanded = false;        // 消费明细：默认折叠，只看最近几条
   var LIST_PREVIEW_ROWS = 10;         // 折叠时至少展示的条数（按整天分组取整）
+  var RECORD_RENDER_ROWS = 200;       // 展开时每次最多渲染的行数（增量加载）
+  var recordsRenderRows = RECORD_RENDER_ROWS;
+  var lastRecordListSignature = '';
   var activePlanProgressId = '';      // 当前打开进度链的计划 ID
   var planProgressFormOpen = false;   // 进度链的添加表单是否展开
   var enteringPlanProgressId = '';    // 刚加入的记录，渲染时播放一次出现动效
@@ -195,18 +218,25 @@
   var monthPinned = false;            // 用户手动翻到历史月份后，跨月不自动改
   var storageMode = 'local';          // local、desktop、remote
   var remoteConfig = null;            // 手机连接的电脑地址与设备令牌
+  var remoteSession = 0;              // 连接会话代数：断开/换地址后丢弃在途响应
   var remoteOnline = true;            // 手机连接是否可用
   var lastKnownRevision = 0;
   var saveInFlight = false;
   var syncPollTimer = null;
+  var syncPollDelay = 2000;
   var desktopRefreshPending = false;
   var desktopChangesBound = false;
   var remotePollInFlight = false;
   var editorBaseId = '';
   var editorRemoteChanged = false;
+  var editorFocusBefore = null;
+  var editorFocusRowId = '';
+  var editorSaveToken = 0;
+  var importFocusBefore = null;
   var shareUiState = null;
   var pendingPairing = null;
   var pairingBusy = false;
+  var shareSession = 0;
   var syncStartupMessage = '';
   var shareUiBound = false;
   var mobileAddressEditing = false;
@@ -236,61 +266,16 @@
   }
 
   function normalizePlanProgressList(list) {
-    var seen = Object.create(null);
-    var out = [];
-    (Array.isArray(list) ? list : []).forEach(function (raw) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
-      var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-      var text = String(raw.text == null ? '' : raw.text).trim();
-      var createdAt = Number(raw.createdAt);
-      var createdAtDate = new Date(createdAt);
-      if (!id || id.length > 200 || !text || !isFinite(createdAt) || createdAt <= 0 ||
-          !isFinite(createdAtDate.getTime()) || seen[id]) return;
-      seen[id] = true;
-      out.push({
-        id: id,
-        text: clipPlanProgressText(text),
-        createdAt: createdAt
-      });
-    });
-    return out.sort(function (a, b) { return a.createdAt - b.createdAt; });
+    return window.TallyCore.normalizePlanProgressList(list);
   }
 
   // 计划只保留固定字段；时间戳必须是有效正数，完成项必须有完成时间。
   function normalizePlan(raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-    var text = String(raw.text == null ? '' : raw.text).trim();
-    var createdAt = Number(raw.createdAt);
-    if (!id || id.length > 200 || !text || !isFinite(createdAt) || createdAt <= 0) return null;
-
-    var done = raw.done === true;
-    var completedAt = null;
-    if (done) {
-      completedAt = Number(raw.completedAt);
-      if (!isFinite(completedAt) || completedAt <= 0) return null;
-    }
-
-    return {
-      id: id,
-      text: clipPlanText(text),
-      done: done,
-      createdAt: createdAt,
-      completedAt: completedAt,
-      progress: normalizePlanProgressList(raw.progress)
-    };
+    return window.TallyCore.normalizePlan(raw);
   }
 
   function normalizePlans(list) {
-    var seen = Object.create(null);
-    var out = [];
-    (Array.isArray(list) ? list : []).forEach(function (raw) {
-      var plan = normalizePlan(raw);
-      if (!plan || seen[plan.id]) return;
-      seen[plan.id] = true;
-      out.push(plan);
-    });
-    return out;
+    return window.TallyCore.normalizePlans(list);
   }
 
   // 旧 localStorage 账本进入电脑唯一账本前，先按页面现有规则修正日期字段。
@@ -308,12 +293,15 @@
         throw new Error('第 ' + (index + 1) + ' 条记录格式不正确');
       }
       var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-      var amount = Number(raw.amount);
+      var amount = Math.round(Number(raw.amount) * 100) / 100;
       if (!id || id.length > 200 || !isFinite(amount) || amount <= 0 || amount > 1000000) {
         throw new Error('第 ' + (index + 1) + ' 条记录内容不完整');
       }
       if (seen[id]) throw new Error('第 ' + (index + 1) + ' 条记录 ID 重复');
       seen[id] = true;
+      if (raw.category !== undefined && raw.category !== null && typeof raw.category !== 'string') {
+        throw new Error('第 ' + (index + 1) + ' 条记录分类格式不正确');
+      }
 
       var parsed = parseEntryDate(raw.date);
       var date = '';
@@ -331,14 +319,15 @@
         merchant: String(raw.merchant == null ? '' : raw.merchant).trim().slice(0, 200),
         date: date,
         time: time,
-        category: Object.prototype.hasOwnProperty.call(CAT_MAP, raw.category) ? raw.category : 'other',
+        category: (typeof raw.category === 'string' &&
+          Object.prototype.hasOwnProperty.call(CAT_MAP, raw.category)) ? raw.category : 'other',
         note: String(raw.note == null ? '' : raw.note).trim().slice(0, 200),
         source: 'manual',
         edited: !!raw.edited,
         createdAt: createdAt
       };
       if (raw.thumb !== undefined && raw.thumb !== null && String(raw.thumb)) {
-        entry.thumb = String(raw.thumb);
+        entry.thumb = String(raw.thumb).slice(0, MAX_THUMB_CHARS);
       }
       entries.push(entry);
     });
@@ -348,6 +337,42 @@
       checkins: [],
       plans: normalizePlans(rawBook.plans)
     };
+  }
+
+  function normalizeLocalEntries(list) {
+    var seen = Object.create(null);
+    var entries = [];
+    var badIds = false;
+    var changed = false;
+    (Array.isArray(list) ? list : []).forEach(function (raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        changed = true;
+        return;
+      }
+      var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
+      if (!id || id.length > 200 || seen[id]) {
+        badIds = true;
+        return;
+      }
+      seen[id] = true;
+      var amount = Number(raw.amount);
+      if (!isFinite(amount) || amount <= 0) {
+        changed = true;
+        return;
+      }
+      var category = typeof raw.category === 'string' &&
+        Object.prototype.hasOwnProperty.call(CAT_MAP, raw.category) ? raw.category : 'other';
+      if (String(raw.id).trim() !== raw.id || typeof raw.amount !== 'number' ||
+          Math.round(amount * 100) / 100 !== amount || category !== raw.category) {
+        changed = true;
+      }
+      entries.push(Object.assign({}, raw, {
+        id: id,
+        amount: Math.round(amount * 100) / 100,
+        category: category
+      }));
+    });
+    return { entries: entries, badIds: badIds, changed: changed };
   }
 
   function loadLocalBook() {
@@ -377,10 +402,14 @@
         throw new Error('账本结构不完整');
       }
       if (data && Array.isArray(data.entries)) {
-        // 只保留有效记录；旧版可能残留的草稿(drafts)字段直接忽略
-        state.entries = data.entries.filter(function (e) {
-          return e && typeof e === 'object' && isFinite(Number(e.amount)) && Number(e.amount) > 0;
-        });
+        // 统一 ID 为字符串、去重并修正未知分类；ID 缺失/重复时保持锁定，避免误编辑或误删。
+        var normalizedEntries = normalizeLocalEntries(data.entries);
+        if (normalizedEntries.badIds) {
+          lockBook('本地账本存在缺失或重复的记录 ID，已锁定保存；请先导出原始数据', raw);
+          return;
+        }
+        if (normalizedEntries.changed) migrated = true;
+        state.entries = normalizedEntries.entries;
       }
       // 签到不再单独维护：哪天有账目，哪天就算签到。
       // 旧版存下来的 checkins 和账目对不上时重写一次（没有账目的旧签到会消失）。
@@ -398,6 +427,8 @@
         migrated = true;
       }
       if (Number(data.v) !== 4) migrated = true;
+      bookLocked = false;
+      recoveryRaw = '';
     } catch (e) {
       console.warn('读取本地数据失败', e);
       bookLocked = true;
@@ -451,6 +482,8 @@
       checkins: checkinDates(),
       plans: state.plans
     });
+    bookLocked = false;
+    recoveryRaw = '';
 
     if (previousEditingId) {
       var nextEditingEntry = state.entries.filter(function (entry) {
@@ -637,6 +670,8 @@
     try {
       localStorage.setItem(SYNC_CACHE_KEY, JSON.stringify({
         revision: Number(revision) || 0,
+        serverId: remoteConfig ? String(remoteConfig.serverId || '') : '',
+        url: remoteConfig ? String(remoteConfig.url || '') : '',
         book: book,
         savedAt: Date.now()
       }));
@@ -648,10 +683,18 @@
       var raw = localStorage.getItem(SYNC_CACHE_KEY);
       var cached = raw ? JSON.parse(raw) : null;
       if (!cached || !cached.book || !Array.isArray(cached.book.entries)) return null;
+      if (remoteConfig) {
+        if (cached.serverId && String(cached.serverId) !== String(remoteConfig.serverId)) return null;
+        if (cached.url && String(cached.url) !== String(remoteConfig.url)) return null;
+      }
       return cached;
     } catch (error) {
       return null;
     }
+  }
+
+  function clearRemoteCache() {
+    try { localStorage.removeItem(SYNC_CACHE_KEY); } catch (error) { /* 忽略清理失败 */ }
   }
 
   function parseRemoteResponse(response) {
@@ -690,12 +733,17 @@
         throw new Error(REMOTE_NETWORK_ERROR);
       });
     }
-    return fetch(url, {
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : null;
+    var fetchOptions = {
       method: method || 'GET',
       headers: headers,
       body: body === undefined || body === null ? undefined : JSON.stringify(body),
       cache: 'no-store'
-    }).then(function (response) {
+    };
+    if (controller) fetchOptions.signal = controller.signal;
+    return fetch(url, fetchOptions).then(function (response) {
+      if (timer) clearTimeout(timer);
       if (response.status === 204) return { status: 204, data: {} };
       return response.text().then(function (text) {
         var data = {};
@@ -705,6 +753,7 @@
         return { status: response.status, data: data };
       });
     }, function () {
+      if (timer) clearTimeout(timer);
       throw new Error(REMOTE_NETWORK_ERROR);
     });
   }
@@ -712,6 +761,7 @@
   function updateRemoteConnection(online, message) {
     var wasOnline = remoteOnline;
     remoteOnline = !!online;
+    if (remoteOnline) syncStartupMessage = '';
     updateSyncNotes();
     if (!online && wasOnline && message) toast(message, 'warn');
   }
@@ -740,6 +790,13 @@
       if (!info || Number(info.revision) <= lastKnownRevision) return;
       if (saveInFlight) {
         desktopRefreshPending = true;
+        return;
+      }
+      if (info.book && Array.isArray(info.book.entries)) {
+        // 主进程广播已带新账本，直接应用，省去渲染进程再次 getBook 的整本读盘。
+        applyLoadedBook(info.book, info.revision, JSON.stringify(info.book));
+        renderAll();
+        updateSyncNotes();
         return;
       }
       refreshDesktopBook().catch(function () {});
@@ -812,6 +869,7 @@
         updateRemoteConnection(true);
         writeRemoteCache(response.data.book, response.data.revision);
       } else if (response.status === 401) {
+        clearRemoteCache();
         throw new Error('电脑已取消这台手机的配对');
       } else {
         throw new Error(response.data && response.data.message ? response.data.message : '电脑没有返回账本');
@@ -923,7 +981,7 @@
   function saveDesktop() {
     if (!beginSharedSave()) return Promise.resolve(false);
     var baseBook = lastBookForPatch();
-    var nextBook = JSON.parse(serializeBook());
+    var nextBook = { v: 4, entries: state.entries, plans: state.plans };
     var patch = buildBookPatch(baseBook, nextBook);
     if (patchIsEmpty(patch)) return Promise.resolve(finishSharedSave(true));
     return Promise.resolve(desktopBridge.applyBookPatch(patch)).then(function (result) {
@@ -951,11 +1009,14 @@
       return Promise.resolve(finishSharedSave(false));
     }
     var baseBook = lastBookForPatch();
-    var nextBook = JSON.parse(serializeBook());
+    var nextBook = { v: 4, entries: state.entries, plans: state.plans };
     var patch = buildBookPatch(baseBook, nextBook);
     if (patchIsEmpty(patch)) return Promise.resolve(finishSharedSave(true));
+    var session = remoteSession;
     return remoteRequest('/api/book/apply', 'POST', { patch: patch }).then(function (response) {
+      if (session !== remoteSession || storageMode !== 'remote' || !remoteConfig) return false;
       if (response.status === 401) {
+        clearRemoteCache();
         updateRemoteConnection(false);
         toast('电脑已取消这台手机的配对，请重新连接', 'bad');
         return false;
@@ -971,10 +1032,13 @@
       notifyPatchEffects(response.data.effects);
       return true;
     }).catch(async function (error) {
+      if (session !== remoteSession || storageMode !== 'remote' || !remoteConfig) return false;
       // 写入可能已经成功，只是响应丢失。先对账，确认服务器上已有这次修改就按成功处理，避免重复记账。
       try {
         var latest = await remoteRequest('/api/book?since=0');
+        if (session !== remoteSession || storageMode !== 'remote' || !remoteConfig) return false;
         if (latest.status === 401) {
+          clearRemoteCache();
           updateRemoteConnection(false);
           toast('电脑已取消这台手机的配对，请重新连接', 'bad');
           return false;
@@ -1022,6 +1086,7 @@
           };
         }
         if (response.status === 401) {
+          clearRemoteCache();
           updateRemoteConnection(false);
           return { ok: false, code: 'UNAUTHORIZED', message: '电脑已取消这台手机的配对' };
         }
@@ -1074,155 +1139,36 @@
    * ------------------------------------------------------------------ */
 
   var el = {};
+  var DOM_IDS = [
+    'heroLabel', 'heroAmount', 'heroCount', 'heroAvg', 'heroAvgCell', 'heroDeltaValue',
+    'heroDeltaNote', 'heroMax', 'heroTopCat', 'entryForm', 'entryAmount', 'amountEq',
+    'catPicker', 'entryDate', 'entryNote', 'entryTip', 'btnSaveEntry', 'listSummary',
+    'recordList', 'listMore', 'catRow', 'monthNav', 'monthPrev', 'monthNext',
+    'monthCurrent', 'monthNow', 'customRange', 'dateFrom', 'dateTo', 'searchInput',
+    'statsScope', 'statsTotal', 'statsCount', 'donut', 'legend', 'bars',
+    'barsTitle', 'checkinCard', 'checkinBadge', 'checkinHint', 'checkinStreak', 'checkinGrid',
+    'ckTotal', 'ckMonth', 'ckBest', 'importModal', 'importModalBody', 'importModalTitle',
+    'importRun', 'modal', 'mAmount', 'mNote', 'mDate', 'mTime',
+    'mCategory', 'mCategoryTrigger', 'mCategoryValue', 'mCategoryDot', 'mSave', 'mDelete',
+    'toastWrap', 'spotlight', 'navLedger', 'navPlans', 'planNavCount', 'ledgerView',
+    'plansView', 'planForm', 'planInput', 'planFormTip', 'plansPendingCount', 'plansDoneCount',
+    'pendingGroupCount', 'doneGroupCount', 'pendingPlanList', 'donePlanList', 'plansMainView', 'planProgressView',
+    'btnPlanProgressBack', 'planProgressStatus', 'planProgressTitle', 'planProgressSummary', 'planProgressChain', 'planProgressForm',
+    'planProgressInput', 'planProgressTip', 'btnCancelPlanProgress', 'btnTheme', 'themeIcon', 'themePop',
+    'btnSettings', 'appVersion', 'settingsPop', 'settingStartupEnabled', 'settingsStartupHint', 'settingClosePrompt',
+    'settingsCloseHint', 'settingSoundEnabled', 'settingsSoundHint', 'soundPresets', 'settingSoundVolume', 'settingsSoundVolumeText',
+    'btnPreviewSound', 'closeConfirmModal', 'closeRemember', 'btnCloseMinimize', 'btnCloseExit', 'actionConfirmModal',
+    'actionConfirmTitle', 'actionConfirmMessage', 'btnActionConfirmCancel', 'btnActionConfirmOk', 'storeNote', 'dataNote',
+    'btnShare', 'shareModal', 'shareModalTitle', 'shareModalBody', 'shareModalActions', 'btnUpdate',
+    'updateDot', 'updateModal', 'updateCurrentVersion', 'updateLatestMeta', 'updateLatestVersion', 'updateStatusText',
+    'updateProgressWrap', 'updateProgress', 'updateProgressText', 'updateNotesWrap', 'updateNotesText', 'updatePrivacy',
+    'updateCheckBtn', 'updateDownloadBtn', 'updateInstallBtn', 'updateReleaseBtn',
+  ];
+
   function cacheDom() {
-    el.heroLabel = $('#heroLabel');
-    el.heroAmount = $('#heroAmount');
-    el.heroCount = $('#heroCount');
-    el.heroAvg = $('#heroAvg');
-    el.heroAvgCell = $('#heroAvgCell');
-    el.heroDeltaValue = $('#heroDeltaValue');
-    el.heroDeltaNote = $('#heroDeltaNote');
-    el.heroMax = $('#heroMax');
-    el.heroTopCat = $('#heroTopCat');
-
-    el.entryForm = $('#entryForm');
-    el.entryAmount = $('#entryAmount');
-    el.amountEq = $('#amountEq');
-    el.catPicker = $('#catPicker');
-    el.entryDate = $('#entryDate');
-    el.entryNote = $('#entryNote');
-    el.entryTip = $('#entryTip');
-    el.btnSaveEntry = $('#btnSaveEntry');
-
-    el.listSummary = $('#listSummary');
-    el.recordList = $('#recordList');
-    el.listMore = $('#listMore');
+    DOM_IDS.forEach(function (id) { el[id] = $('#' + id); });
     el.filters = $('.filters');
-    el.catRow = $('#catRow');
-    el.monthNav = $('#monthNav');
-    el.monthPrev = $('#monthPrev');
-    el.monthNext = $('#monthNext');
-    el.monthCurrent = $('#monthCurrent');
-    el.monthNow = $('#monthNow');
-    el.customRange = $('#customRange');
-    el.dateFrom = $('#dateFrom');
-    el.dateTo = $('#dateTo');
-    el.searchInput = $('#searchInput');
-
-    el.statsScope = $('#statsScope');
-    el.statsTotal = $('#statsTotal');
-    el.statsCount = $('#statsCount');
-    el.donut = $('#donut');
-    el.legend = $('#legend');
-    el.bars = $('#bars');
-    el.barsTitle = $('#barsTitle');
-
-    el.checkinCard = $('#checkinCard');
-    el.checkinBadge = $('#checkinBadge');
-    el.checkinHint = $('#checkinHint');
-    el.checkinStreak = $('#checkinStreak');
-    el.checkinGrid = $('#checkinGrid');
-    el.ckTotal = $('#ckTotal');
-    el.ckMonth = $('#ckMonth');
-    el.ckBest = $('#ckBest');
-    el.importModal = $('#importModal');
-    el.importModalBody = $('#importModalBody');
-    el.importModalTitle = $('#importModalTitle');
-    el.importRun = $('#importRun');
-
-    el.modal = $('#modal');
-    el.mAmount = $('#mAmount');
-    el.mNote = $('#mNote');
-    el.mDate = $('#mDate');
-    el.mTime = $('#mTime');
-    el.mCategory = $('#mCategory');
-    el.mCategoryTrigger = $('#mCategoryTrigger');
-    el.mCategoryValue = $('#mCategoryValue');
-    el.mCategoryDot = $('#mCategoryDot');
-    el.mSave = $('#mSave');
-    el.mDelete = $('#mDelete');
-
-    el.toastWrap = $('#toastWrap');
-    el.spotlight = $('#spotlight');
-
-    el.navLedger = $('#navLedger');
-    el.navPlans = $('#navPlans');
-    el.planNavCount = $('#planNavCount');
-    el.ledgerView = $('#ledgerView');
-    el.plansView = $('#plansView');
-    el.planForm = $('#planForm');
-    el.planInput = $('#planInput');
-    el.planFormTip = $('#planFormTip');
-    el.plansPendingCount = $('#plansPendingCount');
-    el.plansDoneCount = $('#plansDoneCount');
-    el.pendingGroupCount = $('#pendingGroupCount');
-    el.doneGroupCount = $('#doneGroupCount');
-    el.pendingPlanList = $('#pendingPlanList');
-    el.donePlanList = $('#donePlanList');
-    el.plansMainView = $('#plansMainView');
-    el.planProgressView = $('#planProgressView');
-    el.btnPlanProgressBack = $('#btnPlanProgressBack');
-    el.planProgressStatus = $('#planProgressStatus');
-    el.planProgressTitle = $('#planProgressTitle');
-    el.planProgressSummary = $('#planProgressSummary');
-    el.planProgressChain = $('#planProgressChain');
-    el.planProgressForm = $('#planProgressForm');
-    el.planProgressInput = $('#planProgressInput');
-    el.planProgressTip = $('#planProgressTip');
-    el.btnCancelPlanProgress = $('#btnCancelPlanProgress');
-
-    el.btnTheme = $('#btnTheme');
-    el.themeIcon = $('#themeIcon');
-    el.themePop = $('#themePop');
-
-    el.btnSettings = $('#btnSettings');
-    el.appVersion = $('#appVersion');
-    el.settingsPop = $('#settingsPop');
-    el.settingStartupEnabled = $('#settingStartupEnabled');
-    el.settingsStartupHint = $('#settingsStartupHint');
-    el.settingClosePrompt = $('#settingClosePrompt');
-    el.settingsCloseHint = $('#settingsCloseHint');
-    el.settingSoundEnabled = $('#settingSoundEnabled');
-    el.settingsSoundHint = $('#settingsSoundHint');
-    el.soundPresets = $('#soundPresets');
-    el.settingSoundVolume = $('#settingSoundVolume');
-    el.settingsSoundVolumeText = $('#settingsSoundVolumeText');
-    el.btnPreviewSound = $('#btnPreviewSound');
-    el.closeConfirmModal = $('#closeConfirmModal');
-    el.closeRemember = $('#closeRemember');
-    el.btnCloseMinimize = $('#btnCloseMinimize');
-    el.btnCloseExit = $('#btnCloseExit');
-    el.actionConfirmModal = $('#actionConfirmModal');
     el.actionConfirmCard = $('.action-confirm-card', el.actionConfirmModal);
-    el.actionConfirmTitle = $('#actionConfirmTitle');
-    el.actionConfirmMessage = $('#actionConfirmMessage');
-    el.btnActionConfirmCancel = $('#btnActionConfirmCancel');
-    el.btnActionConfirmOk = $('#btnActionConfirmOk');
-
-    el.storeNote = $('#storeNote');
-    el.dataNote = $('#dataNote');
-    el.btnShare = $('#btnShare');
-    el.shareModal = $('#shareModal');
-    el.shareModalTitle = $('#shareModalTitle');
-    el.shareModalBody = $('#shareModalBody');
-    el.shareModalActions = $('#shareModalActions');
-    el.btnUpdate = $('#btnUpdate');
-    el.updateDot = $('#updateDot');
-    el.updateModal = $('#updateModal');
-    el.updateCurrentVersion = $('#updateCurrentVersion');
-    el.updateLatestMeta = $('#updateLatestMeta');
-    el.updateLatestVersion = $('#updateLatestVersion');
-    el.updateStatusText = $('#updateStatusText');
-    el.updateProgressWrap = $('#updateProgressWrap');
-    el.updateProgress = $('#updateProgress');
-    el.updateProgressText = $('#updateProgressText');
-    el.updateNotesWrap = $('#updateNotesWrap');
-    el.updateNotesText = $('#updateNotesText');
-    el.updatePrivacy = $('#updatePrivacy');
-    el.updateCheckBtn = $('#updateCheckBtn');
-    el.updateDownloadBtn = $('#updateDownloadBtn');
-    el.updateInstallBtn = $('#updateInstallBtn');
-    el.updateReleaseBtn = $('#updateReleaseBtn');
   }
 
   /* ------------------------------------------------------------------ *
@@ -2462,8 +2408,7 @@
 
   /* ---- 自然月浏览 ----
      month 存 'YYYY-MM'；空串表示"当前月"，取用时统一走 selectedMonth()。
-     范围：本月不设上界（含今天及之后录入的日期），历史月取到月末，
-     这样翻到 10 月看到的就是 10-01 ~ 10-31，不会漏掉 31 号。 */
+     范围：本月也取到月末（含今天之后录入的日期），不会混入下个月的记录。 */
   function thisMonth() {
     var d = new Date();
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
@@ -2489,7 +2434,7 @@
     var last = new Date(y, mo, 0).getDate();
     return {
       from: y + '-' + pad2(mo) + '-01',
-      to: m === thisMonth() ? '' : y + '-' + pad2(mo) + '-' + pad2(last)
+      to: y + '-' + pad2(mo) + '-' + pad2(last)
     };
   }
 
@@ -2539,14 +2484,11 @@
   }
 
   function rangeBounds(range, customFrom, customTo) {
-    var today = new Date();
-    today.setHours(0, 0, 0, 0);
     if (range === 'all') return { from: '', to: '' };
     if (range === 'custom') return { from: customFrom || '', to: customTo || '' };
     if (range === 'month') return monthBounds(selectedMonth());
     var days = range === '7' ? 6 : 29;
-    var start = new Date(today.getTime() - days * 86400000);
-    return { from: toISO(start), to: toISO(today) };
+    return { from: dayAdd(todayISO(), -days), to: todayISO() };
   }
 
   function getFiltered() {
@@ -2589,41 +2531,48 @@
     var month = selectedMonth();
     var isCurrent = month === thisMonth();
     var b = monthBounds(month);
-    var list = state.entries.filter(function (e) {
-      var d = entryDate(e);
-      if (b.from && (!d || d < b.from)) return false;
-      if (b.to && (!d || d > b.to)) return false;
-      return true;
-    });
-    var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
-    var max = list.reduce(function (s, e) { return Math.max(s, Number(e.amount) || 0); }, 0);
-
-    // 日均按"实际有消费记录的自然日"算，而不是签到天数：
-    // 删除记录、导入不带签到历史的备份后，两套数据可能不同步。
-    var spentDays = entryDaysInMonth(selectedMonth());
-
-    // 环比上月：同样按自然月区间取数
     var prevBounds = monthBounds(shiftMonth(month, -1));
-    var prevTotal = state.entries.reduce(function (sum, e) {
+    var total = 0;
+    var max = 0;
+    var count = 0;
+    var prevTotal = 0;
+    var spentDays = 0;
+    var spentSeen = Object.create(null);
+    var byCat = Object.create(null);
+
+    // 一次遍历同时算出本月合计/最大单笔/记账天数/分类占比/上月合计，
+    // 避免每次交互对全本 entries 做四遍独立扫描。
+    state.entries.forEach(function (e) {
       var d = entryDate(e);
-      if (!d) return sum;
-      if (prevBounds.from && d < prevBounds.from) return sum;
-      if (prevBounds.to && d > prevBounds.to) return sum;
-      return sum + (Number(e.amount) || 0);
-    }, 0);
+      if (!d) return;
+      var amount = Number(e.amount) || 0;
+      if ((!b.from || d >= b.from) && (!b.to || d <= b.to)) {
+        total += amount;
+        count++;
+        if (amount > max) max = amount;
+        if (!spentSeen[d]) {
+          spentSeen[d] = true;
+          spentDays++;
+        }
+        byCat[e.category] = (byCat[e.category] || 0) + amount;
+      }
+      if ((!prevBounds.from || d >= prevBounds.from) && (!prevBounds.to || d <= prevBounds.to)) {
+        prevTotal += amount;
+      }
+    });
 
     if (el.heroLabel) {
       el.heroLabel.textContent = isCurrent ? '本月支出' : monthLabel(month) + '支出';
     }
     el.heroAmount.textContent = money(total);
-    el.heroCount.textContent = String(list.length);
-    el.heroAvg.textContent = spentDays.days ? money(total / spentDays.days) : '—';
+    el.heroCount.textContent = String(count);
+    el.heroAvg.textContent = spentDays ? money(total / spentDays) : '—';
     el.heroMax.textContent = money(max);
     if (el.heroAvgCell) {
       var scopeText = isCurrent ? '本月' : monthLabel(month);
-      el.heroAvgCell.title = spentDays.days
+      el.heroAvgCell.title = spentDays
         ? scopeText + '支出 ' + money(total) + ' ÷ ' + (isCurrent ? '本月' : '该月') + '记账 ' +
-          spentDays.days + ' 天 = 记账日均 ' + money(total / spentDays.days)
+          spentDays + ' 天 = 记账日均 ' + money(total / spentDays)
         : scopeText + '还没有消费记录，暂时算不出记账日均';
     }
 
@@ -2632,20 +2581,16 @@
         el.heroDeltaValue.textContent = total > 0 ? '新增' : '—';
         el.heroDeltaNote.textContent = '上月无记录';
       } else {
-        var pct = Math.round(((total - prevTotal) / prevTotal) * 100);
-        el.heroDeltaValue.textContent = pct === 0 ? '持平' : (pct > 0 ? '↑ ' : '↓ ') + Math.abs(pct) + '%';
+        var pctDelta = Math.round(((total - prevTotal) / prevTotal) * 100);
+        el.heroDeltaValue.textContent = pctDelta === 0 ? '持平' : (pctDelta > 0 ? '↑ ' : '↓ ') + Math.abs(pctDelta) + '%';
         el.heroDeltaNote.textContent = '上月 ' + money(prevTotal);
       }
     }
 
-    if (!list.length) {
+    if (!count) {
       el.heroTopCat.textContent = isCurrent ? '还没有本月记录' : '该月没有记录';
       return;
     }
-    var byCat = Object.create(null);
-    list.forEach(function (e) {
-      byCat[e.category] = (byCat[e.category] || 0) + (Number(e.amount) || 0);
-    });
     var topId = Object.keys(byCat).sort(function (a, c) { return byCat[c] - byCat[a]; })[0];
     var cat = CAT_MAP[topId] || CAT_MAP.other;
     var pct = total > 0 ? Math.round((byCat[topId] / total) * 100) : 0;
@@ -2658,12 +2603,25 @@
 
   function renderEntryCats() {
     if (!el.catPicker) return;
+    var focusId = state.entryCat || CATS[0].id;
     el.catPicker.innerHTML = CATS.map(function (c) {
       var on = state.entryCat === c.id;
       return '<button type="button" class="cat-pick" data-cat="' + c.id + '" role="radio" ' +
+        'tabindex="' + (c.id === focusId ? '0' : '-1') + '" ' +
         'aria-checked="' + (on ? 'true' : 'false') + '">' +
         '<i class="dot" style="background:' + c.color + '"></i>' + c.name + '</button>';
     }).join('');
+  }
+
+  function selectEntryCat(catId, focus) {
+    state.entryCat = catId;
+    if (!el.catPicker) return;
+    $$('.cat-pick', el.catPicker).forEach(function (btn) {
+      var on = btn.getAttribute('data-cat') === catId;
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      btn.setAttribute('tabindex', on ? '0' : '-1');
+      if (on && focus) btn.focus();
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -2682,7 +2640,20 @@
     return out;
   }
 
-  function renderList(listArg) {
+  // 展开时按整日分组截取窗口；返回分组和已包含的行数。
+  function takeGroupsWithinRows(groups, maxRows) {
+    var out = [];
+    var rows = 0;
+    if (!(maxRows > 0)) return { groups: out, rows: rows };
+    for (var i = 0; i < groups.length; i++) {
+      out.push(groups[i]);
+      rows += groups[i].items.length;
+      if (rows >= maxRows) break;
+    }
+    return { groups: out, rows: rows };
+  }
+
+  function renderList(listArg, preserveScroll) {
     var list = listArg || getFiltered();
     // 一条记录都没有时，筛选区没有意义，先藏起来让空状态更干净
     if (el.filters) el.filters.hidden = state.entries.length === 0;
@@ -2709,7 +2680,7 @@
     }
 
     var groups = [];
-    var map = {};
+    var map = Object.create(null);
     list.forEach(function (e) {
       var key = entryDate(e) || (e.date || '');
       if (!map[key]) {
@@ -2722,7 +2693,21 @@
 
     var preview = previewGroups(groups);
     var hasMore = preview.length < groups.length;
-    var shown = recordsExpanded ? groups : preview;
+    var signature = state.filter.range + '|' + state.filter.month + '|' + state.filter.from + '|' +
+      state.filter.to + '|' + state.filter.cats.join(',') + '|' + state.filter.q.trim().toLowerCase() +
+      '|' + list.length + '|' + (list.length ? String(list[0].id) + ':' + String(list[list.length - 1].id) : '');
+    if (signature !== lastRecordListSignature) {
+      lastRecordListSignature = signature;
+      recordsRenderRows = RECORD_RENDER_ROWS;
+    }
+
+    var shown = preview;
+    var shownRows = preview.reduce(function (n, g) { return n + g.items.length; }, 0);
+    if (recordsExpanded) {
+      var windowed = takeGroupsWithinRows(groups, recordsRenderRows);
+      shown = windowed.groups;
+      shownRows = windowed.rows;
+    }
 
     var html = shown.map(function (g) {
       // 记录里的日期可能是历史格式（2026/10/17、2026年10月17日…），统一解析后再显示与打标
@@ -2738,24 +2723,22 @@
         if (e.time) subParts.push(e.time);
         if (e.note && title !== e.note) subParts.push(e.note);
 
-        return '<li class="row' + (e.id === lastAddedId ? ' just-added' : '') + '" data-id="' + escapeHTML(e.id) +
-          '" tabindex="0" role="button" aria-label="编辑 ' +
-          escapeHTML(title) + ' ' + money(e.amount) + '">' +
+        return '<li class="row' + (e.id === lastAddedId ? ' just-added' : '') + '" data-id="' + escapeHTML(e.id) + '">' +
           '<span class="row-dot" style="background:' + cat.color + '" aria-hidden="true"></span>' +
-          '<span class="row-main">' +
-            '<span class="row-title">' + escapeHTML(title) + '</span>' +
-            '<span class="row-sub">' + escapeHTML(subParts.join(' · ')) + '</span>' +
-          '</span>' +
-          '<span class="row-amt"><span class="cur">¥</span>' + moneyPlain(e.amount) + '</span>' +
+          '<button type="button" class="row-open" data-row-open aria-label="编辑 ' +
+            escapeHTML(title) + ' ' + money(e.amount) + '">' +
+            '<span class="row-main">' +
+              '<span class="row-title">' + escapeHTML(title) + '</span>' +
+              '<span class="row-sub">' + escapeHTML(subParts.join(' · ')) + '</span>' +
+            '</span>' +
+            '<span class="row-amt"><span class="cur">¥</span>' + moneyPlain(e.amount) + '</span>' +
+          '</button>' +
           '<span class="row-actions">' +
             '<button type="button" class="row-btn" data-row-edit aria-label="编辑 ' + escapeHTML(title) + '">' +
               '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>' +
             '</button>' +
             '<button type="button" class="row-btn row-btn-del" data-row-del aria-label="删除 ' + escapeHTML(title) + '">' +
-              '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-                '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
-                '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>' +
-              '</svg>' +
+              trashIconMarkup(15) +
             '</button>' +
           '</span>' +
         '</li>';
@@ -2768,7 +2751,14 @@
       '</div>';
     }).join('');
 
+    var previousScrollTop = preserveScroll && el.recordList ? el.recordList.scrollTop : 0;
     el.recordList.innerHTML = html;
+    if (preserveScroll && el.recordList) el.recordList.scrollTop = previousScrollTop;
+    if (recordsExpanded && shown.length < groups.length) {
+      el.recordList.insertAdjacentHTML('beforeend',
+        '<div class="list-load-more"><button type="button" class="btn btn-more" data-load-more ' +
+          'aria-controls="recordList">继续加载后续 ' + (list.length - shownRows) + ' 笔</button></div>');
+    }
 
     // 展开/收起按钮放在滚动容器之外：桌面端明细限高时它始终固定可见
     if (el.listMore) {
@@ -3078,15 +3068,24 @@
 
     if (state.filter.cats.length || state.filter.q.trim()) title += ' · 已筛选';
 
+    // 桶按时间连续且有序：用二分定位，避免每条记录线性扫全部桶。
+    function bucketIndexForDate(date) {
+      var lo = 0;
+      var hi = buckets.length - 1;
+      while (lo <= hi) {
+        var mid = (lo + hi) >> 1;
+        if (date < buckets[mid].from) hi = mid - 1;
+        else if (date > buckets[mid].to) lo = mid + 1;
+        else return mid;
+      }
+      return -1;
+    }
+
     list.forEach(function (e) {
       var d = entryDate(e);
       if (!d) return;
-      for (var k = 0; k < buckets.length; k++) {
-        if (d >= buckets[k].from && d <= buckets[k].to) {
-          buckets[k].value += Number(e.amount) || 0;
-          break;
-        }
-      }
+      var bucketIndex = bucketIndexForDate(d);
+      if (bucketIndex >= 0) buckets[bucketIndex].value += Number(e.amount) || 0;
     });
 
     if (!buckets.length) buckets.push(barBucket('—', todayISO(), todayISO(), '暂无记录'));
@@ -3125,14 +3124,24 @@
     }
   }
 
-  function renderAll() {
+  function renderLedger() {
     var list = getFiltered();   // 明细与统计共用一份结果，省掉一次 filter + sort
     safeRender('概览', renderHero);
     safeRender('明细', function () { renderList(list); });
     safeRender('统计', function () { renderStats(list); });
     safeRender('签到', renderCheckin);
-    safeRender('计划', renderPlans);
     safeRender('时间范围', syncRangeUI);
+    safeRender('计划计数', updatePlanCounts);
+  }
+
+  function renderAll() {
+    // 只渲染当前可见的视图；隐藏视图在 setView 切回时再完整渲染，
+    // 避免每次记账/保存都重建另一页的整棵 DOM。
+    if (currentView === 'plans') {
+      safeRender('计划', renderPlans);
+      return;
+    }
+    renderLedger();
   }
 
   // 只刷新"受筛选影响"的两块（筛选条、搜索、月份切换都会走这里）
@@ -3166,12 +3175,17 @@
       ' aria-label="' + escapeHTML((plan.done ? '标记未完成：' : '标记完成：') + plan.text) + '">';
   }
 
-  function planTrashIconMarkup() {
-    return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+  function trashIconMarkup(size) {
+    var px = size || 16;
+    return '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" ' +
       'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
       '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>' +
     '</svg>';
+  }
+
+  function planTrashIconMarkup() {
+    return trashIconMarkup(16);
   }
 
   function planTimelineMarkup(plan) {
@@ -3230,7 +3244,7 @@
     '</li>';
   }
 
-  function renderPlans() {
+  function updatePlanCounts() {
     var pending = state.plans.filter(function (plan) { return !plan.done; });
     var done = state.plans.filter(function (plan) { return plan.done; }).sort(function (a, b) {
       return b.completedAt - a.completedAt;
@@ -3247,6 +3261,13 @@
     if (el.plansDoneCount) el.plansDoneCount.textContent = String(doneTotal);
     if (el.pendingGroupCount) el.pendingGroupCount.textContent = pendingTotal + ' 项';
     if (el.doneGroupCount) el.doneGroupCount.textContent = doneTotal + ' 项';
+    return { pending: pending, done: done };
+  }
+
+  function renderPlans() {
+    var counts = updatePlanCounts();
+    var pending = counts.pending;
+    var done = counts.done;
 
     if (el.pendingPlanList) {
       el.pendingPlanList.innerHTML = pending.length
@@ -3295,12 +3316,15 @@
       completedAt: null,
       progress: []
     };
+    var submittedInput = el.planInput ? el.planInput.value : '';
     var result = commitPlanState([plan].concat(state.plans), '已添加计划');
     return settleResult(result, function (ok) {
       if (ok) {
         setPlanTip('');
-        if (el.planInput) {
+        if (el.planInput && el.planInput.value === submittedInput) {
           el.planInput.value = '';
+        }
+        if (el.planInput) {
           el.planInput.focus();
         }
       } else {
@@ -3372,6 +3396,7 @@
       text: clipPlanProgressText(text),
       createdAt: Date.now()
     };
+    var submittedProgressInput = el.planProgressInput ? el.planProgressInput.value : '';
     enteringPlanProgressId = entry.id;
     setTimeout(function () {
       if (enteringPlanProgressId === entry.id) enteringPlanProgressId = '';
@@ -3394,7 +3419,9 @@
         return false;
       }
       planProgressFormOpen = false;
-      if (el.planProgressInput) el.planProgressInput.value = '';
+      if (el.planProgressInput && el.planProgressInput.value === submittedProgressInput) {
+        el.planProgressInput.value = '';
+      }
       setPlanProgressTip('');
       renderPlanProgress();
       focusPlanProgressAdd();
@@ -3610,6 +3637,7 @@
 
   function setView(view) {
     var plans = view === 'plans';
+    currentView = plans ? 'plans' : 'ledger';
     if (activePlanProgressId) resetPlanProgressView();
     if (el.ledgerView) el.ledgerView.hidden = plans;
     if (el.plansView) el.plansView.hidden = !plans;
@@ -3624,7 +3652,7 @@
       else el.navPlans.removeAttribute('aria-current');
     }
     document.title = plans ? '日常计划 · 小账本' : '小账本 · 记账与计划';
-    if (plans) renderPlans();
+    if (plans) renderPlans(); else renderLedger();
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   }
 
@@ -3717,26 +3745,12 @@
 
   function checkinSummary() { return summarize(checkinDates()); }
 
-  /* ---- 本月实际记账天数 ----
-     日均 = 本月支出 ÷ 本月有消费记录的自然日数。
-     直接数 entries 里的日期；签到也按同一套日期推导，两者口径一致。 */
-  function entryDaysInMonth(ym) {
-    var month = ym || selectedMonth();
-    var seen = {};
-    var days = 0;
-    state.entries.forEach(function (e) {
-      var d = entryDate(e);
-      if (!d || d.slice(0, 7) !== month || seen[d]) return;
-      seen[d] = true;
-      days++;
-    });
-    return { days: days, month: month };
-  }
-
   function renderCheckin() {
     if (!el.checkinGrid) return;
-    var s = checkinSummary();
-    var set = checkinSet();
+    var dates = checkinDates();
+    var s = summarize(dates);
+    var set = Object.create(null);
+    dates.forEach(function (date) { set[date] = true; });
 
     el.checkinBadge.textContent = s.checkedToday ? '今日已签到' : '今日未签到';
     el.checkinBadge.className = 'checkin-badge' + (s.checkedToday ? ' is-on' : '');
@@ -4009,6 +4023,8 @@
 
     var dateVal = (el.entryDate && el.entryDate.value) || toISO(new Date());
     var note = (el.entryNote && el.entryNote.value || '').trim();
+    var submittedAmountText = el.entryAmount ? el.entryAmount.value : '';
+    var submittedNoteText = el.entryNote ? el.entryNote.value : '';
     var entryIso = checkinDateOf(dateVal);
     var wasChecked = !!(entryIso && checkinSet()[entryIso]);   // 这一笔的日期之前有没有账
 
@@ -4037,9 +4053,10 @@
     setEntryTip('');
 
     // 重置：金额与备注清空，分类和日期保留（连续记同类账更快）
-    if (el.entryAmount) el.entryAmount.value = '';
+    // 保存期间用户已经输入下一笔时不覆盖新输入。
+    if (el.entryAmount && el.entryAmount.value === submittedAmountText) el.entryAmount.value = '';
     updateAmountPreview();
-    if (el.entryNote) el.entryNote.value = '';
+    if (el.entryNote && el.entryNote.value === submittedNoteText) el.entryNote.value = '';
     if (el.entryAmount) el.entryAmount.focus();
 
     toast('已记 ' + money(amount) + ' · ' + (CAT_MAP[state.entryCat] || CAT_MAP.other).name);
@@ -4065,9 +4082,13 @@
   function openEditor(id) {
     var entry = state.entries.filter(function (e) { return e.id === id; })[0];
     if (!entry) return;
+    if (!Object.prototype.hasOwnProperty.call(CAT_MAP, entry.category)) entry.category = 'other';
     state.editingId = id;
     editorBaseId = id;
     editorRemoteChanged = false;
+    editorSaveToken++;
+    editorFocusBefore = document.activeElement;
+    editorFocusRowId = id;
 
     el.mCategory.innerHTML = catOptions(entry.category);
     syncCategoryDisplay();
@@ -4088,6 +4109,23 @@
     state.editingId = null;
     editorBaseId = '';
     editorRemoteChanged = false;
+    editorSaveToken++;
+    var focusId = editorFocusRowId;
+    var focusBefore = editorFocusBefore;
+    editorFocusRowId = '';
+    editorFocusBefore = null;
+    setTimeout(function () {
+      var target = null;
+      if (focusId && el.recordList) {
+        var rows = el.recordList.querySelectorAll('.row');
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i].getAttribute('data-id') === focusId) { target = rows[i]; break; }
+        }
+      }
+      if (!target && focusBefore && typeof document.contains === 'function' &&
+          document.contains(focusBefore)) target = focusBefore;
+      if (target) target.focus({ preventScroll: true });
+    }, 0);
   }
 
   async function saveEditor() {
@@ -4117,6 +4155,7 @@
     }
 
     var snapshot = JSON.parse(JSON.stringify(entry));
+    var saveToken = ++editorSaveToken;
 
     entry.amount = Math.round(check.value * 100) / 100;
     entry.note = (el.mNote.value || '').trim();
@@ -4132,6 +4171,7 @@
       });
       return;
     }
+    if (saveToken !== editorSaveToken || state.editingId !== id) return;
     var exists = state.entries.some(function (item) { return item.id === id; });
     if (!exists) {
       closeEditor();
@@ -4285,7 +4325,7 @@
     var reader = new FileReader();
     reader.onload = function () {
       try {
-        var text = String(reader.result);
+        var text = String(reader.result).replace(/^\uFEFF/, '');
         if (text.length > MAX_IMPORT_BYTES) throw new Error('备份内容超过 5 MB 限制');
         var data = JSON.parse(text);
         if (!data || typeof data !== 'object') throw new Error('文件格式不正确');
@@ -4355,7 +4395,11 @@
         report.duplicate++;
         return;
       }
-      var amt = Number(e.amount);
+      if (e.category !== undefined && e.category !== null && typeof e.category !== 'string') {
+        report.invalid++;
+        return;
+      }
+      var amt = Math.round(Number(e.amount) * 100) / 100;
       if (!isFinite(amt) || amt <= 0 || amt > 1000000) {
         report.invalid++;
         return;
@@ -4382,15 +4426,19 @@
 
       entries.push({
         id: id,
-        amount: Math.round(amt * 100) / 100,
+        amount: amt,
         merchant: String(e.merchant == null ? '' : e.merchant).trim().slice(0, 200),
         date: date,
         time: time,
-        category: Object.prototype.hasOwnProperty.call(CAT_MAP, e.category) ? e.category : 'other',
+        category: (typeof e.category === 'string' &&
+          Object.prototype.hasOwnProperty.call(CAT_MAP, e.category)) ? e.category : 'other',
         note: String(e.note == null ? '' : e.note).trim().slice(0, 200),
         source: 'manual',
         edited: !!e.edited,
-        createdAt: created
+        createdAt: created,
+        thumb: (e.thumb !== undefined && e.thumb !== null && String(e.thumb))
+          ? String(e.thumb).slice(0, MAX_THUMB_CHARS)
+          : undefined
       });
       exist[id] = true;
       report.added++;
@@ -4443,6 +4491,8 @@
 
   function renderImportPreview(plan) {
     var r = plan.report;
+    var active = document.activeElement;
+    importFocusBefore = active && active !== document.body ? active : $('#btnImport');
     el.importModalTitle.textContent = '导入备份 · 确认合并';
     el.importModalBody.innerHTML =
       '<p class="import-note">这里只是预览，尚未修改账本。确认后会追加新记录与计划，签到按账目日期自动更新，不会清空现有内容。</p>' +
@@ -4469,6 +4519,13 @@
   function closeImport() {
     el.importModal.hidden = true;
     pendingImport = null;
+    var target = importFocusBefore;
+    importFocusBefore = null;
+    if (target && typeof document.contains === 'function' && document.contains(target)) {
+      setTimeout(function () {
+        if (document.contains(target)) target.focus({ preventScroll: true });
+      }, 0);
+    }
   }
 
   async function runImport() {
@@ -4553,11 +4610,23 @@
     el.catPicker.addEventListener('click', function (e) {
       var btn = e.target.closest('.cat-pick');
       if (!btn) return;
-      state.entryCat = btn.dataset.cat;
-      $$('.cat-pick', el.catPicker).forEach(function (b) {
-        b.setAttribute('aria-checked', b === btn ? 'true' : 'false');
-      });
+      selectEntryCat(btn.dataset.cat, false);
       setEntryTip('');
+    });
+
+    el.catPicker.addEventListener('keydown', function (e) {
+      var ids = CATS.map(function (cat) { return cat.id; });
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].indexOf(e.key) < 0) return;
+      var current = document.activeElement && document.activeElement.getAttribute('data-cat');
+      var index = ids.indexOf(current);
+      if (index < 0) index = 0;
+      var next = index;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (index + ids.length - 1) % ids.length;
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (index + 1) % ids.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = ids.length - 1;
+      e.preventDefault();
+      selectEntryCat(ids[next], true);
     });
 
     // ---- 记一笔：提交（回车同样触发）----
@@ -4653,16 +4722,19 @@
 
     // ---- 明细点击编辑 ----
     el.recordList.addEventListener('click', function (e) {
+      var loadMore = e.target.closest('[data-load-more]');
+      if (loadMore) {
+        recordsRenderRows += RECORD_RENDER_ROWS;
+        renderList(null, true);
+        return;
+      }
       var quick = e.target.closest('[data-quick]');
       if (quick) {
         var q = quick.getAttribute('data-quick').split('|');
         el.entryAmount.value = q[0];
         updateAmountPreview();
         el.entryNote.value = q[2] || '';
-        state.entryCat = q[1];
-        $$('.cat-pick', el.catPicker).forEach(function (b) {
-          b.setAttribute('aria-checked', b.getAttribute('data-cat') === q[1] ? 'true' : 'false');
-        });
+        selectEntryCat(q[1], false);
         setEntryTip('已填好，点「保存」入账');
         el.entryAmount.focus();
         el.entryAmount.select();
@@ -4679,6 +4751,7 @@
         var toggle = e.target.closest('[data-toggle-list]');
         if (!toggle) return;
         recordsExpanded = !recordsExpanded;
+        recordsRenderRows = RECORD_RENDER_ROWS;
         renderList();
         var next = el.listMore.querySelector('[data-toggle-list]');
         if (next) next.focus({ preventScroll: true });
@@ -4686,6 +4759,7 @@
     }
     el.recordList.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.target.closest('button, a, input, select, textarea')) return;
       var row = e.target.closest('.row');
       if (row) {
         e.preventDefault();
@@ -4719,6 +4793,18 @@
           if (e.shiftKey) confirmIndex = confirmIndex <= 0 ? confirmButtons.length - 1 : confirmIndex - 1;
           else confirmIndex = confirmIndex >= confirmButtons.length - 1 ? 0 : confirmIndex + 1;
           confirmButtons[confirmIndex].focus();
+          return;
+        }
+      }
+      if (e.key === 'Tab') {
+        var activeModal = null;
+        if (el.modal && !el.modal.hidden) activeModal = el.modal;
+        else if (el.importModal && !el.importModal.hidden) activeModal = el.importModal;
+        else if (el.updateModal && !el.updateModal.hidden) activeModal = el.updateModal;
+        else if (el.shareModal && !el.shareModal.hidden) activeModal = el.shareModal;
+        else if (el.closeConfirmModal && !el.closeConfirmModal.hidden) activeModal = el.closeConfirmModal;
+        if (activeModal) {
+          trapFocusWithin(activeModal, e);
           return;
         }
       }
@@ -5484,50 +5570,73 @@
     };
   }
 
+  var SYNC_POLL_MIN = 2000;
+  var SYNC_POLL_MAX = 15000;
+
+  function scheduleRemotePoll(delay) {
+    if (syncPollTimer) clearTimeout(syncPollTimer);
+    syncPollTimer = setTimeout(function () {
+      syncPollTimer = null;
+      pollRemoteBook().then(function (changed) {
+        if (storageMode !== 'remote' || !remoteConfig) return;
+        // 有变化立即回到 2 秒；连续空闲则逐步退避，最多 15 秒一次。
+        syncPollDelay = changed
+          ? SYNC_POLL_MIN
+          : Math.min(SYNC_POLL_MAX, Math.max(SYNC_POLL_MIN, Math.round(syncPollDelay * 1.5)));
+        scheduleRemotePoll(syncPollDelay);
+      }, function () {
+        if (storageMode === 'remote' && remoteConfig) scheduleRemotePoll(SYNC_POLL_MAX);
+      });
+    }, delay);
+  }
+
   function startRemotePolling() {
     stopRemotePolling();
     if (storageMode !== 'remote' || !remoteConfig) return;
-    syncPollTimer = setInterval(function () {
-      pollRemoteBook();
-    }, 2000);
+    syncPollDelay = SYNC_POLL_MIN;
+    scheduleRemotePoll(syncPollDelay);
   }
 
   function stopRemotePolling() {
-    if (syncPollTimer) clearInterval(syncPollTimer);
+    if (syncPollTimer) clearTimeout(syncPollTimer);
     syncPollTimer = null;
   }
 
   async function pollRemoteBook() {
     if (storageMode !== 'remote' || !remoteConfig || saveInFlight || remotePollInFlight ||
-        mobileAddressEditing || pairingBusy) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
+        mobileAddressEditing || pairingBusy) return false;
+    if (typeof document !== 'undefined' && document.hidden) return false;
+    var session = remoteSession;
     remotePollInFlight = true;
     try {
       var response = await remoteRequest('/api/book?since=' + encodeURIComponent(lastKnownRevision));
-      if (saveInFlight) return;
+      if (session !== remoteSession || storageMode !== 'remote' || !remoteConfig) return false;
+      if (saveInFlight) return false;
       if (response.status === 204) {
         if (!remoteOnline) updateRemoteConnection(true);
-        return;
+        return false;
       }
       if (response.status === 200 && response.data && response.data.book) {
-        if (Number(response.data.revision) <= lastKnownRevision) return;
+        if (Number(response.data.revision) <= lastKnownRevision) return false;
         applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
         writeRemoteCache(response.data.book, response.data.revision);
         updateRemoteConnection(true);
         renderAll();
-        return;
+        return true;
       }
       if (response.status === 401) {
+        clearRemoteCache();
         updateRemoteConnection(false);
         setSyncStartupMessage('电脑已取消这台手机的配对，请重新连接');
         updateSyncNotes();
-        return;
+        return false;
       }
       throw new Error(response.data && response.data.message
         ? response.data.message
         : '电脑没有返回最新账本');
     } catch (error) {
       updateRemoteConnection(false, '电脑连接中断，请确认电脑开着并已连接同一个 Wi-Fi 或个人热点');
+      return false;
     } finally {
       remotePollInFlight = false;
     }
@@ -5535,6 +5644,12 @@
 
   function updateSyncNotes() {
     if (!el.storeNote) return;
+    if (bookLocked) {
+      el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
+      el.storeNote.style.color = 'var(--danger)';
+      return;
+    }
+    el.storeNote.style.color = '';
     if (storageMode === 'remote') {
       el.storeNote.textContent = remoteOnline
         ? '与电脑共用 · 已连接'
@@ -5548,8 +5663,10 @@
         ? '手机共用已开启 · 账本只在这台电脑'
         : '账目仅保存在这台电脑，不上传';
       if (el.dataNote && desktopInfo && desktopInfo.dataPath) {
-        var dataText = '账目、签到和计划保存在 ' + desktopInfo.dataPath +
-          (sharing ? '；已开启手机共用，手机通过同一 Wi-Fi 或个人热点读写这份账本。' : '；手机共用未开启。');
+        var dataText = baseDataNote || ('账目、签到和计划保存在 ' + desktopInfo.dataPath);
+        dataText += sharing
+          ? '；已开启手机共用，手机通过同一 Wi-Fi 或个人热点读写这份账本。'
+          : '；手机共用未开启。';
         if (sharing && shareUiState.urls && shareUiState.urls.length) {
           dataText += ' 连接地址：' + shareUiState.urls[0].url;
         }
@@ -5569,6 +5686,7 @@
 
   function closeShareModal(restoreFocus) {
     if (!el.shareModal || el.shareModal.hidden) return;
+    shareSession++;
     el.shareModal.hidden = true;
     pendingPairing = null;
     pairingBusy = false;
@@ -5698,7 +5816,8 @@
         '</div>' +
         '<p class="share-hint">只补电脑里没有的 ID；重复项保留电脑版本。' +
         (report.deleted ? '电脑已删除的 ' + report.deleted + ' 项不会补回。' : '') +
-        '手机旧账本不会自动删除。</p>';
+        '手机旧账本不会自动删除。</p>' +
+        (syncStartupMessage ? '<p class="share-status is-off">' + escapeHTML(syncStartupMessage) + '</p>' : '');
       setShareModalContent('电脑共用 · 首次合并', body, [
         {
           label: '暂不合并，直接连接',
@@ -5742,7 +5861,8 @@
         '<p class="share-hint">连接期间手机只读写电脑上的同一份账本，不会在本机另存一份新的记账数据。</p>';
       setShareModalContent('电脑共用', body, [
         {
-          label: remoteOnline ? '刷新状态' : '重新连接',
+          label: pairingBusy ? '正在重新连接…' : (remoteOnline ? '刷新状态' : '重新连接'),
+          disabled: pairingBusy,
           onClick: retryComputerConnection
         },
         { label: '更改电脑地址', onClick: beginComputerAddressEdit },
@@ -5923,11 +6043,13 @@
     pairingBusy = true;
     syncStartupMessage = '正在连接电脑…';
     renderMobileShare();
+    var session = shareSession;
     try {
       var pairResponse = await remoteRequest('/api/pair', 'POST', {
         code: code,
         deviceName: 'Android 小账本'
       }, { url: normalized.url, token: '' });
+      if (session !== shareSession) { pairingBusy = false; return; }
       if (pairResponse.status !== 200 || !pairResponse.data || !pairResponse.data.token) {
         throw new Error(pairResponse.data && pairResponse.data.message
           ? pairResponse.data.message
@@ -5940,6 +6062,7 @@
         serverName: pairResponse.data.serverName || '电脑小账本'
       };
       var bookResponse = await remoteRequest('/api/book?since=0', 'GET', undefined, config);
+      if (session !== shareSession) { pairingBusy = false; return; }
       if (bookResponse.status !== 200 || !bookResponse.data || !bookResponse.data.book) {
         throw new Error(bookResponse.data && bookResponse.data.message
           ? bookResponse.data.message
@@ -5980,6 +6103,7 @@
       return;
     }
     pairingBusy = true;
+    var session = shareSession;
     try {
       var config = pendingPairing.config;
       var book = pendingPairing.book;
@@ -6002,6 +6126,7 @@
           patch: mergePatch,
           expectedRevision: pendingPairing.revision
         }, config);
+        if (session !== shareSession) { pairingBusy = false; return; }
         if (merged.status === 409 && merged.data && merged.data.book) {
           var latestPreview = buildFirstMergePreview({
             entries: state.entries,
@@ -6031,6 +6156,7 @@
         book = merged.data.book;
         revision = merged.data.revision;
       }
+      if (session !== shareSession) { pairingBusy = false; return; }
       persistRemoteConfig(config);
       remoteConfig = config;
       storageMode = 'remote';
@@ -6089,6 +6215,8 @@
     }
     mobileAddressDraft = normalized.url;
     pairingBusy = true;
+    var session = ++remoteSession;
+    var shareRef = shareSession;
     syncStartupMessage = '正在连接新地址…';
     renderMobileShare();
     try {
@@ -6110,6 +6238,11 @@
         serverName: helloResponse.data.serverName || remoteConfig.serverName || '电脑小账本'
       };
       var response = await remoteRequest('/api/book?since=0', 'GET', undefined, candidateConfig);
+      if (session !== remoteSession || shareRef !== shareSession ||
+          storageMode !== 'remote' || !remoteConfig) {
+        pairingBusy = false;
+        return;
+      }
       if (saveInFlight) {
         pairingBusy = false;
         syncStartupMessage = '正在保存上一笔，请稍候再更新地址';
@@ -6148,16 +6281,25 @@
   }
 
   async function retryComputerConnection() {
-    if (!remoteConfig) return;
+    if (!remoteConfig || pairingBusy) return;
     if (saveInFlight) {
       toast('正在保存上一笔，请稍候再刷新连接', 'warn');
       return;
     }
+    var session = ++remoteSession;
+    var shareRef = shareSession;
+    pairingBusy = true;
     syncStartupMessage = '正在重新连接…';
     renderMobileShare();
     try {
       var response = await remoteRequest('/api/book?since=0');
+      if (session !== remoteSession || shareRef !== shareSession ||
+          storageMode !== 'remote' || !remoteConfig) {
+        pairingBusy = false;
+        return;
+      }
       if (saveInFlight) {
+        pairingBusy = false;
         syncStartupMessage = '正在保存上一笔，请稍候再刷新连接';
         renderMobileShare();
         return;
@@ -6174,12 +6316,15 @@
       writeRemoteCache(response.data.book, response.data.revision);
       remoteOnline = true;
       syncStartupMessage = '';
+      pairingBusy = false;
       startRemotePolling();
       renderAll();
       updateSyncNotes();
       renderMobileShare();
       toast('已重新连接电脑');
     } catch (error) {
+      if (session !== remoteSession) return;
+      pairingBusy = false;
       remoteOnline = false;
       syncStartupMessage = error && error.message ? error.message : '无法连接电脑';
       updateSyncNotes();
@@ -6198,7 +6343,9 @@
       okText: '断开连接'
     });
     if (!ok) return;
+    remoteSession++;
     persistRemoteConfig(null);
+    clearRemoteCache();
     remoteConfig = null;
     storageMode = 'local';
     remoteOnline = true;
@@ -6713,6 +6860,7 @@
         if (desktopInfo.dataMigrated) dataMessage += ' 原数据目录仍保留一份副本。';
         if (desktopInfo.dataFallback) dataMessage = '安装目录不可写，账本改为保存在 ' +
           desktopInfo.dataPath + '；建议定期导出备份。';
+        baseDataNote = dataMessage;
         el.dataNote.textContent = dataMessage;
       }
       updateSyncNotes();
@@ -6723,6 +6871,11 @@
   }
 
   function handleNativeBack() {
+    if (datePicker.isOpen) { closeDatePicker(true); return; }
+    if (timePicker.isOpen) { closeTimePop(true); return; }
+    if (categoryPicker.isOpen) { closeCategoryPop(true); return; }
+    if (el.themePop && !el.themePop.hidden) { closeThemePop(); return; }
+    if (el.settingsPop && !el.settingsPop.hidden) { closeSettingsPop(true); return; }
     if (actionConfirmResolve) { closeActionConfirm(false); return; }
     if (el.modal && !el.modal.hidden) { closeEditor(); return; }
     if (el.importModal && !el.importModal.hidden) { closeImport(); return; }

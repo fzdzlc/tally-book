@@ -3,219 +3,21 @@
 var fs = require('node:fs');
 var path = require('node:path');
 
+var core = require('./账本核心.js');
+
 var ENVELOPE_VERSION = 1;
-var BOOK_VERSION = 4;
-var MAX_IMPORT_ENTRIES = 50000;
-var MAX_TOMBSTONES = 5000;
-var MAX_PLAN_TEXT = 100;
-var MAX_PLAN_PROGRESS_TEXT = 200;
-var CATEGORY_IDS = {
-  food: true,
-  transport: true,
-  shopping: true,
-  daily: true,
-  fun: true,
-  medical: true,
-  home: true,
-  comm: true,
-  study: true,
-  gift: true,
-  other: true
-};
-
-function pad2(value) {
-  return value < 10 ? '0' + value : String(value);
-}
-
-function todayISO() {
-  var date = new Date();
-  return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
-}
-
-function isISODate(value) {
-  var text = String(value || '');
-  var match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return false;
-  var date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return date.getFullYear() === Number(match[1]) &&
-    date.getMonth() === Number(match[2]) - 1 &&
-    date.getDate() === Number(match[3]);
-}
-
-function hasOwn(object, key) {
-  return Object.prototype.hasOwnProperty.call(object, key);
-}
-
-function makeError(code, message, data) {
-  var error = new Error(message || code);
-  error.code = code;
-  if (data && typeof data === 'object') {
-    Object.keys(data).forEach(function (key) { error[key] = data[key]; });
-  }
-  return error;
-}
-
-function normalizeEntry(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-  var amount = Math.round(Number(raw.amount) * 100) / 100;
-  if (!id || id.length > 200 || !isFinite(amount) || amount <= 0 || amount > 1000000) return null;
-  if (typeof raw.date !== 'string' || !isISODate(raw.date)) return null;
-
-  var time = String(raw.time == null ? '' : raw.time).trim();
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
-  var createdAt = Number(raw.createdAt);
-  if (!isFinite(createdAt) || createdAt <= 0) createdAt = 1;
-  var category = 'other';
-  if (raw.category !== undefined && raw.category !== null) {
-    if (typeof raw.category !== 'string') return null;
-    category = hasOwn(CATEGORY_IDS, raw.category) ? raw.category : 'other';
-  }
-
-  var entry = {
-    id: id,
-    amount: amount,
-    merchant: String(raw.merchant == null ? '' : raw.merchant).trim().slice(0, 200),
-    date: raw.date,
-    time: time,
-    category: category,
-    note: String(raw.note == null ? '' : raw.note).trim().slice(0, 200),
-    source: 'manual',
-    edited: !!raw.edited,
-    createdAt: createdAt
-  };
-  if (raw.thumb !== undefined && raw.thumb !== null && String(raw.thumb)) {
-    entry.thumb = String(raw.thumb);
-  }
-  return entry;
-}
-
-function normalizePlanProgressList(list) {
-  var seen = Object.create(null);
-  var out = [];
-  (Array.isArray(list) ? list : []).forEach(function (raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
-    var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-    var text = String(raw.text == null ? '' : raw.text).trim();
-    var createdAt = Number(raw.createdAt);
-    var createdAtDate = new Date(createdAt);
-    if (!id || id.length > 200 || !text || !isFinite(createdAt) || createdAt <= 0 ||
-        !isFinite(createdAtDate.getTime()) || seen[id]) return;
-    seen[id] = true;
-    out.push({
-      id: id,
-      text: Array.from(text).slice(0, MAX_PLAN_PROGRESS_TEXT).join(''),
-      createdAt: createdAt
-    });
-  });
-  return out.sort(function (a, b) { return a.createdAt - b.createdAt; });
-}
-
-function normalizePlan(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-  var text = String(raw.text == null ? '' : raw.text).trim();
-  var createdAt = Number(raw.createdAt);
-  if (!id || id.length > 200 || !text || !isFinite(createdAt) || createdAt <= 0) return null;
-  var done = raw.done === true;
-  var completedAt = null;
-  if (done) {
-    completedAt = Number(raw.completedAt);
-    if (!isFinite(completedAt) || completedAt <= 0) return null;
-  }
-  return {
-    id: id,
-    text: Array.from(text).slice(0, MAX_PLAN_TEXT).join(''),
-    done: done,
-    createdAt: createdAt,
-    completedAt: completedAt,
-    progress: normalizePlanProgressList(raw.progress)
-  };
-}
-
-function normalizeEntries(list, options) {
-  var out = [];
-  var seen = Object.create(null);
-  var strict = !!(options && options.strict);
-  (Array.isArray(list) ? list : []).forEach(function (raw) {
-    var entry = normalizeEntry(raw);
-    if (!entry) {
-      if (strict) throw makeError('PATCH_INVALID', '账目内容不完整');
-      return;
-    }
-    if (seen[entry.id]) {
-      if (strict) throw makeError('PATCH_INVALID', '账目 ID 重复');
-      return;
-    }
-    seen[entry.id] = true;
-    out.push(entry);
-  });
-  return out;
-}
-
-function normalizePlans(list, options) {
-  var out = [];
-  var seen = Object.create(null);
-  var strict = !!(options && options.strict);
-  (Array.isArray(list) ? list : []).forEach(function (raw) {
-    var plan = normalizePlan(raw);
-    if (!plan) {
-      if (strict) throw makeError('PATCH_INVALID', '计划内容不完整');
-      return;
-    }
-    if (seen[plan.id]) {
-      if (strict) throw makeError('PATCH_INVALID', '计划 ID 重复');
-      return;
-    }
-    seen[plan.id] = true;
-    out.push(plan);
-  });
-  return out;
-}
-
-function checkinDates(entries) {
-  var today = todayISO();
-  var seen = Object.create(null);
-  var dates = [];
-  (Array.isArray(entries) ? entries : []).forEach(function (entry) {
-    if (!entry || !isISODate(entry.date) || entry.date > today || seen[entry.date]) return;
-    seen[entry.date] = true;
-    dates.push(entry.date);
-  });
-  return dates.sort();
-}
-
-function normalizeBook(raw, options) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.entries)) {
-    throw makeError('BOOK_INVALID', '账本结构不完整');
-  }
-  var entries = normalizeEntries(raw.entries, options);
-  if (!Array.isArray(raw.plans)) throw makeError('BOOK_INVALID', '账本计划结构不完整');
-  var plans = normalizePlans(raw.plans, options);
-  return {
-    v: BOOK_VERSION,
-    entries: entries,
-    checkins: checkinDates(entries),
-    plans: plans
-  };
-}
-
-function normalizeDeletedIds(list, label) {
-  if (list === undefined) return [];
-  if (!Array.isArray(list)) throw makeError('BOOK_CORRUPT', label + ' 必须是数组');
-  if (list.length > MAX_TOMBSTONES) throw makeError('BOOK_CORRUPT', label + ' 数量超过上限');
-  var seen = Object.create(null);
-  var ids = [];
-  list.forEach(function (raw) {
-    var id = raw === undefined || raw === null ? '' : String(raw).trim();
-    if (!id || id.length > 200 || seen[id]) {
-      throw makeError('BOOK_CORRUPT', label + ' 内容不正确');
-    }
-    seen[id] = true;
-    ids.push(id);
-  });
-  return ids;
-}
+var MAX_BOOK_BYTES = 50 * 1024 * 1024;
+var BOOK_VERSION = core.BOOK_VERSION;
+var MAX_IMPORT_ENTRIES = core.MAX_IMPORT_ENTRIES;
+var MAX_TOMBSTONES = core.MAX_TOMBSTONES;
+var isISODate = core.isISODate;
+var makeError = core.makeError;
+var normalizeEntry = core.normalizeEntry;
+var normalizePlan = core.normalizePlan;
+var checkinDates = core.checkinDates;
+var makeBook = core.makeBook;
+var normalizeBook = core.normalizeBook;
+var normalizeDeletedIds = core.normalizeDeletedIds;
 
 function rememberDeleted(list, id) {
   var index = list.indexOf(id);
@@ -377,6 +179,16 @@ function applySideOperations(target, operations, kind, result, deleted) {
 }
 
 function readEnvelope(filePath) {
+  var stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;
+    throw error;
+  }
+  if (stat.size > MAX_BOOK_BYTES) {
+    throw makeError('BOOK_CORRUPT', '账本文件超过 ' + Math.floor(MAX_BOOK_BYTES / 1024 / 1024) + ' MB 上限');
+  }
   var raw;
   try {
     raw = fs.readFileSync(filePath, 'utf8');
@@ -384,6 +196,7 @@ function readEnvelope(filePath) {
     if (error && error.code === 'ENOENT') return null;
     throw error;
   }
+  raw = raw.replace(/^\uFEFF/, '');
   var envelope;
   try {
     envelope = JSON.parse(raw);
@@ -429,12 +242,19 @@ function writeEnvelope(filePath, revision, book, deletedEntries, deletedPlans) {
     version: ENVELOPE_VERSION,
     revision: Number(revision),
     updatedAt: new Date().toISOString(),
-    book: normalizeBook(book),
+    book: book,
     deletedEntries: (deletedEntries || []).slice(),
     deletedPlans: (deletedPlans || []).slice()
   };
   fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(temporary, JSON.stringify(envelope, null, 2), 'utf8');
+  var serialized = JSON.stringify(envelope);
+  var fd = fs.openSync(temporary, 'w');
+  try {
+    fs.writeFileSync(fd, serialized, 'utf8');
+    fs.fsyncSync(fd);
+  } finally {
+    try { fs.closeSync(fd); } catch (ignored) {}
+  }
   if (fs.existsSync(filePath)) {
     try {
       fs.copyFileSync(filePath, backup);
@@ -449,6 +269,7 @@ function writeEnvelope(filePath, revision, book, deletedEntries, deletedPlans) {
     try { fs.unlinkSync(temporary); } catch (ignored) {}
     throw error;
   }
+  envelope.raw = serialized;
   return envelope;
 }
 
@@ -456,29 +277,67 @@ function createBookStore(options) {
   options = options || {};
   var filePath = path.resolve(String(options.filePath || ''));
   if (!filePath) throw new Error('账本文件路径不能为空');
+  var cachedEnvelope = null;
+  var cachedStamp = '';
 
-  function exists() {
-    return fs.existsSync(filePath);
+  function fileStamp() {
+    try {
+      var stat = fs.statSync(filePath);
+      return stat.size + ':' + stat.mtimeMs;
+    } catch (error) {
+      return 'missing';
+    }
   }
 
-  function read() {
-    var envelope = readEnvelope(filePath);
-    return envelope ? {
+  function remember(envelope) {
+    cachedEnvelope = envelope;
+    cachedStamp = fileStamp();
+  }
+
+  function snapshotOf(envelope, recoveredFromBackup) {
+    return {
       exists: true,
       revision: envelope.revision,
       updatedAt: envelope.updatedAt,
       book: envelope.book,
       deletedEntries: envelope.deletedEntries,
       deletedPlans: envelope.deletedPlans,
-      raw: envelope.raw
-    } : {
+      raw: envelope.raw,
+      recoveredFromBackup: recoveredFromBackup
+    };
+  }
+
+  function exists() {
+    return fs.existsSync(filePath) || fs.existsSync(filePath + '.bak');
+  }
+
+  function read() {
+    var stamp = fileStamp();
+    if (cachedEnvelope && cachedStamp === stamp) return snapshotOf(cachedEnvelope, false);
+    var envelope = readEnvelope(filePath);
+    var recoveredFromBackup = false;
+    if (!envelope) {
+      var backupPath = filePath + '.bak';
+      if (fs.existsSync(backupPath)) {
+        var backupEnvelope = readEnvelope(backupPath);
+        if (backupEnvelope) {
+          // 主文件缺失但上一版备份完好：先恢复主文件，避免 initialize 误建空账本。
+          try { fs.copyFileSync(backupPath, filePath); } catch (ignored) {}
+          envelope = backupEnvelope;
+          recoveredFromBackup = true;
+        }
+      }
+    }
+    if (envelope) remember(envelope);
+    return envelope ? snapshotOf(envelope, recoveredFromBackup) : {
       exists: false,
       revision: 0,
       updatedAt: '',
       book: null,
       deletedEntries: [],
       deletedPlans: [],
-      raw: ''
+      raw: '',
+      recoveredFromBackup: false
     };
   }
 
@@ -487,15 +346,8 @@ function createBookStore(options) {
     if (current.exists) return current;
     var book = normalizeBook(rawBook);
     var envelope = writeEnvelope(filePath, 1, book, [], []);
-    return {
-      exists: true,
-      revision: envelope.revision,
-      updatedAt: envelope.updatedAt,
-      book: envelope.book,
-      deletedEntries: envelope.deletedEntries,
-      deletedPlans: envelope.deletedPlans,
-      raw: JSON.stringify(envelope.book)
-    };
+    remember(envelope);
+    return snapshotOf(envelope, false);
   }
 
   function applyPatch(patch, options) {
@@ -516,12 +368,8 @@ function createBookStore(options) {
         });
       }
     }
-    var entries = current.book.entries.map(function (entry) {
-      return normalizeEntry(entry);
-    });
-    var plans = current.book.plans.map(function (plan) {
-      return normalizePlan(plan);
-    });
+    var entries = current.book.entries.slice();
+    var plans = current.book.plans.slice();
     var result = {
       changed: false,
       added: [],
@@ -536,7 +384,7 @@ function createBookStore(options) {
     applySideOperations(entries, readPatchSide(patch, 'entries', normalizeEntry), 'entry', result, deletedEntries);
     applySideOperations(plans, readPatchSide(patch, 'plans', normalizePlan), 'plan', result, deletedPlans);
 
-    var book = normalizeBook({ v: BOOK_VERSION, entries: entries, plans: plans });
+    var book = makeBook(entries, plans);
     if (!result.changed) {
       return {
         ok: true,
@@ -549,6 +397,7 @@ function createBookStore(options) {
       };
     }
     var envelope = writeEnvelope(filePath, current.revision + 1, book, deletedEntries, deletedPlans);
+    remember(envelope);
     return {
       ok: true,
       changed: true,
@@ -582,6 +431,7 @@ function createBookStore(options) {
     rememberDeletedMany(deletedPlans, current.book.plans);
     var empty = normalizeBook({ v: BOOK_VERSION, entries: [], plans: [] });
     var envelope = writeEnvelope(filePath, current.revision + 1, empty, deletedEntries, deletedPlans);
+    remember(envelope);
     return {
       ok: true,
       changed: true,

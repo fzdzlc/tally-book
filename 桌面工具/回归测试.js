@@ -8,6 +8,7 @@ var vm = require('vm');
 var STORE_KEY = 'xiaozhangben.v1';
 var SOUND_PREF_KEY = STORE_KEY + '_sound';
 var startupModule = require(path.join(__dirname, '..', '桌面端', '开机启动.js'));
+var coreSource = fs.readFileSync(path.join(__dirname, '..', '桌面端', '账本核心.js'), 'utf8');
 var source = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '资源', '脚本.js'), 'utf8');
 source = source.replace(/\}\)\(\);\s*$/, [
   '  globalThis.__test = {',
@@ -26,6 +27,11 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    buildFirstMergePreview: buildFirstMergePreview,',
   '    patchMatchesRemoteBook: patchMatchesRemoteBook,',
   '    pendingPlanCount: pendingPlanCount,',
+  '    monthBounds: monthBounds,',
+  '    thisMonth: thisMonth,',
+  '    takeGroupsWithinRows: takeGroupsWithinRows,',
+  '    normalizeLocalEntries: normalizeLocalEntries,',
+  '    clearRemoteCache: clearRemoteCache,',
   '    loadClosePreference: loadClosePreference,',
   '    saveClosePreference: saveClosePreference,',
   '    loadSoundPreference: loadSoundPreference,',
@@ -108,6 +114,7 @@ function boot(raw, options) {
     isFinite: isFinite
   };
   vm.createContext(context);
+  vm.runInContext(coreSource, context);
   vm.runInContext(source, context);
   context.__test.load();
   return { api: context.__test, values: values, audio: audio };
@@ -156,14 +163,14 @@ test('存储读取失败时禁止后续写入', function () {
     Date: Date, JSON: JSON, Math: Math, WeakMap: WeakMap, isFinite: isFinite
   };
   vm.createContext(context);
+  vm.runInContext(coreSource, context);
   vm.runInContext(source, context);
   context.__test.load();
   assert.strictEqual(context.__test.isLocked(), true);
   assert.strictEqual(context.__test.save(), false);
 });
 
-test('预览不写存储且处理重复、异常、超额与危险 ID', function () {
-  var app = boot(JSON.stringify({ v: 3, entries: [validEntry('existing', 8)], checkins: [] }));
+test('预览不写存储且处理重复、异常、超额与危险 ID', function () {  var app = boot(JSON.stringify({ v: 3, entries: [validEntry('existing', 8)], checkins: [] }));
   var original = app.values[STORE_KEY];
   var attackId = '\"><img src=x onerror="globalThis.pwned=1">';
   var plan = app.api.prepareImport({ entries: [
@@ -185,6 +192,89 @@ test('预览不写存储且处理重复、异常、超额与危险 ID', function
   assert.strictEqual(plan.report.duplicate, 1);
   assert.strictEqual(plan.report.invalid, 3);
   assert.strictEqual(plan.report.addedCheckins, 0);
+});
+
+test('导入金额先按分取整且分类必须为字符串', function () {
+  var app = boot(JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] }));
+  var incoming = [
+    { id: 'sub-cent', amount: 0.004, date: '2026-11-23', category: 'food', createdAt: 1 },
+    { id: 'array-cat', amount: 5, date: '2026-11-23', category: ['food'], createdAt: 1 }
+  ];
+  var plan = app.api.prepareImport({ entries: incoming, plans: [] }, incoming, []);
+  assert.strictEqual(plan.report.added, 0, '不足一分与非法分类都不得计入新增');
+  assert.strictEqual(plan.report.invalid, 2);
+  assert.strictEqual(plan.entries.length, 0);
+});
+
+test('本月范围包含到月末且不混入下月记录', function () {
+  var app = boot();
+  var month = app.api.thisMonth();
+  var bounds = app.api.monthBounds(month);
+  var parts = month.split('-');
+  var lastDay = new Date(Number(parts[0]), Number(parts[1]), 0).getDate();
+  assert.strictEqual(bounds.from, month + '-01');
+  assert.strictEqual(bounds.to, month + '-' + (lastDay < 10 ? '0' : '') + lastDay,
+    '本月上界必须是当月最后一天，不能为空');
+});
+
+test('明细展开按整日分组增量截取', function () {
+  var app = boot();
+  var groups = [
+    { date: '2026-12-20', items: [1, 2, 3], total: 6 },
+    { date: '2026-12-19', items: [4, 5, 6], total: 15 },
+    { date: '2026-12-18', items: [7, 8, 9], total: 24 }
+  ];
+  var first = app.api.takeGroupsWithinRows(groups, 5);
+  assert.strictEqual(first.groups.length, 2, '不能把同一天拆成两段');
+  assert.strictEqual(first.rows, 6);
+  var all = app.api.takeGroupsWithinRows(groups, 100);
+  assert.strictEqual(all.groups.length, 3);
+  assert.strictEqual(all.rows, 9);
+});
+
+test('本地账本读取规范 ID、分类与金额并识别重复 ID', function () {
+  var app = boot();
+  var normalized = app.api.normalizeLocalEntries([
+    { id: 7, amount: '5.004', category: 'unknown', date: '2026-11-23' }
+  ]);
+  assert.strictEqual(normalized.badIds, false);
+  assert.strictEqual(normalized.changed, true);
+  assert.strictEqual(normalized.entries[0].id, '7');
+  assert.strictEqual(normalized.entries[0].amount, 5);
+  assert.strictEqual(normalized.entries[0].category, 'other');
+  var duplicate = app.api.normalizeLocalEntries([
+    { id: 'a', amount: 1, category: 'food' },
+    { id: 'a', amount: 2, category: 'food' }
+  ]);
+  assert.strictEqual(duplicate.badIds, true, '重复 ID 必须触发锁定而不是误编辑');
+  var missing = app.api.normalizeLocalEntries([{ amount: 1, category: 'food' }]);
+  assert.strictEqual(missing.badIds, true, '缺失 ID 必须触发锁定');
+});
+
+test('断开电脑时清空远端账本缓存', function () {
+  var app = boot();
+  app.values[STORE_KEY + '_computer_cache'] = JSON.stringify({
+    revision: 3,
+    book: { v: 4, entries: [], checkins: [], plans: [] },
+    savedAt: 1
+  });
+  app.api.clearRemoteCache();
+  assert.strictEqual(app.values[STORE_KEY + '_computer_cache'], undefined, '缓存必须被移除');
+});
+
+test('旧账本迁移金额先取整，低于一分拒绝并保留原始数据', function () {
+  var app = boot();
+  var message = '';
+  try {
+    app.api.prepareLegacyBookForStorage({
+      v: 3,
+      entries: [{ id: 'tiny', amount: 0.004, date: '2026-11-23', category: 'food', createdAt: 1 }],
+      checkins: []
+    });
+  } catch (error) {
+    message = error && error.message ? error.message : 'error';
+  }
+  assert.ok(message.indexOf('内容不完整') >= 0, '低于一分的旧记录必须明确报错，不能静默变成 0');
 });
 
 test('旧 v3 账本补 plans 并按账目日期识别签到', function () {

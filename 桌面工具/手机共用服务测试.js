@@ -2,6 +2,7 @@
 
 var assert = require('assert');
 var fs = require('node:fs');
+var http = require('node:http');
 var net = require('node:net');
 var os = require('node:os');
 var path = require('node:path');
@@ -127,6 +128,27 @@ function freePort() {
 
     var unauthorized = await fetch(baseUrl + '/api/book');
     assert.strictEqual(unauthorized.status, 401);
+
+    var badHostStatus = await new Promise(function (resolve, reject) {
+      var request = http.request({
+        hostname: '127.0.0.1',
+        port: port,
+        path: '/api/hello',
+        headers: { Host: 'evil.example.com' }
+      }, function (response) {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      request.on('error', reject);
+      request.end();
+    });
+    assert.strictEqual(badHostStatus, 403, '非 IP/localhost 的 Host 必须拒绝');
+
+    var wrongContentType = await fetch(baseUrl + '/api/pair', {
+      method: 'POST',
+      body: JSON.stringify({ code: '000000', deviceName: '测试手机' })
+    });
+    assert.strictEqual(wrongContentType.status, 415, '非 JSON 请求必须拒绝');
 
     var badPair = await fetch(baseUrl + '/api/pair', {
       method: 'POST',
@@ -316,6 +338,35 @@ function freePort() {
     assert.strictEqual(service.getState().enabled, false);
     assert.strictEqual(service.getState().running, false);
 
+    // 启动过程中立即关闭：候选服务不能留在后台监听，配对码也必须清空。
+    var racePort = await freePort();
+    var raceSettingsPath = path.join(tempRoot, '账本数据', 'race-settings.json');
+    fs.writeFileSync(raceSettingsPath, JSON.stringify({
+      version: 1,
+      enabled: false,
+      port: racePort,
+      serverId: 'race-server-0123456789abcdef',
+      devices: []
+    }), 'utf8');
+    var raceService = shareModule.createShareService({
+      store: store,
+      settingsPath: raceSettingsPath,
+      appVersion: '1.2.0',
+      networkInterfaces: function () { return {}; }
+    });
+    var raceEnable = raceService.enable();
+    var raceDisable = raceService.disable();
+    await Promise.all([
+      raceEnable.catch(function () { return null; }),
+      raceDisable.catch(function () { return null; })
+    ]);
+    await new Promise(function (resolve) { setTimeout(resolve, 80); });
+    var raceState = raceService.getState();
+    assert.strictEqual(raceState.enabled, false, '关闭后 enabled 必须为 false');
+    assert.strictEqual(raceState.running, false, '启动中关闭后不能留下监听中的服务');
+    assert.strictEqual(raceState.pairingCode, '', '关闭后配对码必须清空');
+    await raceService.close();
+
     var restarted = shareModule.createShareService({
       store: store,
       settingsPath: settingsPath,
@@ -325,6 +376,17 @@ function freePort() {
     await restarted.startIfEnabled();
     assert.strictEqual(restarted.getState().running, false);
     await restarted.close();
+
+    var corruptSettingsPath = path.join(tempRoot, '账本数据', 'corrupt-settings.json');
+    fs.writeFileSync(corruptSettingsPath, '{坏设置', 'utf8');
+    var corruptService = shareModule.createShareService({
+      store: store,
+      settingsPath: corruptSettingsPath,
+      appVersion: '1.2.0'
+    });
+    assert.ok(corruptService.getState().error.indexOf('损坏文件已保留') >= 0, '损坏设置文件必须提示并保留副本');
+    assert.ok(fs.existsSync(corruptSettingsPath + '.corrupt'), '损坏设置文件应保留 .corrupt 副本');
+    await corruptService.close();
 
     console.log('✓ 手机共用：地址排序、配对、鉴权、修订轮询、补丁通知、过期清空和解除配对均通过');
   } finally {

@@ -64,6 +64,20 @@ function normalizeRemoteAddress(value) {
   return address;
 }
 
+function isAllowedHost(value) {
+  var host = String(value || '').trim().toLowerCase();
+  if (!host) return false;
+  if (host.charAt(0) === '[') {
+    var end = host.indexOf(']');
+    host = end > 0 ? host.slice(1, end) : '';
+  } else {
+    host = host.split(':')[0];
+  }
+  if (!host) return false;
+  if (host === 'localhost') return true;
+  return isLoopback(host) || isPrivateIPv4(host);
+}
+
 function isAllowedRemote(value) {
   var address = normalizeRemoteAddress(value);
   if (isLoopback(address)) return true;
@@ -154,13 +168,19 @@ function readSettings(filePath) {
   try {
     raw = fs.readFileSync(filePath, 'utf8');
   } catch (error) {
-    if (error && error.code === 'ENOENT') return normalizeSettings(null);
+    if (error && error.code === 'ENOENT') {
+      return { settings: normalizeSettings(null), error: '' };
+    }
     throw error;
   }
   try {
-    return normalizeSettings(JSON.parse(raw));
+    return { settings: normalizeSettings(JSON.parse(raw)), error: '' };
   } catch (error) {
-    return normalizeSettings(null);
+    try { fs.copyFileSync(filePath, filePath + '.corrupt'); } catch (ignored) {}
+    return {
+      settings: normalizeSettings(null),
+      error: '手机共用设置读取失败，损坏文件已保留为 ' + path.basename(filePath) + '.corrupt'
+    };
   }
 }
 
@@ -231,6 +251,13 @@ function readJsonBody(request) {
   });
 }
 
+function requireJsonContentType(request) {
+  var type = String(request.headers['content-type'] || '').toLowerCase();
+  if (type.indexOf('application/json') !== 0) {
+    throw createHttpError(415, 'CONTENT_TYPE_REQUIRED', '请求必须是 application/json');
+  }
+}
+
 function createShareService(options) {
   options = options || {};
   var store = options.store;
@@ -244,16 +271,20 @@ function createShareService(options) {
   var stateError = '';
   var settings;
   try {
-    settings = readSettings(settingsPath);
+    var settingsResult = readSettings(settingsPath);
+    settings = settingsResult.settings;
+    if (settingsResult.error) stateError = settingsResult.error;
   } catch (error) {
     settings = normalizeSettings(null);
     stateError = '手机共用设置读取失败：' + (error && error.message ? error.message : '未知错误');
   }
   var server = null;
   var starting = null;
+  var startingGeneration = 0;
+  var serverGeneration = 0;
   var pairingCode = '';
   var pairingExpiresAt = 0;
-  var pairAttempts = [];
+  var pairAttempts = Object.create(null);
   var activeDevices = Object.create(null);
   var bookChangedHandler = null;
 
@@ -295,21 +326,26 @@ function createShareService(options) {
   function refreshPairingCode() {
     pairingCode = padCode(crypto.randomInt(0, 1000000));
     pairingExpiresAt = clock() + PAIR_CODE_TTL_MS;
-    pairAttempts = [];
+    pairAttempts = Object.create(null);
     return {
       code: pairingCode,
       expiresAt: pairingExpiresAt
     };
   }
 
-  function validPairingCode(code) {
+  function validPairingCode(code, remoteAddress) {
     var now = clock();
     if (!pairingCode || now > pairingExpiresAt) return false;
-    pairAttempts = pairAttempts.filter(function (stamp) {
+    var key = normalizeRemoteAddress(remoteAddress) || 'unknown';
+    var attempts = (pairAttempts[key] || []).filter(function (stamp) {
       return now - stamp < PAIR_ATTEMPT_WINDOW_MS;
     });
-    if (pairAttempts.length >= PAIR_ATTEMPT_LIMIT) return false;
-    pairAttempts.push(now);
+    if (attempts.length >= PAIR_ATTEMPT_LIMIT) {
+      pairAttempts[key] = attempts;
+      return false;
+    }
+    attempts.push(now);
+    pairAttempts[key] = attempts;
     return String(code == null ? '' : code).trim() === pairingCode;
   }
 
@@ -332,8 +368,8 @@ function createShareService(options) {
     return device;
   }
 
-  function pairDevice(body) {
-    if (!validPairingCode(body.code)) {
+  function pairDevice(body, remoteAddress) {
+    if (!validPairingCode(body.code, remoteAddress)) {
       throw createHttpError(401, 'PAIR_CODE_INVALID', '配对码错误、已过期，或尝试次数过多');
     }
     var token = randomToken();
@@ -365,6 +401,10 @@ function createShareService(options) {
       responseJson(response, 403, { error: 'REMOTE_NOT_ALLOWED', message: '只允许可信局域网访问' });
       return;
     }
+    if (!isAllowedHost(request.headers.host)) {
+      responseJson(response, 403, { error: 'HOST_NOT_ALLOWED', message: '请求地址不被允许' });
+      return;
+    }
 
     var requestUrl;
     try {
@@ -386,8 +426,9 @@ function createShareService(options) {
     }
 
     if (request.method === 'POST' && pathname === '/api/pair') {
+      requireJsonContentType(request);
       var pairBody = await readJsonBody(request);
-      responseJson(response, 200, pairDevice(pairBody));
+      responseJson(response, 200, pairDevice(pairBody, request.socket && request.socket.remoteAddress));
       return;
     }
 
@@ -413,7 +454,9 @@ function createShareService(options) {
 
     if (request.method === 'POST' && pathname === '/api/book/apply') {
       requireAuth(request);
+      requireJsonContentType(request);
       var patchBody = await readJsonBody(request);
+      requireAuth(request);
       var result = store.applyPatch(patchBody.patch || patchBody, {
         expectedRevision: patchBody.expectedRevision
       });
@@ -426,7 +469,9 @@ function createShareService(options) {
 
     if (request.method === 'POST' && pathname === '/api/book/clear') {
       requireAuth(request);
+      requireJsonContentType(request);
       var clearBody = await readJsonBody(request);
+      requireAuth(request);
       var cleared = store.clear(clearBody.expectedRevision);
       if (cleared.changed && typeof bookChangedHandler === 'function') {
         bookChangedHandler(cleared);
@@ -443,23 +488,26 @@ function createShareService(options) {
       response.end();
       return;
     }
-    var status = error && error.status ? error.status : 500;
-    var payload = {
-      error: error && error.code ? error.code : 'INTERNAL',
-      message: error && error.message ? error.message : '服务异常'
+    var statusByCode = {
+      PATCH_INVALID: 400,
+      BOOK_INVALID: 400,
+      BOOK_MISSING: 404,
+      BOOK_STALE: 409,
+      CLEAR_REVISION_REQUIRED: 400,
+      BOOK_CORRUPT: 500
     };
-    if (error && error.code === 'BOOK_STALE') {
-      status = 409;
+    var code = error && error.code ? error.code : 'INTERNAL';
+    var status = error && error.status ? error.status : (statusByCode[code] || 500);
+    var known = !!(error && (error.status || statusByCode[code]));
+    var payload = {
+      error: code,
+      message: known && error.message ? error.message : '服务异常'
+    };
+    if (code === 'BOOK_STALE') {
       payload.revision = error.revision;
       payload.book = error.book;
       payload.deletedEntries = error.deletedEntries || [];
       payload.deletedPlans = error.deletedPlans || [];
-    }
-    if (error && error.code === 'CLEAR_REVISION_REQUIRED') {
-      status = 400;
-    }
-    if (error && error.code === 'BOOK_CORRUPT') {
-      status = 500;
     }
     responseJson(response, status, payload);
   }
@@ -468,28 +516,45 @@ function createShareService(options) {
     if (server && server.listening) return getState();
     if (starting) return starting;
     stateError = '';
+    var generation = ++serverGeneration;
+    startingGeneration = generation;
     starting = new Promise(function (resolve, reject) {
       var candidate = http.createServer(function (request, response) {
         handleRequest(request, response).catch(function (error) {
           handleError(response, error);
         });
       });
+      candidate.requestTimeout = 30000;
+      candidate.headersTimeout = 15000;
+      candidate.keepAliveTimeout = 5000;
+      candidate.maxRequestsPerSocket = 100;
       candidate.on('error', function (error) {
         candidate.removeAllListeners();
-        server = null;
-        stateError = error && error.code === 'EADDRINUSE'
-          ? '端口 ' + settings.port + ' 已被占用，请关闭占用它的程序后重试'
-          : '手机共用服务启动失败：' + (error && error.message ? error.message : error);
+        if (generation === serverGeneration) {
+          server = null;
+          stateError = error && error.code === 'EADDRINUSE'
+            ? '端口 ' + settings.port + ' 已被占用，请关闭占用它的程序后重试'
+            : '手机共用服务启动失败：' + (error && error.message ? error.message : error);
+        }
+        if (startingGeneration === generation) starting = null;
         reject(error);
       });
       candidate.listen(settings.port, '0.0.0.0', function () {
+        if (generation !== serverGeneration || !settings.enabled) {
+          // 启动过程中用户已关闭共用：立即关闭候选服务，绝不让它在后台继续监听。
+          try { candidate.close(); } catch (ignored) {}
+          try { candidate.closeAllConnections(); } catch (ignored) {}
+          if (startingGeneration === generation) starting = null;
+          resolve(getState());
+          return;
+        }
         server = candidate;
-        starting = null;
+        if (startingGeneration === generation) starting = null;
         refreshPairingCode();
         resolve(getState());
       });
     }).catch(function (error) {
-      starting = null;
+      if (startingGeneration === generation) starting = null;
       throw error;
     });
     return starting;
@@ -514,9 +579,10 @@ function createShareService(options) {
   }
 
   async function stopServer() {
+    serverGeneration++;
     pairingCode = '';
     pairingExpiresAt = 0;
-    pairAttempts = [];
+    pairAttempts = Object.create(null);
     activeDevices = Object.create(null);
     if (!server) return;
     var target = server;

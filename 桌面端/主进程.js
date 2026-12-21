@@ -20,8 +20,8 @@ var APP_ID = 'com.fzdzlc.tallybook';
 var appRoot = path.resolve(__dirname, '..');
 var pagePath = path.join(__dirname, '页面', '小账本.html');
 var iconPath = path.join(__dirname, '图标.png');
-var isCloseTest = process.argv.indexOf('--close-test') !== -1;
-var isSmokeTest = process.argv.indexOf('--smoke-test') !== -1 || isCloseTest;
+var isCloseTest = !app.isPackaged && process.argv.indexOf('--close-test') !== -1;
+var isSmokeTest = !app.isPackaged && (process.argv.indexOf('--smoke-test') !== -1 || isCloseTest);
 var isStartupLaunch = process.argv.indexOf(startupModule.STARTUP_ARG) !== -1;
 var smokeUserData = '';
 var smokeDownloadDir = '';
@@ -32,6 +32,7 @@ var WINDOW_TITLEBAR_HEIGHT = 56;
 var allowMainWindowClose = false;
 var closeRequestPending = false;
 var mainWindowRendererReady = false;
+var rendererRecoveryOpen = false;
 var smokeCloseRequested = false;
 var tray = null;
 var bookStore = null;
@@ -80,14 +81,15 @@ function initializeBookServices() {
     appVersion: app.getVersion()
   });
   shareService.setBookChangedHandler(function (result) {
-    broadcastBookChanged(result && result.revision);
+    broadcastBookChanged(result && result.revision, result && result.book);
   });
 }
 
-function broadcastBookChanged(revision) {
+function broadcastBookChanged(revision, book) {
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
   mainWindow.webContents.send('desktop:book-changed', {
-    revision: Number(revision) || 0
+    revision: Number(revision) || 0,
+    book: book || null
   });
 }
 
@@ -99,6 +101,17 @@ function denyPermission(requestingWebContents, permission, callback) {
 
 function installSecurityPolicy() {
   var appSession = session.defaultSession;
+  appSession.webRequest.onHeadersReceived(function (details, callback) {
+    var headers = details.responseHeaders || {};
+    if (details.url && details.url.indexOf('file:') === 0) {
+      headers['Content-Security-Policy'] = [
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; " +
+        "object-src 'none'; base-uri 'none'; form-action 'none'"
+      ];
+    }
+    callback({ responseHeaders: headers });
+  });
   appSession.setPermissionRequestHandler(denyPermission);
   appSession.setPermissionCheckHandler(function () { return false; });
   appSession.on('will-download', function (event, item) {
@@ -121,6 +134,13 @@ function protectWindow(window) {
   });
   contents.on('will-navigate', function (event, url) {
     if (url !== contents.getURL()) event.preventDefault();
+  });
+  contents.on('will-redirect', function (event, url) {
+    if (url !== contents.getURL()) event.preventDefault();
+  });
+  contents.on('will-frame-navigate', function (event, details) {
+    var target = details && details.url ? details.url : '';
+    if (target && target !== contents.getURL()) event.preventDefault();
   });
   contents.on('will-attach-webview', function (event) {
     event.preventDefault();
@@ -290,7 +310,7 @@ ipcMain.handle('desktop:book-apply', function (event, payload) {
   try {
     requireMainWindow(event);
     var result = bookStore.applyPatch(payload && payload.patch ? payload.patch : payload);
-    if (result.changed) broadcastBookChanged(result.revision);
+    if (result.changed) broadcastBookChanged(result.revision, result.book);
     return Object.assign({ ok: true }, result);
   } catch (error) {
     return errorEnvelope(error);
@@ -301,7 +321,7 @@ ipcMain.handle('desktop:book-clear', function (event, payload) {
   try {
     requireMainWindow(event);
     var result = bookStore.clear(payload && payload.expectedRevision);
-    if (result.changed) broadcastBookChanged(result.revision);
+    if (result.changed) broadcastBookChanged(result.revision, result.book);
     return Object.assign({ ok: true }, result);
   } catch (error) {
     return errorEnvelope(error);
@@ -1143,6 +1163,55 @@ function createWindow() {
     notifyWindowState(mainWindow);
   });
 
+  mainWindow.webContents.on('render-process-gone', function (event, details) {
+    mainWindowRendererReady = false;
+    closeRequestPending = false;
+    if (isSmokeTest || rendererRecoveryOpen) return;
+    rendererRecoveryOpen = true;
+    var reason = details && details.reason ? details.reason : 'unknown';
+    dialog.showMessageBox(mainWindow, {
+      type: 'error',
+      message: '小账本页面进程异常退出',
+      detail: '原因：' + reason + '。账本保存在磁盘上，重新加载不会清空数据。',
+      buttons: ['重新加载', '退出'],
+      defaultId: 0,
+      cancelId: 0
+    }).then(function (result) {
+      rendererRecoveryOpen = false;
+      if (result.response === 0 && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.reload();
+      } else {
+        allowMainWindowClose = true;
+        app.quit();
+      }
+    }).catch(function () {
+      rendererRecoveryOpen = false;
+    });
+  });
+
+  mainWindow.webContents.on('unresponsive', function () {
+    if (isSmokeTest || rendererRecoveryOpen) return;
+    rendererRecoveryOpen = true;
+    dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      message: '小账本页面暂时没有响应',
+      detail: '可以继续等待，或重新加载页面；已保存的数据不会丢失。',
+      buttons: ['继续等待', '重新加载', '退出'],
+      defaultId: 0,
+      cancelId: 0
+    }).then(function (result) {
+      rendererRecoveryOpen = false;
+      if (result.response === 1 && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.reload();
+      } else if (result.response === 2) {
+        allowMainWindowClose = true;
+        app.quit();
+      }
+    }).catch(function () {
+      rendererRecoveryOpen = false;
+    });
+  });
+
   mainWindow.once('ready-to-show', function () {
     if (!isSmokeTest && mainWindow && (!isStartupLaunch || !tray)) mainWindow.show();
     notifyWindowState(mainWindow);
@@ -1190,6 +1259,7 @@ if (!hasSingleInstanceLock) {
     updater.register({
       getWindow: function () { return mainWindow; },
       prepareToClose: function () { allowMainWindowClose = true; },
+      isAllowedSender: isMainWindowSender,
       smokeTest: isSmokeTest,
       dataInfo: dataInfo
     });

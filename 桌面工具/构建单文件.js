@@ -27,7 +27,6 @@ function escapeForInlineScript(code) {
 
 var html = read('页面.html');
 var css = read('资源/样式.css');
-var appJs = read('资源/脚本.js');
 var appVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 var report = [];
@@ -41,8 +40,16 @@ html = html.replace(linkRe, function () {
 });
 
 // 2) 内联脚本
+var coreJs = fs.readFileSync(path.join(ROOT, '桌面端', '账本核心.js'), 'utf8');
+var coreRe = /<script src="\.\.\/账本核心\.js"><\/script>/;
+if (!coreRe.test(html)) throw new Error('未找到账本核心引用');
+html = html.replace(coreRe, function () {
+  report.push('桌面端/账本核心.js  → 内联 <script>');
+  return '<script>\n/* ---- 桌面端/账本核心.js ---- */\n' + escapeForInlineScript(coreJs) + '\n</script>';
+});
+
 ['资源/脚本.js'].forEach(function (file) {
-  var code = appJs;
+  var code = read(file);
   var re = new RegExp('<script src="' + file.replace(/[./]/g, '\\$&') + '"></script>');
   if (!re.test(html)) throw new Error('未找到脚本引用：' + file);
   html = html.replace(re, function () {
@@ -69,7 +76,7 @@ function withHeader(pageHtml, label) {
 
 // 4) 产物自检
 function assertNoAssetRefs(pageHtml) {
-  var leftovers = pageHtml.match(/="(?:assets|资源)\//g) || [];
+  var leftovers = pageHtml.match(/(?:="|='|url\((?:'|")?)(?:assets|资源)\//g) || [];
   if (leftovers.length) {
     throw new Error('仍存在资源外链引用，构建失败：' + leftovers.length + ' 处');
   }
@@ -82,20 +89,57 @@ function writeOutput(pageHtml, dir, name) {
   return Buffer.byteLength(pageHtml, 'utf8') / 1024;
 }
 
-// 5) 桌面页面
+function normalizeForCompare(text) {
+  return String(text).replace(/\r\n/g, '\n');
+}
+
+function checkOutput(pageHtml, dir, name) {
+  var filePath = path.join(dir, name);
+  if (!fs.existsSync(filePath)) {
+    console.error('  ✗ 缺少生成页：' + filePath);
+    return false;
+  }
+  var actual = normalizeForCompare(fs.readFileSync(filePath, 'utf8'));
+  var expected = normalizeForCompare(pageHtml);
+  if (actual === expected) {
+    console.log('  ✓ ' + path.relative(ROOT, filePath) + ' 与源码一致');
+    return true;
+  }
+  var actualLines = actual.split('\n');
+  var expectedLines = expected.split('\n');
+  var line = 0;
+  while (line < actualLines.length && line < expectedLines.length &&
+         actualLines[line] === expectedLines[line]) {
+    line++;
+  }
+  console.error('  ✗ ' + path.relative(ROOT, filePath) + ' 与源码不一致，首个差异在第 ' + (line + 1) + ' 行');
+  console.error('    已跟踪：' + String(actualLines[line] || '').slice(0, 160));
+  console.error('    重新构建：' + String(expectedLines[line] || '').slice(0, 160));
+  return false;
+}
+
+// 5) 生成两份页面（先构建到内存，--check 模式只比对不写盘）
 var desktopHtml = withHeader(html, '桌面页面');
 assertNoAssetRefs(desktopHtml);
-var desktopKB = writeOutput(desktopHtml, DIST, OUT_NAME);
 
-// 6) 手机页面：同一份单文件，注入构建信息供运行时识别
 var buildInfo = '<script>window.__TALLY_BUILD__=' +
   JSON.stringify({ version: appVersion, platform: 'android' }) + ';</script>';
 var mobileHtml = withHeader(html, '手机页面');
 if (mobileHtml.indexOf('<head>') < 0) throw new Error('页面.html 缺少 <head>，无法注入构建信息');
 mobileHtml = mobileHtml.replace('<head>', '<head>\n' + buildInfo);
 assertNoAssetRefs(mobileHtml);
-var mobileKB = writeOutput(mobileHtml, MOBILE_DIST, MOBILE_OUT_NAME);
 report.push('手机版已注入版本信息 v' + appVersion);
+
+if (process.argv.indexOf('--check') !== -1) {
+  var desktopOk = checkOutput(desktopHtml, DIST, OUT_NAME);
+  var mobileOk = checkOutput(mobileHtml, MOBILE_DIST, MOBILE_OUT_NAME);
+  if (!desktopOk || !mobileOk) process.exit(1);
+  console.log('生成页与源码一致。');
+  process.exit(0);
+}
+
+var desktopKB = writeOutput(desktopHtml, DIST, OUT_NAME);
+var mobileKB = writeOutput(mobileHtml, MOBILE_DIST, MOBILE_OUT_NAME);
 
 report.forEach(function (r) { console.log('  ✓ ' + r); });
 console.log('\n产物：桌面端/页面/' + OUT_NAME + '（' + desktopKB.toFixed(1) + ' KB）');

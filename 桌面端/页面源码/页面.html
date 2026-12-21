@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
 <title>小账本 · 记账与计划</title>
@@ -221,6 +222,7 @@
               </button>
             </div>
             <button type="button" class="chip chip-now" id="monthNow" hidden>回到本月</button>
+            <button type="button" class="chip" data-range="month">按月</button>
             <button type="button" class="chip" data-range="7">近7天</button>
             <button type="button" class="chip" data-range="30">近30天</button>
             <button type="button" class="chip" data-range="all">全部</button>
@@ -712,6 +714,7 @@
 
 <noscript><p class="wrap">此页面需要启用 JavaScript 才能使用。</p></noscript>
 
+<script src="../账本核心.js"></script>
 <script src="资源/脚本.js"></script>
 <script id="asset-guard">
 /* 资源自检

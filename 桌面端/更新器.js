@@ -13,6 +13,7 @@ var MAX_RELEASE_NOTES = 8000;
 
 var getWindow = null;
 var prepareToClose = null;
+var isAllowedSender = null;
 var supported = false;
 var checking = false;
 var downloading = false;
@@ -165,10 +166,20 @@ function register(options) {
   options = options || {};
   getWindow = options.getWindow;
   prepareToClose = options.prepareToClose;
+  isAllowedSender = typeof options.isAllowedSender === 'function' ? options.isAllowedSender : null;
   dataInfo = options.dataInfo || {};
+
+  function guardSender(event) {
+    if (isAllowedSender && event !== undefined && !isAllowedSender(event)) {
+      var error = new Error('只允许桌面主窗口操作更新');
+      error.code = 'FORBIDDEN';
+      throw error;
+    }
+  }
   supported = process.platform === 'win32' && app.isPackaged && !options.smokeTest;
 
-  ipcMain.handle('desktop:get-info', function () {
+  ipcMain.handle('desktop:get-info', function (event) {
+    guardSender(event);
     return {
       isDesktop: true,
       version: app.getVersion(),
@@ -179,16 +190,20 @@ function register(options) {
       update: snapshot()
     };
   });
-  ipcMain.handle('desktop:check-updates', function () {
+  ipcMain.handle('desktop:check-updates', function (event) {
+    guardSender(event);
     return checkForUpdates('manual');
   });
-  ipcMain.handle('desktop:download-update', function () {
+  ipcMain.handle('desktop:download-update', function (event) {
+    guardSender(event);
     return downloadUpdate();
   });
-  ipcMain.handle('desktop:install-update', function () {
+  ipcMain.handle('desktop:install-update', function (event) {
+    guardSender(event);
     return installUpdate();
   });
-  ipcMain.handle('desktop:open-release-page', function () {
+  ipcMain.handle('desktop:open-release-page', function (event) {
+    guardSender(event);
     return shell.openExternal(RELEASES_URL);
   });
 

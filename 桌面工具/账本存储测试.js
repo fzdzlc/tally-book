@@ -301,6 +301,83 @@ try {
   }), ['p1', 'p2', 'p3']);
   assert.strictEqual(progressUpdated.book.plans[0].done, true);
 
+  // ---- 备份恢复：主文件缺失但 .bak 完好时不得静默建空账本 ----
+  var backupStore = storeAt('备份恢复');
+  backupStore.initialize({ v: 4, entries: [entry('keep', 9)], checkins: [], plans: [] });
+  backupStore.applyPatch({
+    entries: { add: [{ value: entry('newer', 4) }], update: [], remove: [] },
+    plans: { add: [], update: [], remove: [] }
+  });
+  assert.ok(fs.existsSync(backupStore.filePath + '.bak'), '变更后应保留上一版备份');
+  fs.unlinkSync(backupStore.filePath);
+  var recovered = backupStore.read();
+  assert.strictEqual(recovered.exists, true, '主文件缺失但备份存在时应可读取');
+  assert.strictEqual(recovered.recoveredFromBackup, true, '应标记为从备份恢复');
+  assert.strictEqual(recovered.revision, 1);
+  assert.strictEqual(recovered.book.entries.length, 1);
+  assert.strictEqual(recovered.book.entries[0].id, 'keep');
+  assert.ok(fs.existsSync(backupStore.filePath), '读取时应恢复主文件');
+  var reinitialized = backupStore.initialize({ v: 4, entries: [], checkins: [], plans: [] });
+  assert.strictEqual(reinitialized.book.entries.length, 1, '有备份时 initialize 不得写入空账本');
+
+  // ---- 主文件损坏但 .bak 完好：保持锁定，不自动覆盖损坏原件 ----
+  var corruptBackupStore = storeAt('坏主文件有备份');
+  corruptBackupStore.initialize({ v: 4, entries: [entry('old', 1)], checkins: [], plans: [] });
+  corruptBackupStore.applyPatch({
+    entries: { add: [{ value: entry('second', 2) }], update: [], remove: [] },
+    plans: { add: [], update: [], remove: [] }
+  });
+  fs.writeFileSync(corruptBackupStore.filePath, '{坏数据', 'utf8');
+  var corruptBackupError = null;
+  try {
+    corruptBackupStore.read();
+  } catch (error) {
+    corruptBackupError = error;
+  }
+  assert.ok(corruptBackupError && corruptBackupError.code === 'BOOK_CORRUPT', '主文件损坏时必须保持锁定');
+  assert.strictEqual(fs.readFileSync(corruptBackupStore.filePath, 'utf8'), '{坏数据', '损坏原件不得被自动覆盖');
+
+  // ---- 带 BOM 的账本应能读取 ----
+  var bomStore = storeAt('BOM');
+  fs.mkdirSync(path.dirname(bomStore.filePath), { recursive: true });
+  fs.writeFileSync(bomStore.filePath, '﻿' + JSON.stringify({
+    version: 1,
+    revision: 1,
+    book: { v: 4, entries: [entry('bom', 3)], checkins: [], plans: [] },
+    deletedEntries: [],
+    deletedPlans: []
+  }), 'utf8');
+  var bomBook = bomStore.read();
+  assert.strictEqual(bomBook.exists, true);
+  assert.strictEqual(bomBook.book.entries[0].id, 'bom');
+
+  // ---- thumb 与计划进度上限 ----
+  var capStore = storeAt('内容上限');
+  var longThumb = new Array(300 * 1024 + 1).join('x');
+  var manyProgress = [];
+  for (var progressIndex = 0; progressIndex < 600; progressIndex++) {
+    manyProgress.push({ id: 'p' + progressIndex, text: '步骤' + progressIndex, createdAt: progressIndex + 1 });
+  }
+  var capped = capStore.initialize({
+    v: 4,
+    entries: [{ id: 'thumb', amount: 1, date: '2026-11-23', category: 'food', createdAt: 1, thumb: longThumb }],
+    checkins: [],
+    plans: [{ id: 'plan-cap', text: '上限', done: false, createdAt: 1, completedAt: null, progress: manyProgress }]
+  });
+  assert.strictEqual(capped.book.entries[0].thumb.length, 256 * 1024, 'thumb 应截断到上限');
+  assert.strictEqual(capped.book.plans[0].progress.length, 500, '计划进度应限制为 500 条');
+
+  // ---- 墓碑容量必须覆盖一次最大导入 ----
+  var tombEntries = [];
+  for (var tombIndex = 0; tombIndex < 5001; tombIndex++) {
+    tombEntries.push(entry('t' + tombIndex, 1));
+  }
+  var tombStore = storeAt('墓碑容量');
+  var tombInit = tombStore.initialize({ v: 4, entries: tombEntries, checkins: [], plans: [] });
+  var tombCleared = tombStore.clear(tombInit.revision);
+  assert.strictEqual(tombCleared.deletedEntries.length, 5001, '清空 5001 条后墓碑不得被截断到 5000');
+  assert.ok(tombCleared.deletedEntries.indexOf('t0') >= 0, '最早的被删记录也应保留墓碑');
+
   console.log('✓ 唯一账本：迁移、原子落盘、补丁合并、覆盖提示、删除防复活和清空冲突均通过');
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });

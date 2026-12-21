@@ -8,14 +8,19 @@
   "main": "桌面端/主进程.js",
   "scripts": {
     "build:ui": "node 桌面工具/构建单文件.js",
+    "verify:build": "node 桌面工具/构建单文件.js --check",
+    "verify:release": "node 桌面工具/发布校验.js --android --release",
+    "bench": "node 桌面工具/性能基准.js",
     "start": "npm run build:ui && electron .",
     "test": "node 桌面工具/回归测试.js && node 桌面工具/更新器测试.js && node 桌面工具/数据目录测试.js && node 桌面工具/账本存储测试.js && node 桌面工具/手机共用服务测试.js",
     "test:browser": "node 桌面工具/浏览器回归测试.js",
+    "test:browser:auto": "node 桌面工具/启动浏览器回归.js",
     "test:desktop": "node 桌面工具/桌面回归测试.js",
     "test:desktop-close": "node 桌面工具/关闭回归测试.js",
     "mobile:icons": "capacitor-assets generate --android --assetPath 手机端/资源",
     "mobile:apk": "npm run build:ui && node 手机工具/打包APK.js",
     "test:all": "npm test && npm run test:desktop-close && npm run test:desktop",
+    "test:release": "npm run build:ui && npm run verify:build && npm test && npm run test:desktop-close && npm run test:browser:auto",
     "package:win": "npm run build:ui && electron-builder --win nsis --x64 --publish never && node 桌面工具/发布校验.js",
     "publish:win": "npm run build:ui && electron-builder --win nsis --x64 --publish always && node 桌面工具/发布校验.js"
   },
@@ -58,6 +63,7 @@
       "桌面端/更新器.js",
       "桌面端/数据目录.js",
       "桌面端/账本存储.js",
+      "桌面端/账本核心.js",
       "桌面端/手机共用服务.js",
       "桌面端/开机启动.js",
       "桌面端/图标.png",
@@ -87,6 +93,7 @@
       "shortcutName": "小账本",
       "uninstallDisplayName": "小账本",
       "deleteAppDataOnUninstall": false,
+      "include": "桌面工具/卸载清理.nsh",
       "installerLanguages": [
         "zh_CN"
       ],

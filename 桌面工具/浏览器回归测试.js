@@ -246,9 +246,9 @@ async function main() {
       '};' +
     '})()');
     assertNear(wide2560.wrap, 1880, '2560 内容宽度');
-    assertNear(wide2560.entry, 748, '2560 记一笔宽度');
+    assertNear(wide2560.entry, 595, '2560 记一笔宽度');
     assertNear(wide2560.stats, 595, '2560 消费统计宽度');
-    assertNear(wide2560.checkin, 441, '2560 每日签到宽度');
+    assertNear(wide2560.checkin, 595, '2560 每日签到宽度');
     assertNear(wide2560.data, wide2560.layoutWidth, '2560 数据卡横跨整行');
     assertNear(wide2560.recordsMax, 1120, '2560 明细最大高度');
     assert.strictEqual(wide2560.layoutCols, 12);
@@ -287,9 +287,9 @@ async function main() {
       '};' +
     '})()');
     assertNear(wide1920.wrap, 1680, '1920 内容宽度');
-    assertNear(wide1920.entry, 665, '1920 记一笔宽度');
+    assertNear(wide1920.entry, 528, '1920 记一笔宽度');
     assertNear(wide1920.stats, 528, '1920 消费统计宽度');
-    assertNear(wide1920.checkin, 391, '1920 每日签到宽度');
+    assertNear(wide1920.checkin, 528, '1920 每日签到宽度');
     await evaluate('document.querySelector("#navPlans").click()');
     var plans1920 = await evaluate('(function () {' +
       'var cols = getComputedStyle(document.querySelector(".plans-card")).gridTemplateColumns.split(" ");' +
@@ -313,9 +313,9 @@ async function main() {
       '};' +
     '})()');
     assertNear(wide1440.wrap, 1320, '1440 内容宽度');
-    assertNear(wide1440.entry, 516, '1440 记一笔宽度');
+    assertNear(wide1440.entry, 409, '1440 记一笔宽度');
     assertNear(wide1440.stats, 409, '1440 消费统计宽度');
-    assertNear(wide1440.checkin, 303, '1440 每日签到宽度');
+    assertNear(wide1440.checkin, 409, '1440 每日签到宽度');
     await evaluate('document.querySelector("#navPlans").click()');
     var plans1440 = await evaluate('(function () {' +
       'var card = document.querySelector(".plans-card");' +
@@ -347,7 +347,7 @@ async function main() {
     assert.strictEqual(base1280.cardDisplay, 'block');
     await assertNoOverflow('1280 桌面');
     await setViewport(1440, 900, false);
-    console.log('✓ 大屏三档自适应：上方功能卡按 5/4/3 比例分配，数据横跨整行，计划页保持原样');
+    console.log('✓ 大屏三档自适应：上方功能卡三张等宽分配，数据横跨整行，计划页保持原样');
 
     await evaluate('document.querySelector("#navPlans").click()');
     assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), true);

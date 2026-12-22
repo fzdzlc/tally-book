@@ -933,16 +933,16 @@ html.is-mobile-app .topbar {
 }
 .col-main, .col-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 
-/* 宽屏上按内容密度分配四张功能卡：记一笔、统计、签到并排，数据横向收尾 */
+/* 宽屏上三张功能卡等宽并排，数据卡横向收尾 */
 @media (min-width: 1241px) {
   .layout {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     align-items: stretch;
   }
   .col-main, .col-side { display: contents; }
-  .entry-card { grid-column: span 5; }
+  .entry-card { grid-column: span 4; }
   .stats { grid-column: span 4; }
-  .checkin { grid-column: span 3; }
+  .checkin { grid-column: span 4; }
   .data-card { grid-column: 1 / -1; }
 }
 
@@ -1877,6 +1877,13 @@ html.is-mobile-app .topbar {
 .entry-tip:empty { display: none; }
 .entry-tip.bad { color: var(--danger); }
 #btnSaveEntry { min-width: 104px; height: 44px; font-size: var(--fs-base); font-weight: 600; border-radius: var(--r-sm); }
+
+/* 三卡等宽后记一笔变窄：收紧分类按钮内边距并禁止折字（桌面等宽布局） */
+@media (min-width: 1241px) {
+  .cat-picker { gap: 6px; }
+  .cat-pick { gap: 4px; padding: 0 4px; white-space: nowrap; }
+  .entry-row .field > label { flex: 0 0 auto; white-space: nowrap; }
+}
 
 /* ---------- 按钮 ---------- */
 .btn {

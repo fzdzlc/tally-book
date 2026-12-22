@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.6.7","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.6.8","platform":"android"};</script>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -934,16 +934,16 @@ html.is-mobile-app .topbar {
 }
 .col-main, .col-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 
-/* 宽屏上按内容密度分配四张功能卡：记一笔、统计、签到并排，数据横向收尾 */
+/* 宽屏上三张功能卡等宽并排，数据卡横向收尾 */
 @media (min-width: 1241px) {
   .layout {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     align-items: stretch;
   }
   .col-main, .col-side { display: contents; }
-  .entry-card { grid-column: span 5; }
+  .entry-card { grid-column: span 4; }
   .stats { grid-column: span 4; }
-  .checkin { grid-column: span 3; }
+  .checkin { grid-column: span 4; }
   .data-card { grid-column: 1 / -1; }
 }
 
@@ -1878,6 +1878,13 @@ html.is-mobile-app .topbar {
 .entry-tip:empty { display: none; }
 .entry-tip.bad { color: var(--danger); }
 #btnSaveEntry { min-width: 104px; height: 44px; font-size: var(--fs-base); font-weight: 600; border-radius: var(--r-sm); }
+
+/* 三卡等宽后记一笔变窄：收紧分类按钮内边距并禁止折字（桌面等宽布局） */
+@media (min-width: 1241px) {
+  .cat-picker { gap: 6px; }
+  .cat-pick { gap: 4px; padding: 0 4px; white-space: nowrap; }
+  .entry-row .field > label { flex: 0 0 auto; white-space: nowrap; }
+}
 
 /* ---------- 按钮 ---------- */
 .btn {

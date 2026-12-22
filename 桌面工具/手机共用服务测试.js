@@ -9,6 +9,11 @@ var path = require('node:path');
 
 var bookStoreModule = require('../桌面端/账本存储.js');
 var shareModule = require('../桌面端/手机共用服务.js');
+var deviceIdentity = require('../桌面端/设备身份.js');
+var shareHttp = require('../桌面端/手机共用HTTP.js');
+var shareNetwork = require('../桌面端/手机共用网络.js');
+var sharePairing = require('../桌面端/手机共用配对.js');
+var shareSettings = require('../桌面端/手机共用设置.js');
 var tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tally-book-share-'));
 
 function entry(id, amount) {
@@ -36,6 +41,48 @@ function freePort() {
     });
   });
 }
+
+// ---- 边界直测：网络、设置、HTTP 与配对状态可脱离服务器单独使用 ----
+assert.strictEqual(shareNetwork.isPrivateIPv4('192.168.1.20'), true);
+assert.strictEqual(shareNetwork.isPrivateIPv4('8.8.8.8'), false);
+assert.strictEqual(shareNetwork.isAllowedHost('127.0.0.1:47831'), true);
+assert.strictEqual(shareNetwork.isAllowedHost('evil.example:47831'), false);
+var directSettings = shareSettings.normalizeSettings({
+  enabled: true,
+  port: 49000,
+  serverId: '0123456789abcdef01234567',
+  devices: []
+});
+var directSettingsPath = path.join(tempRoot, '直接边界', 'settings.json');
+var directNow = 1000;
+var directPairing = sharePairing.createPairingManager({
+  settings: directSettings,
+  clock: function () { return directNow; },
+  saveSettings: function () { shareSettings.writeSettings(directSettingsPath, directSettings); },
+  appVersion: '1.2.0',
+  serverName: function () { return '测试电脑'; }
+});
+var directCode = directPairing.refreshPairingCode();
+var directPaired = directPairing.pairDevice({
+  code: directCode.code,
+  deviceName: '边界测试手机'
+}, '192.168.1.9');
+assert.strictEqual(directPaired.serverName, '测试电脑');
+assert.strictEqual(directPairing.requireAuthentication('Bearer ' + directPaired.token).name, '边界测试手机');
+assert.strictEqual(directPairing.activeCount(), 1);
+assert.strictEqual(deviceIdentity.tokenHash(directPaired.token), directSettings.devices[0].tokenHash);
+assert.strictEqual(shareModule.tokenHash(directPaired.token), directSettings.devices[0].tokenHash);
+assert.throws(function () {
+  directPairing.requireAuthentication('Bearer invalid');
+}, function (error) {
+  return error && error.code === 'UNAUTHORIZED' && error.status === undefined;
+});
+directPairing.reset();
+assert.strictEqual(directPairing.activeCount(), 0);
+assert.strictEqual(directPairing.getCodeState().code, '');
+var httpError = shareHttp.createHttpError(413, 'BODY_TOO_LARGE', '测试错误');
+assert.strictEqual(httpError.status, 413);
+assert.strictEqual(httpError.code, 'BODY_TOO_LARGE');
 
 (async function () {
   try {

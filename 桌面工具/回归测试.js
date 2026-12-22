@@ -9,6 +9,20 @@ var STORE_KEY = 'xiaozhangben.v1';
 var SOUND_PREF_KEY = STORE_KEY + '_sound';
 var startupModule = require(path.join(__dirname, '..', '桌面端', '开机启动.js'));
 var coreSource = fs.readFileSync(path.join(__dirname, '..', '桌面端', '账本核心.js'), 'utf8');
+var rulesSource = fs.readFileSync(path.join(
+  __dirname, '..', '桌面端', '页面源码', '资源', '模块', '账本规则.js'), 'utf8');
+var storageSource = fs.readFileSync(path.join(
+  __dirname, '..', '桌面端', '页面源码', '资源', '模块', '存储适配器.js'), 'utf8');
+var sessionSource = fs.readFileSync(path.join(
+  __dirname, '..', '桌面端', '页面源码', '资源', '模块', '账本会话.js'), 'utf8');
+var themePreferenceSource = fs.readFileSync(path.join(
+  __dirname, '..', '桌面端', '页面源码', '资源', '模块', '主题偏好.js'), 'utf8');
+var themeViewSource = fs.readFileSync(path.join(
+  __dirname, '..', '桌面端', '页面源码', '资源', '模块', '主题界面.js'), 'utf8');
+var pickerSource = fs.readFileSync(path.join(
+  __dirname, '..', '桌面端', '页面源码', '资源', '模块', '选择器.js'), 'utf8');
+var pageRules = require(path.join(
+  __dirname, '..', '桌面端', '页面源码', '资源', '模块', '账本规则.js'));
 var source = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '资源', '脚本.js'), 'utf8');
 source = source.replace(/\}\)\(\);\s*$/, [
   '  globalThis.__test = {',
@@ -25,7 +39,6 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    normalizePlans: normalizePlans,',
   '    prepareLegacyBookForStorage: prepareLegacyBookForStorage,',
   '    buildFirstMergePreview: buildFirstMergePreview,',
-  '    patchMatchesRemoteBook: patchMatchesRemoteBook,',
   '    pendingPlanCount: pendingPlanCount,',
   '    monthBounds: monthBounds,',
   '    thisMonth: thisMonth,',
@@ -45,7 +58,7 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    state: state,',
   '    load: load,',
   '    loadLocalBook: loadLocalBook,',
-  '    setRaw: function (raw) { lastSavedRaw = raw; },',
+  '    setRaw: function (raw) { bookSession.setRaw(raw); },',
   '    isLocked: function () { return bookLocked; },',
   '    hasPendingImport: function () { return !!pendingImport; }',
   '  };',
@@ -115,6 +128,12 @@ function boot(raw, options) {
   };
   vm.createContext(context);
   vm.runInContext(coreSource, context);
+  vm.runInContext(rulesSource, context);
+  vm.runInContext(storageSource, context);
+  vm.runInContext(sessionSource, context);
+  vm.runInContext(themePreferenceSource, context);
+  vm.runInContext(themeViewSource, context);
+  vm.runInContext(pickerSource, context);
   vm.runInContext(source, context);
   context.__test.load();
   return { api: context.__test, values: values, audio: audio };
@@ -164,6 +183,12 @@ test('存储读取失败时禁止后续写入', function () {
   };
   vm.createContext(context);
   vm.runInContext(coreSource, context);
+  vm.runInContext(rulesSource, context);
+  vm.runInContext(storageSource, context);
+  vm.runInContext(sessionSource, context);
+  vm.runInContext(themePreferenceSource, context);
+  vm.runInContext(themeViewSource, context);
+  vm.runInContext(pickerSource, context);
   vm.runInContext(source, context);
   context.__test.load();
   assert.strictEqual(context.__test.isLocked(), true);
@@ -512,11 +537,11 @@ test('首次合并跳过电脑已删除的记录并识别已落盘补丁', funct
     },
     plans: { add: [], update: [], remove: [] }
   };
-  assert.strictEqual(app.api.patchMatchesRemoteBook({
+  assert.strictEqual(pageRules.patchMatchesRemoteBook({
     entries: [localNew],
     plans: []
   }, patch), true);
-  assert.strictEqual(app.api.patchMatchesRemoteBook({
+  assert.strictEqual(pageRules.patchMatchesRemoteBook({
     entries: [localNew, localEntry],
     plans: []
   }, patch), false);
@@ -540,8 +565,8 @@ test('远端对账识别计划进度差异', function () {
       remove: []
     }
   };
-  assert.strictEqual(app.api.patchMatchesRemoteBook({ entries: [], plans: [plan] }, patch), true);
-  assert.strictEqual(app.api.patchMatchesRemoteBook({
+  assert.strictEqual(pageRules.patchMatchesRemoteBook({ entries: [], plans: [plan] }, patch), true);
+  assert.strictEqual(pageRules.patchMatchesRemoteBook({
     entries: [],
     plans: [{
       id: plan.id,
@@ -913,6 +938,8 @@ test('Windows 启动审批值可区分启用、禁用、缺失和编码', functi
 test('桌面关闭确认界面、设置入口与主进程握手完整', function () {
   var html = fs.readFileSync(path.join(__dirname, '..', '桌面端', '页面源码', '页面.html'), 'utf8');
   var main = fs.readFileSync(path.join(__dirname, '..', '桌面端', '主进程.js'), 'utf8');
+  var shell = fs.readFileSync(path.join(__dirname, '..', '桌面端', '桌面外壳.js'), 'utf8');
+  var windowInterface = fs.readFileSync(path.join(__dirname, '..', '桌面端', '桌面接口', '窗口接口.js'), 'utf8');
   var preload = fs.readFileSync(path.join(__dirname, '..', '桌面端', '预加载.js'), 'utf8');
   var pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 
@@ -936,12 +963,12 @@ test('桌面关闭确认界面、设置入口与主进程握手完整', function
   assert.ok(source.indexOf('getStartupState') !== -1);
   assert.ok(source.indexOf('打开开关会直接尝试恢复') !== -1);
   assert.ok(source.indexOf('请到“设置 > 应用 > 启动”中允许') === -1);
-  assert.ok(main.indexOf("'desktop:close-requested'") !== -1);
-  assert.ok(main.indexOf("'desktop:window-to-tray'") !== -1);
-  assert.ok(main.indexOf("'desktop:get-startup-state'") !== -1);
-  assert.ok(main.indexOf("'desktop:set-startup-enabled'") !== -1);
+  assert.ok(shell.indexOf("'desktop:close-requested'") !== -1);
+  assert.ok(windowInterface.indexOf("'desktop:window-to-tray'") !== -1);
+  assert.ok(windowInterface.indexOf("'desktop:get-startup-state'") !== -1);
+  assert.ok(windowInterface.indexOf("'desktop:set-startup-enabled'") !== -1);
   assert.ok(main.indexOf('isStartupLaunch') !== -1);
-  assert.ok(main.indexOf("new Tray(") !== -1);
+  assert.ok(shell.indexOf("new Tray(") !== -1);
   assert.ok(preload.indexOf('onCloseRequested') !== -1);
   assert.ok(preload.indexOf('getStartupState') !== -1);
   assert.ok(preload.indexOf('setStartupEnabled') !== -1);

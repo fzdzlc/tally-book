@@ -6,6 +6,7 @@ var os = require('node:os');
 var path = require('node:path');
 
 var bookStoreModule = require('../桌面端/账本存储.js');
+var bookChanges = require('../桌面端/账本变更.js');
 var tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tally-book-store-'));
 
 function entry(id, amount, note) {
@@ -377,6 +378,42 @@ try {
   var tombCleared = tombStore.clear(tombInit.revision);
   assert.strictEqual(tombCleared.deletedEntries.length, 5001, '清空 5001 条后墓碑不得被截断到 5000');
   assert.ok(tombCleared.deletedEntries.indexOf('t0') >= 0, '最早的被删记录也应保留墓碑');
+
+  // ---- 纯变更层：无需文件系统即可应用补丁、校验修订号并维护墓碑 ----
+  var pureEntry = entry('pure', 12, '纯规则');
+  var pureCurrent = {
+    exists: true,
+    revision: 7,
+    book: {
+      v: 4,
+      entries: [pureEntry],
+      checkins: ['2026-11-23'],
+      plans: []
+    },
+    deletedEntries: [],
+    deletedPlans: []
+  };
+  var purePatch = bookChanges.applyPatchToBook(pureCurrent, {
+    entries: {
+      add: [{ value: entry('pure-new', 3) }],
+      update: [],
+      remove: [{ id: 'pure', baseHash: bookChanges.fingerprint(pureEntry) }]
+    },
+    plans: { add: [], update: [], remove: [] }
+  }, { expectedRevision: 7 });
+  assert.strictEqual(purePatch.changed, true);
+  assert.deepStrictEqual(purePatch.book.entries.map(function (item) { return item.id; }), ['pure-new']);
+  assert.deepStrictEqual(purePatch.deletedEntries, ['pure']);
+  assert.strictEqual(pureCurrent.book.entries.length, 1, '纯变更计算不得修改传入快照');
+  assert.deepStrictEqual(pureCurrent.deletedEntries, [], '纯变更计算不得修改传入墓碑');
+  assert.throws(function () {
+    bookChanges.applyPatchToBook(pureCurrent, purePatch, { expectedRevision: 6 });
+  }, function (error) {
+    return error && error.code === 'BOOK_STALE' && error.revision === 7;
+  });
+  var pureClear = bookChanges.clearBook(pureCurrent, 7);
+  assert.strictEqual(pureClear.book.entries.length, 0);
+  assert.deepStrictEqual(pureClear.deletedEntries, ['pure']);
 
   console.log('✓ 唯一账本：迁移、原子落盘、补丁合并、覆盖提示、删除防复活和清空冲突均通过');
 } finally {

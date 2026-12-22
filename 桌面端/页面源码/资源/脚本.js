@@ -68,12 +68,32 @@
     }
   };
   var desktopBridge = window.tallyDesktop || null;
+  var rules = window.TallyRules;
+  var storageApi = window.TallyStorage;
+  var sessionApi = window.TallyBookSession;
   var buildInfo = window.__TALLY_BUILD__ || null;
   var MOBILE_RELEASES_API = 'https://api.github.com/repos/fzdzlc/tally-book/releases/latest';
   var MOBILE_RELEASES_URL = 'https://github.com/fzdzlc/tally-book/releases/latest';
   var desktopInfo = null;
   var baseDataNote = '';
-  var lastDesktopThemeKey = '';
+
+  function browserLocalStorage() {
+    if (typeof window !== 'undefined') {
+      try {
+        if ('localStorage' in window) return window.localStorage;
+      } catch (error) {
+        throw error;
+      }
+    }
+    if (typeof localStorage !== 'undefined') return localStorage;
+    throw new Error('当前环境不支持本地存储');
+  }
+
+  var browserStorage = {
+    getItem: function (key) { return browserLocalStorage().getItem(key); },
+    setItem: function (key, value) { return browserLocalStorage().setItem(key, value); },
+    removeItem: function (key) { return browserLocalStorage().removeItem(key); }
+  };
 
   /* ------------------------------------------------------------------ *
    * 工具函数
@@ -124,20 +144,10 @@
   // ---- 纯日期运算 ----
   // 一律按 UTC 计算：本地时间做 ±86400000 的加减，遇到夏令时会偏移一小时，
   // 跨天判断就会错一天。签到要按"自然日"去重，必须稳。
-  function todayISO() { return toISO(new Date()); }
+  function todayISO() { return rules.todayISO(); }
   function isISODate(s) { return window.TallyCore.isISODate(s); }
-  function dayAdd(iso, n) {
-    var p = String(iso).split('-');
-    var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) + n * 86400000);
-    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
-  }
-  function dayDiff(fromIso, endIso) {
-    var a = String(fromIso).split('-');
-    var b = String(endIso).split('-');
-    var ua = Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2]));
-    var ub = Date.UTC(Number(b[0]), Number(b[1]) - 1, Number(b[2]));
-    return Math.round((ub - ua) / 86400000);
-  }
+  function dayAdd(iso, n) { return rules.dayAdd(iso, n); }
+  function dayDiff(fromIso, endIso) { return rules.dayDiff(fromIso, endIso); }
 
   // 千分位正则只建一次（金额格式化在每次渲染里要跑几十次）
   var THOUSANDS_RE = /\B(?=(\d{3})+(?!\d))/g;
@@ -209,22 +219,14 @@
   var activePlanProgressId = '';      // 当前打开进度链的计划 ID
   var planProgressFormOpen = false;   // 进度链的添加表单是否展开
   var enteringPlanProgressId = '';    // 刚加入的记录，渲染时播放一次出现动效
-  var lastSavedRaw = '';              // 本标签页最后一次读到/写入的原始存储串
   var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
   var bookLocked = false;             // 原始账本无法解析时禁止覆盖
   var recoveryRaw = '';               // 待恢复的原始账本，不用内存里的空账本替代它
   var pendingImport = null;           // 已预览、尚未确认写入的导入计划
   var entryDatePinned = false;        // 用户手动选了历史日期后，跨零点不自动改
   var monthPinned = false;            // 用户手动翻到历史月份后，跨月不自动改
-  var storageMode = 'local';          // local、desktop、remote
-  var remoteConfig = null;            // 手机连接的电脑地址与设备令牌
-  var remoteSession = 0;              // 连接会话代数：断开/换地址后丢弃在途响应
-  var remoteOnline = true;            // 手机连接是否可用
-  var lastKnownRevision = 0;
-  var saveInFlight = false;
   var syncPollTimer = null;
   var syncPollDelay = 2000;
-  var desktopRefreshPending = false;
   var desktopChangesBound = false;
   var remotePollInFlight = false;
   var editorBaseId = '';
@@ -243,16 +245,53 @@
   var mobileAddressDraft = '';
   var desktopShareRefreshing = false;
 
+  var bookSession = sessionApi.createBookSession({
+    getBook: function () {
+      return { v: 4, entries: state.entries, plans: state.plans };
+    },
+    setBook: function (book) {
+      state.entries = Array.isArray(book && book.entries) ? book.entries : [];
+      state.plans = Array.isArray(book && book.plans) ? book.plans : [];
+    }
+  });
+  var remoteTransport = storageApi.createRemoteTransport({
+    getNativePlugins: nativePlugins
+  });
+  var remoteConfigStore = storageApi.createRemoteConfigStore({
+    storage: browserStorage,
+    key: SYNC_CONFIG_KEY,
+    normalizeAddress: normalizeComputerAddress
+  });
+  var remoteCacheStore = storageApi.createRemoteCacheStore({
+    storage: browserStorage,
+    key: SYNC_CACHE_KEY
+  });
+  var localRepository = storageApi.createLocalBookRepository({
+    storage: browserStorage,
+    storeKey: STORE_KEY,
+    recoveryKey: RECOVERY_KEY,
+    getToday: todayISO
+  });
+  var desktopRepository = desktopBridge && desktopBridge.getBook
+    ? storageApi.createDesktopBookRepository({
+      bridge: desktopBridge,
+      readLegacyRaw: function () { return browserStorage.getItem(STORE_KEY) || ''; },
+      prepareLegacyBook: prepareLegacyBookForStorage
+    })
+    : null;
+  var remoteRepository = storageApi.createRemoteBookRepository({
+    transport: remoteTransport,
+    cache: remoteCacheStore
+  });
+  bookSession.configure({
+    local: localRepository,
+    desktop: desktopRepository,
+    remote: remoteRepository
+  });
+
   // 统一签到日期：只认 YYYY-MM-DD，去重后升序 —— "同一天只算一次"从数据层保证
   function normalizeCheckins(list) {
-    var seen = {};
-    var out = [];
-    (Array.isArray(list) ? list : []).forEach(function (d) {
-      if (!isISODate(d) || seen[d]) return;
-      seen[d] = true;
-      out.push(d);
-    });
-    return out.sort();
+    return rules.normalizeCheckins(list);
   }
 
   function clipPlanText(text) {
@@ -281,172 +320,32 @@
   // 旧 localStorage 账本进入电脑唯一账本前，先按页面现有规则修正日期字段。
   // 这里宁可锁定并保留原始数据，也不让存储层静默丢掉无法识别的记录。
   function prepareLegacyBookForStorage(rawBook) {
-    if (!rawBook || typeof rawBook !== 'object' || Array.isArray(rawBook) ||
-        !Array.isArray(rawBook.entries)) {
-      throw new Error('旧账本结构不完整');
-    }
-    var today = todayISO();
-    var seen = Object.create(null);
-    var entries = [];
-    rawBook.entries.forEach(function (raw, index) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new Error('第 ' + (index + 1) + ' 条记录格式不正确');
-      }
-      var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-      var amount = Math.round(Number(raw.amount) * 100) / 100;
-      if (!id || id.length > 200 || !isFinite(amount) || amount <= 0 || amount > 1000000) {
-        throw new Error('第 ' + (index + 1) + ' 条记录内容不完整');
-      }
-      if (seen[id]) throw new Error('第 ' + (index + 1) + ' 条记录 ID 重复');
-      seen[id] = true;
-      if (raw.category !== undefined && raw.category !== null && typeof raw.category !== 'string') {
-        throw new Error('第 ' + (index + 1) + ' 条记录分类格式不正确');
-      }
-
-      var parsed = parseEntryDate(raw.date);
-      var date = '';
-      if (parsed.ok) date = parsed.date;
-      else if (parsed.reason === 'missing') date = today;
-      else throw new Error('第 ' + (index + 1) + ' 条记录日期无法识别');
-
-      var time = String(raw.time == null ? '' : raw.time).trim();
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
-      var createdAt = Number(raw.createdAt);
-      if (!isFinite(createdAt) || createdAt <= 0) createdAt = Date.now();
-      var entry = {
-        id: id,
-        amount: Math.round(amount * 100) / 100,
-        merchant: String(raw.merchant == null ? '' : raw.merchant).trim().slice(0, 200),
-        date: date,
-        time: time,
-        category: (typeof raw.category === 'string' &&
-          Object.prototype.hasOwnProperty.call(CAT_MAP, raw.category)) ? raw.category : 'other',
-        note: String(raw.note == null ? '' : raw.note).trim().slice(0, 200),
-        source: 'manual',
-        edited: !!raw.edited,
-        createdAt: createdAt
-      };
-      if (raw.thumb !== undefined && raw.thumb !== null && String(raw.thumb)) {
-        entry.thumb = String(raw.thumb).slice(0, MAX_THUMB_CHARS);
-      }
-      entries.push(entry);
-    });
-    return {
-      v: 4,
-      entries: entries,
-      checkins: [],
-      plans: normalizePlans(rawBook.plans)
-    };
+    return rules.prepareLegacyBookForStorage(rawBook, { today: todayISO(), now: Date.now() });
   }
 
   function normalizeLocalEntries(list) {
-    var seen = Object.create(null);
-    var entries = [];
-    var badIds = false;
-    var changed = false;
-    (Array.isArray(list) ? list : []).forEach(function (raw) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        changed = true;
-        return;
-      }
-      var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-      if (!id || id.length > 200 || seen[id]) {
-        badIds = true;
-        return;
-      }
-      seen[id] = true;
-      var amount = Number(raw.amount);
-      if (!isFinite(amount) || amount <= 0) {
-        changed = true;
-        return;
-      }
-      var category = typeof raw.category === 'string' &&
-        Object.prototype.hasOwnProperty.call(CAT_MAP, raw.category) ? raw.category : 'other';
-      if (String(raw.id).trim() !== raw.id || typeof raw.amount !== 'number' ||
-          Math.round(amount * 100) / 100 !== amount || category !== raw.category) {
-        changed = true;
-      }
-      entries.push(Object.assign({}, raw, {
-        id: id,
-        amount: Math.round(amount * 100) / 100,
-        category: category
-      }));
-    });
-    return { entries: entries, badIds: badIds, changed: changed };
+    return rules.normalizeLocalEntries(list);
   }
 
   function loadLocalBook() {
-    var migrated = false;
-    var raw = '';
-    try {
-      raw = localStorage.getItem(STORE_KEY) || '';
-      lastSavedRaw = raw;
-      if (!raw) {
-        state.entries = [];
-        state.plans = [];
-        bookLocked = false;
+    var result = bookSession.loadLocal();
+    if (!result.ok) {
+      if (result.code === 'READ_FAILED') {
+        console.warn('读取本地存储失败');
+        bookLocked = true;
         recoveryRaw = '';
+        toast(result.message || '当前浏览器不允许读取本地账本，保存已停用', 'bad');
         return;
       }
-    } catch (e) {
-      console.warn('读取本地存储失败', e);
-      bookLocked = true;
-      lastSavedRaw = null;
-      toast('当前浏览器不允许读取本地账本，保存已停用', 'bad');
+      console.warn('读取本地数据失败');
+      lockBook(result.message, result.raw);
       return;
     }
-
-    try {
-      var data = JSON.parse(raw);
-      if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.entries)) {
-        throw new Error('账本结构不完整');
-      }
-      if (data && Array.isArray(data.entries)) {
-        // 统一 ID 为字符串、去重并修正未知分类；ID 缺失/重复时保持锁定，避免误编辑或误删。
-        var normalizedEntries = normalizeLocalEntries(data.entries);
-        if (normalizedEntries.badIds) {
-          lockBook('本地账本存在缺失或重复的记录 ID，已锁定保存；请先导出原始数据', raw);
-          return;
-        }
-        if (normalizedEntries.changed) migrated = true;
-        state.entries = normalizedEntries.entries;
-      }
-      // 签到不再单独维护：哪天有账目，哪天就算签到。
-      // 旧版存下来的 checkins 和账目对不上时重写一次（没有账目的旧签到会消失）。
-      if (!Array.isArray(data.checkins) ||
-          normalizeCheckins(data.checkins).join(',') !== checkinDates().join(',')) {
-        migrated = true;
-      }
-      if (data && Array.isArray(data.plans)) {
-        var normalizedPlans = normalizePlans(data.plans);
-        if (JSON.stringify(normalizedPlans) !== JSON.stringify(data.plans)) migrated = true;
-        state.plans = normalizedPlans;
-      } else {
-        // v3 及更早版本没有 plans 字段：补为空数组，账目与签到保持原样。
-        state.plans = [];
-        migrated = true;
-      }
-      if (Number(data.v) !== 4) migrated = true;
-      bookLocked = false;
-      recoveryRaw = '';
-    } catch (e) {
-      console.warn('读取本地数据失败', e);
-      bookLocked = true;
-      recoveryRaw = raw;
-      state.entries = [];
-      state.plans = [];
-      try { localStorage.setItem(RECOVERY_KEY, raw); } catch (backupError) { /* 原始主键保持不变 */ }
-      if (el.storeNote) {
-        el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
-        el.storeNote.style.color = 'var(--danger)';
-      }
-      toast('账本读取异常，已禁止覆盖；请先导出原始数据', 'bad', {
-        label: '导出原始数据',
-        onClick: exportData
-      });
-      return;
-    }
-    if (migrated) save();
+    state.entries = result.book.entries;
+    state.plans = normalizePlans(result.book.plans);
+    bookLocked = false;
+    recoveryRaw = '';
+    if (result.migrated) save();
   }
 
   function lockBook(message, raw) {
@@ -454,9 +353,9 @@
     recoveryRaw = raw || '';
     state.entries = [];
     state.plans = [];
-    lastSavedRaw = null;
+    bookSession.setRaw(null);
     if (raw) {
-      try { localStorage.setItem(RECOVERY_KEY, raw); } catch (error) { /* 保留原始数据 */ }
+      try { browserStorage.setItem(RECOVERY_KEY, raw); } catch (error) { /* 保留原始数据 */ }
     }
     if (el.storeNote) {
       el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
@@ -468,20 +367,23 @@
     });
   }
 
-  function applyLoadedBook(book, revision, raw) {
+  function applyLoadedBook(book, revision, raw, sessionAccepted) {
     var previousEditingId = state.editingId;
     var previousEditingEntry = previousEditingId
       ? state.entries.filter(function (entry) { return entry.id === previousEditingId; })[0]
       : null;
     state.entries = Array.isArray(book && book.entries) ? book.entries : [];
     state.plans = normalizePlans(book && book.plans);
-    lastKnownRevision = Number(revision) || lastKnownRevision;
-    lastSavedRaw = raw || JSON.stringify({
+    var nextRevision = Number(revision) || bookSession.revision;
+    var nextRaw = raw || JSON.stringify({
       v: 4,
       entries: state.entries,
       checkins: checkinDates(),
       plans: state.plans
     });
+    if (!sessionAccepted) {
+      bookSession.acceptBook({ v: 4, entries: state.entries, plans: state.plans }, nextRevision, nextRaw);
+    }
     bookLocked = false;
     recoveryRaw = '';
 
@@ -497,130 +399,6 @@
         editorRemoteChanged = true;
       }
     }
-  }
-
-  function lastBookForPatch() {
-    try {
-      var parsed = lastSavedRaw ? JSON.parse(lastSavedRaw) : null;
-      if (parsed && Array.isArray(parsed.entries) && Array.isArray(parsed.plans)) return parsed;
-    } catch (error) { /* 下面用空账本兜底 */ }
-    return { v: 4, entries: [], plans: [] };
-  }
-
-  function indexRecords(list) {
-    var map = Object.create(null);
-    (Array.isArray(list) ? list : []).forEach(function (record) {
-      if (record && record.id !== undefined && record.id !== null) {
-        map[String(record.id)] = record;
-      }
-    });
-    return map;
-  }
-
-  function indexIds(list) {
-    var map = Object.create(null);
-    (Array.isArray(list) ? list : []).forEach(function (id) {
-      if (id !== undefined && id !== null) map[String(id)] = true;
-    });
-    return map;
-  }
-
-  function buildRecordPatch(baseList, nextList) {
-    var base = indexRecords(baseList);
-    var next = indexRecords(nextList);
-    var patch = { add: [], update: [], remove: [] };
-    (Array.isArray(nextList) ? nextList : []).forEach(function (record) {
-      if (!record || record.id === undefined || record.id === null) return;
-      var id = String(record.id);
-      if (!base[id]) {
-        patch.add.push({ value: record });
-        return;
-      }
-      var previous = JSON.stringify(base[id]);
-      if (previous !== JSON.stringify(record)) {
-        patch.update.push({ id: id, value: record, baseHash: previous });
-      }
-    });
-    Object.keys(base).forEach(function (id) {
-      if (!next[id]) {
-        patch.remove.push({ id: id, baseHash: JSON.stringify(base[id]) });
-      }
-    });
-    return patch;
-  }
-
-  function buildBookPatch(baseBook, nextBook) {
-    return {
-      entries: buildRecordPatch(baseBook && baseBook.entries, nextBook && nextBook.entries),
-      plans: buildRecordPatch(baseBook && baseBook.plans, nextBook && nextBook.plans)
-    };
-  }
-
-  function progressSignature(progress) {
-    return (Array.isArray(progress) ? progress : []).map(function (entry) {
-      return [
-        String(entry && entry.id == null ? '' : entry.id),
-        String(entry && entry.text == null ? '' : entry.text),
-        Number(entry && entry.createdAt) || 0
-      ];
-    });
-  }
-
-  function recordSignature(record, kind) {
-    if (!record || record.id === undefined || record.id === null) return '';
-    if (kind === 'plan') {
-      return JSON.stringify([
-        String(record.id),
-        String(record.text == null ? '' : record.text),
-        record.done === true,
-        Number(record.createdAt) || 0,
-        record.completedAt == null ? 0 : Number(record.completedAt) || 0,
-        progressSignature(record.progress)
-      ]);
-    }
-    return JSON.stringify([
-      String(record.id),
-      Math.round((Number(record.amount) || 0) * 100) / 100,
-      String(record.merchant == null ? '' : record.merchant),
-      String(record.date == null ? '' : record.date),
-      String(record.time == null ? '' : record.time),
-      String(record.category == null ? 'other' : record.category),
-      String(record.note == null ? '' : record.note),
-      record.edited === true,
-      Number(record.createdAt) || 0,
-      String(record.thumb == null ? '' : record.thumb)
-    ]);
-  }
-
-  function patchMatchesRemoteBook(book, patch) {
-    var entries = indexRecords(book && book.entries);
-    var plans = indexRecords(book && book.plans);
-    var sides = [
-      { kind: 'entry', operations: patch && patch.entries, current: entries },
-      { kind: 'plan', operations: patch && patch.plans, current: plans }
-    ];
-    return sides.every(function (side) {
-      var operations = side.operations || { add: [], update: [], remove: [] };
-      var matches = true;
-      (operations.add || []).concat(operations.update || []).forEach(function (item) {
-        var record = item && item.value;
-        var current = record && side.current[String(record.id)];
-        if (!current || recordSignature(current, side.kind) !== recordSignature(record, side.kind)) {
-          matches = false;
-        }
-      });
-      (operations.remove || []).forEach(function (item) {
-        if (item && item.id !== undefined && side.current[String(item.id)]) matches = false;
-      });
-      return matches;
-    });
-  }
-
-  function patchIsEmpty(patch) {
-    var sides = [patch && patch.entries, patch && patch.plans];
-    return sides.every(function (side) {
-      return !side || (!side.add.length && !side.update.length && !side.remove.length);
-    });
   }
 
   function notifyPatchEffects(effects) {
@@ -641,144 +419,46 @@
   }
 
   function readRemoteConfig() {
-    try {
-      var raw = localStorage.getItem(SYNC_CONFIG_KEY);
-      if (!raw) return null;
-      var config = JSON.parse(raw);
-      if (!config || !config.url || !config.token || !config.serverId) return null;
-      var normalized = normalizeComputerAddress(config.url);
-      if (!normalized) return null;
-      return {
-        url: normalized.url,
-        token: String(config.token),
-        serverId: String(config.serverId),
-        serverName: String(config.serverName || '电脑小账本')
-      };
-    } catch (error) {
-      return null;
-    }
+    return remoteConfigStore.read();
   }
 
   function persistRemoteConfig(config) {
-    try {
-      if (config) localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(config));
-      else localStorage.removeItem(SYNC_CONFIG_KEY);
-    } catch (error) { /* 连接失败时仍可本次使用 */ }
+    remoteConfigStore.persist(config);
   }
 
   function writeRemoteCache(book, revision) {
-    try {
-      localStorage.setItem(SYNC_CACHE_KEY, JSON.stringify({
-        revision: Number(revision) || 0,
-        serverId: remoteConfig ? String(remoteConfig.serverId || '') : '',
-        url: remoteConfig ? String(remoteConfig.url || '') : '',
-        book: book,
-        savedAt: Date.now()
-      }));
-    } catch (error) { /* 缓存失败不影响连接 */ }
+    remoteCacheStore.write(bookSession.remoteConfig, book, revision);
   }
 
   function readRemoteCache() {
-    try {
-      var raw = localStorage.getItem(SYNC_CACHE_KEY);
-      var cached = raw ? JSON.parse(raw) : null;
-      if (!cached || !cached.book || !Array.isArray(cached.book.entries)) return null;
-      if (remoteConfig) {
-        if (cached.serverId && String(cached.serverId) !== String(remoteConfig.serverId)) return null;
-        if (cached.url && String(cached.url) !== String(remoteConfig.url)) return null;
-      }
-      return cached;
-    } catch (error) {
-      return null;
-    }
+    return remoteCacheStore.read(bookSession.remoteConfig);
   }
 
   function clearRemoteCache() {
-    try { localStorage.removeItem(SYNC_CACHE_KEY); } catch (error) { /* 忽略清理失败 */ }
+    remoteCacheStore.clear();
   }
-
-  function parseRemoteResponse(response) {
-    if (!response) return { status: 0, data: {} };
-    var data = response.data;
-    if (typeof data === 'string' && data) {
-      try { data = JSON.parse(data); } catch (error) { /* 保留文本 */ }
-    }
-    return {
-      status: Number(response.status) || 0,
-      data: data && typeof data === 'object' ? data : {}
-    };
-  }
-
-  var REMOTE_NETWORK_ERROR = '连不上电脑，请确认两台设备连接同一个 Wi-Fi 或个人热点、电脑开着小账本，并允许 Windows 防火墙访问';
 
   function remoteRequest(pathname, method, body, overrideConfig) {
-    var config = overrideConfig || remoteConfig;
-    if (!config || !config.url) return Promise.reject(new Error('尚未连接电脑'));
-    var url = config.url + pathname;
-    var headers = { Accept: 'application/json' };
-    if (body !== undefined && body !== null) headers['Content-Type'] = 'application/json';
-    if (config.token) headers.Authorization = 'Bearer ' + config.token;
-    var plugins = nativePlugins();
-    if (plugins && plugins.CapacitorHttp && typeof plugins.CapacitorHttp.request === 'function') {
-      return plugins.CapacitorHttp.request({
-        url: url,
-        method: method || 'GET',
-        headers: headers,
-        data: body === undefined ? undefined : body,
-        responseType: 'json',
-        connectTimeout: 4000,
-        readTimeout: 8000,
-        disableRedirects: true
-      }).then(parseRemoteResponse, function () {
-        throw new Error(REMOTE_NETWORK_ERROR);
-      });
-    }
-    var controller = typeof AbortController === 'function' ? new AbortController() : null;
-    var timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : null;
-    var fetchOptions = {
-      method: method || 'GET',
-      headers: headers,
-      body: body === undefined || body === null ? undefined : JSON.stringify(body),
-      cache: 'no-store'
-    };
-    if (controller) fetchOptions.signal = controller.signal;
-    return fetch(url, fetchOptions).then(function (response) {
-      if (timer) clearTimeout(timer);
-      if (response.status === 204) return { status: 204, data: {} };
-      return response.text().then(function (text) {
-        var data = {};
-        if (text) {
-          try { data = JSON.parse(text); } catch (error) { data = { message: text }; }
-        }
-        return { status: response.status, data: data };
-      });
-    }, function () {
-      if (timer) clearTimeout(timer);
-      throw new Error(REMOTE_NETWORK_ERROR);
-    });
+    return remoteTransport.request(overrideConfig || bookSession.remoteConfig, pathname, method, body);
   }
 
   function updateRemoteConnection(online, message) {
-    var wasOnline = remoteOnline;
-    remoteOnline = !!online;
-    if (remoteOnline) syncStartupMessage = '';
+    var wasOnline = bookSession.remoteOnline;
+    bookSession.setRemoteOnline(online);
+    if (bookSession.remoteOnline) syncStartupMessage = '';
     updateSyncNotes();
     if (!online && wasOnline && message) toast(message, 'warn');
   }
 
   async function refreshDesktopBook() {
     if (!desktopBridge || !desktopBridge.getBook) return;
-    var result = await desktopBridge.getBook();
+    var result = await bookSession.refreshDesktop();
     if (!result || !result.ok) {
       toast(result && result.message ? result.message : '电脑账本读取失败', 'bad');
       return;
     }
-    if (!result.exists || Number(result.revision) <= lastKnownRevision) return;
-    if (saveInFlight) {
-      desktopRefreshPending = true;
-      return;
-    }
-    applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
+    if (!result.applied) return;
+    applyLoadedBook(result.book, result.revision, result.raw, true);
     renderAll();
     updateSyncNotes();
   }
@@ -787,100 +467,41 @@
     if (desktopChangesBound || !desktopBridge || !desktopBridge.onBookChanged) return;
     desktopChangesBound = true;
     desktopBridge.onBookChanged(function (info) {
-      if (!info || Number(info.revision) <= lastKnownRevision) return;
-      if (saveInFlight) {
-        desktopRefreshPending = true;
-        return;
-      }
-      if (info.book && Array.isArray(info.book.entries)) {
-        // 主进程广播已带新账本，直接应用，省去渲染进程再次 getBook 的整本读盘。
-        applyLoadedBook(info.book, info.revision, JSON.stringify(info.book));
+      var change = bookSession.handleDesktopChange(info);
+      if (change.applied) {
+        applyLoadedBook(change.book, change.revision, change.raw, true);
         renderAll();
         updateSyncNotes();
         return;
       }
-      refreshDesktopBook().catch(function () {});
+      if (change.needsRefresh) refreshDesktopBook().catch(function () {});
     });
   }
 
   async function loadDesktopBook() {
-    storageMode = 'desktop';
-    var result;
-    try {
-      result = await desktopBridge.getBook();
-    } catch (error) {
-      lockBook('无法读取电脑账本：' + (error && error.message ? error.message : '未知错误'), '');
-      return;
-    }
+    var result = await bookSession.loadDesktop();
     if (!result || !result.ok) {
       lockBook(result && result.message ? result.message : '电脑账本读取失败', result && result.raw);
       return;
     }
-    if (result.exists) {
-      applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
-      bindDesktopBookEvents();
-      updateSyncNotes();
-      return;
-    }
-
-    var raw = '';
-    try {
-      raw = localStorage.getItem(STORE_KEY) || '';
-    } catch (error) {
-      lockBook('当前系统不允许读取旧账本，未创建新的空账本', '');
-      return;
-    }
-    var legacyBook = { v: 4, entries: [], checkins: [], plans: [] };
-    if (raw) {
-      try {
-        legacyBook = prepareLegacyBookForStorage(JSON.parse(raw));
-      } catch (error) {
-        lockBook('旧账本读取异常，未创建新的空账本：' +
-          (error && error.message ? error.message : '未知错误') + '；请先导出原始数据', raw);
-        return;
-      }
-    }
-    var initialized;
-    try {
-      initialized = await desktopBridge.initializeBook(legacyBook);
-    } catch (error) {
-      initialized = {
-        ok: false,
-        message: error && error.message ? error.message : '账本初始化失败'
-      };
-    }
-    if (!initialized || !initialized.ok) {
-      lockBook(initialized && initialized.message ? initialized.message : '账本初始化失败', raw);
-      return;
-    }
-    applyLoadedBook(initialized.book, initialized.revision, JSON.stringify(initialized.book));
+    applyLoadedBook(result.book, result.revision, result.raw, true);
     bindDesktopBookEvents();
     updateSyncNotes();
   }
 
   async function loadRemoteBook(config) {
-    remoteConfig = config;
-    storageMode = 'remote';
-    remoteOnline = false;
-    try {
-      var response = await remoteRequest('/api/book?since=0', 'GET', undefined, config);
-      if (response.status === 200 && response.data.book) {
-        applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
-        updateRemoteConnection(true);
-        writeRemoteCache(response.data.book, response.data.revision);
-      } else if (response.status === 401) {
-        clearRemoteCache();
-        throw new Error('电脑已取消这台手机的配对');
+    var result = await bookSession.loadRemote(config);
+    if (result && result.ok) {
+      applyLoadedBook(result.book, result.revision, result.raw, true);
+      if (result.fromCache) {
+        updateRemoteConnection(false);
+        setSyncStartupMessage(result.message || '无法连接电脑');
       } else {
-        throw new Error(response.data && response.data.message ? response.data.message : '电脑没有返回账本');
+        updateRemoteConnection(true);
       }
-    } catch (error) {
-      var cached = readRemoteCache();
-      if (cached) {
-        applyLoadedBook(cached.book, cached.revision, JSON.stringify(cached.book));
-      }
+    } else {
       updateRemoteConnection(false);
-      setSyncStartupMessage(error && error.message ? error.message : '无法连接电脑');
+      setSyncStartupMessage(result && result.message ? result.message : '无法连接电脑');
     }
     startRemotePolling();
     updateSyncNotes();
@@ -896,7 +517,7 @@
   }
 
   function serializeBook() {
-    return JSON.stringify({ v: 4, entries: state.entries, checkins: checkinDates(), plans: state.plans });
+    return storageApi.serializeBook({ entries: state.entries, plans: state.plans }, todayISO());
   }
 
   function warnStorageConflict() {
@@ -909,228 +530,116 @@
     });
   }
 
-  function saveLocal() {
-    if (bookLocked) {
-      toast('账本仍处于保护锁定状态，未写入；请先导出原始数据', 'bad');
-      return false;
-    }
-    var payload = serializeBook();
-    var current;
-    try {
-      current = localStorage.getItem(STORE_KEY) || '';
-    } catch (e) {
-      toast('当前浏览器不允许本地存储，数据无法保存', 'bad');
-      return false;
-    }
-    // 另一个标签页已经改过账本：拒绝写入，避免静默覆盖。
-    if (current !== lastSavedRaw) {
-      warnStorageConflict();
-      return false;
-    }
-    try {
-      localStorage.setItem(STORE_KEY, payload);
-      lastSavedRaw = payload;
-      return true;
-    } catch (e) {
-      // 空间不足：先丢最旧的截图缩略图（历史数据里可能有），再重试一次
-      var dropped = releaseThumbs();
-      if (dropped) {
-        try {
-          var retryPayload = serializeBook();
-          var retryCurrent = localStorage.getItem(STORE_KEY) || '';
-          if (retryCurrent !== lastSavedRaw) {
-            warnStorageConflict();
-            return false;
-          }
-          localStorage.setItem(STORE_KEY, retryPayload);
-          lastSavedRaw = retryPayload;
-          toast('存储空间不足，已清理 ' + dropped + ' 条历史截图（记账记录仍在）', 'warn');
-          return true;
-        } catch (e2) { /* 仍然失败 */ }
-      }
-      toast('本地存储已满，建议先导出备份再清理旧记录', 'bad');
-      return false;
-    }
+  function schedulePendingDesktopRefresh() {
+    if (!bookSession.takeDesktopRefreshPending()) return;
+    setTimeout(function () {
+      refreshDesktopBook().catch(function () {});
+    }, 0);
   }
 
-  function beginSharedSave() {
-    if (bookLocked) {
-      toast('账本仍处于保护锁定状态，未写入；请先导出原始数据', 'bad');
+  function handleCommitResult(result, mode) {
+    schedulePendingDesktopRefresh();
+    updateSyncNotes();
+    if (!result || !result.ok) {
+      if (!result) return false;
+      if (result.code === 'LOCKED') {
+        toast('账本仍处于保护锁定状态，未写入；请先导出原始数据', 'bad');
+      } else if (result.code === 'BUSY') {
+        toast('正在保存上一笔，请稍候', 'warn');
+      } else if (result.code === 'STORAGE_CONFLICT') {
+        warnStorageConflict();
+      } else if (result.code === 'BOOK_CORRUPT') {
+        lockBook(result.message || '电脑账本损坏，已停止写入', result.raw);
+      } else if (result.code === 'UNAUTHORIZED') {
+        updateRemoteConnection(false);
+        toast(result.message || '电脑已取消这台手机的配对，请重新连接', 'bad');
+      } else if (mode === 'remote' && result.code === 'OFFLINE') {
+        updateRemoteConnection(false);
+        toast(result.message || '电脑连接中断，无法确认这次保存；请确认电脑开着并已连接同一个 Wi-Fi 或个人热点', 'bad');
+      } else if (mode === 'remote' && result.code === 'UNCONFIRMED') {
+        updateRemoteConnection(true);
+        toast(result.message || '电脑连接已恢复，但这次保存没有落盘；请重试', 'bad');
+      } else if (!result.silent) {
+        toast(result.message || (mode === 'remote' ? '电脑没有确认保存' : '保存失败'), 'bad');
+      }
       return false;
     }
-    if (saveInFlight) {
-      toast('正在保存上一笔，请稍候', 'warn');
-      return false;
+    if (mode === 'remote') {
+      updateRemoteConnection(true);
+      if (result.recoveredSave) toast('电脑已保存成功，连接刚刚恢复', 'warn');
     }
-    saveInFlight = true;
+    if (result.effects && result.effects.droppedThumbs && result.message) {
+      toast(result.message, 'warn');
+    }
+    if (mode !== 'local') {
+      applyLoadedBook(result.book, result.revision, result.raw, true);
+      notifyPatchEffects(result.effects);
+    }
     return true;
   }
 
-  function finishSharedSave(result) {
-    saveInFlight = false;
-    if (desktopRefreshPending) {
-      desktopRefreshPending = false;
-      setTimeout(function () {
-        refreshDesktopBook().catch(function () {});
-      }, 0);
+  function saveLocal() {
+    var result = bookSession.commit(null, { locked: bookLocked });
+    return handleCommitResult(result, 'local');
+  }
+
+  function saveShared(mode) {
+    var result = bookSession.commit(null, { locked: bookLocked });
+    if (result && typeof result.then === 'function') {
+      return result.then(function (settled) {
+        return handleCommitResult(settled, mode);
+      });
     }
-    updateSyncNotes();
-    return result;
+    return Promise.resolve(handleCommitResult(result, mode));
   }
 
   function saveDesktop() {
-    if (!beginSharedSave()) return Promise.resolve(false);
-    var baseBook = lastBookForPatch();
-    var nextBook = { v: 4, entries: state.entries, plans: state.plans };
-    var patch = buildBookPatch(baseBook, nextBook);
-    if (patchIsEmpty(patch)) return Promise.resolve(finishSharedSave(true));
-    return Promise.resolve(desktopBridge.applyBookPatch(patch)).then(function (result) {
-      if (!result || !result.ok) {
-        if (result && result.code === 'BOOK_CORRUPT') {
-          lockBook(result.message || '电脑账本损坏，已停止写入', result.raw);
-        } else {
-          toast(result && result.message ? result.message : '电脑账本保存失败', 'bad');
-        }
-        return false;
-      }
-      applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
-      notifyPatchEffects(result.effects);
-      return true;
-    }).catch(function (error) {
-      toast('电脑账本保存失败：' + (error && error.message ? error.message : '未知错误'), 'bad');
-      return false;
-    }).then(finishSharedSave);
+    return saveShared('desktop');
   }
 
   function saveRemote() {
-    if (!beginSharedSave()) return Promise.resolve(false);
-    if (!remoteOnline) {
-      toast('电脑连接已断开，这次没有保存；请确认电脑开机并重试', 'bad');
-      return Promise.resolve(finishSharedSave(false));
-    }
-    var baseBook = lastBookForPatch();
-    var nextBook = { v: 4, entries: state.entries, plans: state.plans };
-    var patch = buildBookPatch(baseBook, nextBook);
-    if (patchIsEmpty(patch)) return Promise.resolve(finishSharedSave(true));
-    var session = remoteSession;
-    return remoteRequest('/api/book/apply', 'POST', { patch: patch }).then(function (response) {
-      if (session !== remoteSession || storageMode !== 'remote' || !remoteConfig) return false;
-      if (response.status === 401) {
-        clearRemoteCache();
-        updateRemoteConnection(false);
-        toast('电脑已取消这台手机的配对，请重新连接', 'bad');
-        return false;
-      }
-      if (response.status !== 200 || !response.data || !response.data.book) {
-        throw new Error(response.data && response.data.message
-          ? response.data.message
-          : '电脑没有确认保存');
-      }
-      updateRemoteConnection(true);
-      applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
-      writeRemoteCache(response.data.book, response.data.revision);
-      notifyPatchEffects(response.data.effects);
-      return true;
-    }).catch(async function (error) {
-      if (session !== remoteSession || storageMode !== 'remote' || !remoteConfig) return false;
-      // 写入可能已经成功，只是响应丢失。先对账，确认服务器上已有这次修改就按成功处理，避免重复记账。
-      try {
-        var latest = await remoteRequest('/api/book?since=0');
-        if (session !== remoteSession || storageMode !== 'remote' || !remoteConfig) return false;
-        if (latest.status === 401) {
-          clearRemoteCache();
-          updateRemoteConnection(false);
-          toast('电脑已取消这台手机的配对，请重新连接', 'bad');
-          return false;
-        }
-        if (latest.status === 200 && latest.data && latest.data.book &&
-            patchMatchesRemoteBook(latest.data.book, patch)) {
-          updateRemoteConnection(true);
-          applyLoadedBook(latest.data.book, latest.data.revision, JSON.stringify(latest.data.book));
-          writeRemoteCache(latest.data.book, latest.data.revision);
-          toast('电脑已保存成功，连接刚刚恢复', 'warn');
-          return true;
-        }
-        updateRemoteConnection(true);
-        toast('电脑连接已恢复，但这次保存没有落盘；请重试', 'bad');
-        return false;
-      } catch (verifyError) {
-        updateRemoteConnection(false, '电脑连接中断，无法确认这次保存；请确认电脑开着并已连接同一个 Wi-Fi 或个人热点');
-        return false;
-      }
-    }).then(finishSharedSave);
+    return saveShared('remote');
   }
 
   function save() {
-    if (storageMode === 'desktop') return saveDesktop();
-    if (storageMode === 'remote') return saveRemote();
+    if (bookSession.mode === 'desktop') return saveDesktop();
+    if (bookSession.mode === 'remote') return saveRemote();
     return saveLocal();
   }
 
   function clearSharedBook() {
-    if (storageMode === 'local') return undefined;
-    if (!beginSharedSave()) return Promise.resolve(false);
-    var operation;
-    if (storageMode === 'desktop') {
-      operation = Promise.resolve(desktopBridge.clearBook(lastKnownRevision));
-    } else {
-      operation = remoteRequest('/api/book/clear', 'POST', {
-        expectedRevision: lastKnownRevision
-      }).then(function (response) {
-        if (response.status === 409) {
-          return {
-            ok: false,
-            code: 'BOOK_STALE',
-            revision: response.data.revision,
-            book: response.data.book
-          };
-        }
-        if (response.status === 401) {
-          clearRemoteCache();
-          updateRemoteConnection(false);
-          return { ok: false, code: 'UNAUTHORIZED', message: '电脑已取消这台手机的配对' };
-        }
-        if (response.status !== 200 || !response.data || !response.data.book) {
-          return {
-            ok: false,
-            message: response.data && response.data.message
-              ? response.data.message
-              : '电脑没有确认清空'
-          };
-        }
-        updateRemoteConnection(true);
-        return Object.assign({ ok: true }, response.data);
-      });
-    }
-    return operation.then(function (result) {
+    if (bookSession.mode === 'local') return undefined;
+    var mode = bookSession.mode;
+    return bookSession.clear().then(function (result) {
+      schedulePendingDesktopRefresh();
+      updateSyncNotes();
       if (!result || !result.ok) {
-        if (result && result.code === 'BOOK_STALE' && result.book) {
-          applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
+        if (!result) return false;
+        if (result.code === 'BOOK_STALE' && result.book) {
+          applyLoadedBook(result.book, result.revision, result.raw || JSON.stringify(result.book), true);
           renderAll();
           toast('另一台设备刚更新过账本，为安全起见没有清空；请确认后再试', 'warn');
-        } else {
-          toast(result && result.message ? result.message : '清空失败', 'bad');
+        } else if (result.code === 'BUSY') {
+          toast('正在保存上一笔，请稍候', 'warn');
+        } else if (result.code === 'UNAUTHORIZED') {
+          updateRemoteConnection(false);
+          toast(result.message || '电脑已取消这台手机的配对', 'bad');
+        } else if (mode === 'remote' && result.code === 'OFFLINE') {
+          updateRemoteConnection(false);
+          toast(result.message || '清空失败', 'bad');
+        } else if (!result.silent) {
+          toast(result.message || '清空失败', 'bad');
         }
         return false;
       }
-      applyLoadedBook(result.book, result.revision, JSON.stringify(result.book));
-      if (storageMode === 'remote') writeRemoteCache(result.book, result.revision);
+      if (mode === 'remote') updateRemoteConnection(true);
+      applyLoadedBook(result.book, result.revision, result.raw, true);
       return true;
-    }).catch(function (error) {
-      if (storageMode === 'remote') updateRemoteConnection(false);
+    }, function (error) {
+      if (mode === 'remote') updateRemoteConnection(false);
       toast('清空失败：' + (error && error.message ? error.message : '未知错误'), 'bad');
       return false;
-    }).then(finishSharedSave);
-  }
-
-  // 旧版本条目里存过截图缩略图，这里按时间从旧到新释放
-  function releaseThumbs() {
-    var withThumb = state.entries
-      .filter(function (e) { return e.thumb; })
-      .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
-    var n = Math.min(withThumb.length, 30);
-    for (var i = 0; i < n; i++) withThumb[i].thumb = '';
-    return n;
+    });
   }
   var saveSoon = debounce(save, 300);
 
@@ -1218,1188 +727,134 @@
    *   - 主题存在独立 key，不进账本数据；「清空全部」不会重置主题
    * ------------------------------------------------------------------ */
 
-  var THEME_KEY = 'xiaozhangben.theme.v1';
-  var THEME_MIGRATION_KEY = 'tally.theme.migration.v2';
-  var THEME_MODES = ['auto', 'light', 'dark'];
-  var THEME_NAME = { auto: '跟随系统', light: '浅色', dark: '深色' };
-  var THEME_VARS = [
-    '--bg', '--bg-soft', '--panel', '--panel-soft', '--line', '--line-strong',
-    '--text', '--text-2', '--muted', '--brand', '--brand-ink', '--brand-soft', '--on-brand',
-    '--accent', '--accent-soft', '--danger', '--danger-soft', '--warn', '--warn-soft', '--ok', '--ok-soft'
-  ];
-  var THEME_ICON = {
-    auto: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
-    light: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>',
-    dark: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>'
-  };
-
-  var themeState = { mode: 'light' };
-
-  /* ---- 颜色工具（ES5，无依赖） ---- */
-  function hexToRgb(hex) {
-    var s = String(hex || '').trim().replace('#', '');
-    if (s.length === 3) s = s.charAt(0) + s.charAt(0) + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2);
-    if (!/^[0-9a-fA-F]{6}$/.test(s)) return null;
-    return { r: parseInt(s.slice(0, 2), 16), g: parseInt(s.slice(2, 4), 16), b: parseInt(s.slice(4, 6), 16) };
-  }
-  function rgbToHex(r, g, b) {
-    function h(n) {
-      var v = Math.max(0, Math.min(255, Math.round(n))).toString(16);
-      return v.length < 2 ? '0' + v : v;
-    }
-    return '#' + h(r) + h(g) + h(b);
-  }
-  function normHex(value, fallback) {
-    var s = String(value == null ? '' : value).trim();
-    if (!s) return fallback;
-    if (s.charAt(0) !== '#') {
-      var m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-      if (m) return rgbToHex(Number(m[1]), Number(m[2]), Number(m[3]));
-      s = '#' + s.replace(/^#/, '');
-    }
-    var rgb = hexToRgb(s);
-    if (!rgb) return fallback;
-    return rgbToHex(rgb.r, rgb.g, rgb.b);
-  }
-
-  function systemDark() {
-    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  }
-
-  function updateMetaThemeColor() {
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (!meta) return;
-    var bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-    if (bg) meta.setAttribute('content', bg);
-  }
-
-  function syncDesktopWindowTheme() {
-    if (!desktopBridge || typeof desktopBridge.setWindowTheme !== 'function') return;
-    var root = document.documentElement;
-    var dark = root.classList.contains('is-dark');
-    var background = normHex(getComputedStyle(root).getPropertyValue('--bg'),
-      dark ? '#0b0b12' : '#f2f2f7');
-    var key = (dark ? 'dark:' : 'light:') + background;
-    if (key === lastDesktopThemeKey) return;
-    lastDesktopThemeKey = key;
-    desktopBridge.setWindowTheme({ dark: dark, background: background });
-  }
-
-  var syncDesktopWindowThemeSoon = debounce(syncDesktopWindowTheme, 80);
-
-  function syncMobileSystemBars() {
-    var plugins = nativePlugins();
-    if (!plugins || !plugins.SystemBars || typeof plugins.SystemBars.setStyle !== 'function') return;
-    var dark = document.documentElement.classList.contains('is-dark');
-    Promise.resolve(plugins.SystemBars.setStyle({ style: dark ? 'DARK' : 'LIGHT' })).catch(function () {});
-  }
-
-  function applyTheme() {
-    var root = document.documentElement;
-    var mode = themeState.mode;
-    var dark = false;
-    var i;
-
-    for (i = 0; i < THEME_VARS.length; i++) root.style.removeProperty(THEME_VARS[i]);
-    root.classList.remove('is-dark');
-
-    if (mode === 'dark') {
-      dark = true;
-    } else if (mode === 'auto') {
-      dark = systemDark();
-    }
-
-    if (dark) root.classList.add('is-dark');
-    root.setAttribute('data-theme', mode);
-    root.style.colorScheme = dark ? 'dark' : 'light';
-    updateMetaThemeColor();
-    syncDesktopWindowThemeSoon();
-    syncMobileSystemBars();
-  }
-
-  function saveTheme() {
-    try {
-      localStorage.setItem(THEME_KEY, JSON.stringify({ mode: themeState.mode }));
-    } catch (e) {
-      console.warn('主题保存失败', e);
-    }
-  }
-
-  function loadTheme() {
-    var migrated = false;
-    try {
-      migrated = localStorage.getItem(THEME_MIGRATION_KEY) === '1';
-    } catch (e) { /* 存储不可用时按默认浅色 */ }
-
-    try {
-      var raw = localStorage.getItem(THEME_KEY);
-      if (raw) {
-        var t = JSON.parse(raw);
-        if (t && THEME_MODES.indexOf(t.mode) >= 0) themeState.mode = t.mode;
-      }
-    } catch (e) {
-      console.warn('主题读取失败，使用默认主题', e);
-    }
-
-    // 一次性迁移：旧的跟随系统/深色偏好切到浅色
-    if (!migrated) {
-      if (themeState.mode === 'auto' || themeState.mode === 'dark') themeState.mode = 'light';
-      saveTheme();
-      try { localStorage.setItem(THEME_MIGRATION_KEY, '1'); } catch (e) { /* 忽略 */ }
-    }
-  }
-
-  function syncThemeUI() {
-    if (!el.btnTheme) return;
-    if (el.themeIcon) el.themeIcon.innerHTML = THEME_ICON[themeState.mode] || THEME_ICON.auto;
-    el.btnTheme.setAttribute('aria-label', '主题：' + (THEME_NAME[themeState.mode] || '跟随系统') + '（点击切换）');
-
-    $$('.theme-mode', el.themePop).forEach(function (b) {
-      var on = b.getAttribute('data-mode') === themeState.mode;
-      b.setAttribute('aria-checked', on ? 'true' : 'false');
-      b.setAttribute('tabindex', on ? '0' : '-1');   // 单选组用 roving tabindex
-    });
-  }
-
-  function setThemeMode(mode) {
-    if (THEME_MODES.indexOf(mode) < 0) return;
-    themeState.mode = mode;
-    applyTheme();
-    saveTheme();
-    syncThemeUI();
-  }
-
-  function openThemePop() {
-    if (!el.themePop) return;
-    closeSettingsPop(false);
-    el.themePop.hidden = false;
-    el.btnTheme.setAttribute('aria-expanded', 'true');
-    var on = $('.theme-mode[aria-checked="true"]', el.themePop);
-    if (on) on.focus();
-  }
+  var themeView = null;
 
   function closeThemePop() {
-    if (!el.themePop || el.themePop.hidden) return;
-    el.themePop.hidden = true;
-    if (el.btnTheme) el.btnTheme.setAttribute('aria-expanded', 'false');
+    if (themeView) return themeView.closePop();
   }
 
   function initTheme() {
-    loadTheme();
-    applyTheme();
-    syncThemeUI();
-    syncDesktopWindowTheme();
-    if (!el.btnTheme || !el.themePop) return;
-
-    el.btnTheme.addEventListener('click', function (e) {
-      e.stopPropagation();
-      if (el.themePop.hidden) openThemePop(); else closeThemePop();
+    if (!window.TallyThemePreference || !window.TallyThemeView) return;
+    themeView = window.TallyThemeView.createThemeView({
+      window: window,
+      document: document,
+      elements: {
+        btnTheme: el.btnTheme,
+        themeIcon: el.themeIcon,
+        themePop: el.themePop
+      },
+      desktopBridge: desktopBridge,
+      nativePlugins: nativePlugins,
+      debounce: debounce,
+      closeSettingsPop: closeSettingsPop,
+      getStorage: browserLocalStorage,
+      getComputedStyle: function (node) { return window.getComputedStyle(node); },
+      console: console
     });
-
-    $$('.theme-mode', el.themePop).forEach(function (btn) {
-      btn.addEventListener('click', function () { setThemeMode(btn.getAttribute('data-mode')); });
-    });
-
-    // 单选组的键盘操作：方向键切换并同步焦点
-    var modesBox = $('.theme-modes', el.themePop);
-    if (modesBox) {
-      modesBox.addEventListener('keydown', function (e) {
-        if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].indexOf(e.key) < 0) return;
-        e.preventDefault();
-        var items = $$('.theme-mode', el.themePop);
-        var idx = items.indexOf(document.activeElement);
-        if (idx < 0) idx = 0;
-        var step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
-        var next = items[(idx + step + items.length) % items.length];
-        if (next) {
-          setThemeMode(next.getAttribute('data-mode'));
-          next.focus();
-        }
-      });
-    }
-
-    // 面板内的点击不冒泡到 document，否则会被"点外面关闭"误伤
-    el.themePop.addEventListener('click', function (e) { e.stopPropagation(); });
-    document.addEventListener('click', closeThemePop);
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !el.themePop.hidden) {
-        closeThemePop();
-        el.btnTheme.focus();
-      }
-    });
-
-    // 跟随系统时，系统切换深浅要即时生效
-    if (window.matchMedia) {
-      var mq = window.matchMedia('(prefers-color-scheme: dark)');
-      var onChange = function () {
-        if (themeState.mode === 'auto') {
-          applyTheme();
-          syncThemeUI();
-        }
-      };
-      if (mq.addEventListener) mq.addEventListener('change', onChange);
-      else if (mq.addListener) mq.addListener(onChange);
-    }
-
-    window.TallyTheme = {
-      get: function () { return { mode: themeState.mode }; },
-      set: function (mode) { setThemeMode(mode); return themeState.mode; }
-    };
+    return themeView.init();
   }
 
   /* ------------------------------------------------------------------ *
-   * 日期选择器：自绘玻璃日历
-   *   - 输入框仍是 type=date，原生输入与表单取值不变
-   *   - 透明触发层挡住浏览器原生弹层，统一走这里的日历
-   *   - 选中后派发 input/change，日期筛选等既有逻辑无需改动
+   * 日期、分类、时间选择器：实现位于资源/模块/选择器.js
    * ------------------------------------------------------------------ */
 
-  var DATE_ICON_PREV = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
-  var DATE_ICON_NEXT = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-  var DATE_WEEK = ['一', '二', '三', '四', '五', '六', '日'];
+  var pickerModule = null;
 
-  var datePicker = {
-    pop: null,
-    grid: null,
-    title: null,
-    input: null,
-    wrap: null,
-    view: null,
-    focusIso: '',
-    isOpen: false
-  };
-
-  function daysInMonth(year, month) {
-    return new Date(year, month + 1, 0).getDate();
-  }
-
-  function dateAriaLabel(iso) {
-    var d = fromISO(iso);
-    return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WEEK[d.getDay()] +
-      (iso === todayISO() ? '，今天' : '');
-  }
-
-  function buildDatePop() {
-    if (datePicker.pop) return;
-
-    var pop = document.createElement('div');
-    pop.className = 'date-pop';
-    pop.id = 'datePop';
-    pop.hidden = true;
-    pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', '选择日期');
-    pop.innerHTML =
-      '<div class="date-pop-head">' +
-        '<button type="button" class="date-nav" data-nav="-1" aria-label="上一个月">' + DATE_ICON_PREV + '</button>' +
-        '<span class="date-pop-title" aria-live="polite"></span>' +
-        '<button type="button" class="date-nav" data-nav="1" aria-label="下一个月">' + DATE_ICON_NEXT + '</button>' +
-      '</div>' +
-      '<div class="date-week" aria-hidden="true">' +
-        DATE_WEEK.map(function (w) { return '<span>' + w + '</span>'; }).join('') +
-      '</div>' +
-      '<div class="date-grid" role="group" aria-label="日期"></div>' +
-      '<div class="date-pop-foot">' +
-        '<button type="button" class="date-link is-clear" data-act="clear">清除</button>' +
-        '<button type="button" class="date-link" data-act="today">今天</button>' +
-      '</div>';
-
-    document.body.appendChild(pop);
-    datePicker.pop = pop;
-    datePicker.grid = $('.date-grid', pop);
-    datePicker.title = $('.date-pop-title', pop);
-
-    pop.addEventListener('click', onDatePopClick);
-    pop.addEventListener('keydown', onDatePopKeydown);
-  }
-
-  function renderDatePop() {
-    if (!datePicker.pop || !datePicker.input) return;
-
-    var view = datePicker.view || new Date();
-    var year = view.getFullYear();
-    var month = view.getMonth();
-    var selected = isISODate(datePicker.input.value) ? datePicker.input.value : '';
-    var today = todayISO();
-    var focusIso = datePicker.focusIso;
-    var focusDate = focusIso ? fromISO(focusIso) : null;
-
-    if (!focusDate || focusDate.getFullYear() !== year || focusDate.getMonth() !== month) {
-      var focusDay = focusDate ? Math.min(focusDate.getDate(), daysInMonth(year, month)) : 1;
-      focusIso = toISO(new Date(year, month, focusDay));
-      datePicker.focusIso = focusIso;
-    }
-
-    datePicker.title.textContent = year + '年' + (month + 1) + '月';
-
-    var first = new Date(year, month, 1);
-    var offset = (first.getDay() + 6) % 7;             // 周一为第一列
-    var start = new Date(year, month, 1 - offset);
-    var html = '';
-
-    for (var i = 0; i < 42; i++) {
-      var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-      var iso = toISO(d);
-      var cls = 'date-cell' +
-        (d.getMonth() !== month ? ' is-out' : '') +
-        (iso === today ? ' is-today' : '');
-      html += '<button type="button" class="' + cls + '" data-date="' + iso + '"' +
-        ' tabindex="' + (iso === focusIso ? '0' : '-1') + '"' +
-        ' aria-pressed="' + (iso === selected ? 'true' : 'false') + '"' +
-        (iso === today ? ' aria-current="date"' : '') +
-        ' aria-label="' + dateAriaLabel(iso) + '">' + d.getDate() + '</button>';
-    }
-
-    datePicker.grid.innerHTML = html;
-  }
-
-  function positionDatePop() {
-    if (!datePicker.pop || !datePicker.input) return;
-
-    var rect = datePicker.input.getBoundingClientRect();
-    var vw = window.innerWidth || document.documentElement.clientWidth;
-    var vh = window.innerHeight || document.documentElement.clientHeight;
-    var popW = datePicker.pop.offsetWidth || 316;
-    var popH = datePicker.pop.offsetHeight || 360;
-    var gap = 8;
-    var edge = 12;
-    var edgeY = 8;
-    var left = Math.max(edge, Math.min(rect.left, vw - popW - edge));
-    var top = rect.bottom + gap;
-
-    if (top + popH > vh - edgeY) {
-      var above = rect.top - popH - gap;
-      top = above >= edgeY ? above : Math.max(edgeY, Math.round((vh - popH) / 2));
-    }
-
-    datePicker.pop.style.left = Math.round(left) + 'px';
-    datePicker.pop.style.top = Math.round(top) + 'px';
-  }
-
-  function focusDateCell(iso) {
-    var cell = datePicker.grid && datePicker.grid.querySelector('[data-date="' + iso + '"]');
-    if (!cell) return;
-    cell.focus({ preventScroll: true });
-  }
-
-  function moveDateFocus(iso) {
-    if (!isISODate(iso)) return;
-    var d = fromISO(iso);
-    var view = datePicker.view;
-    if (!view || d.getFullYear() !== view.getFullYear() || d.getMonth() !== view.getMonth()) {
-      datePicker.view = new Date(d.getFullYear(), d.getMonth(), 1);
-    }
-    datePicker.focusIso = iso;
-    renderDatePop();
-    focusDateCell(iso);
-  }
-
-  function shiftDateMonth(delta) {
-    var view = datePicker.view || new Date();
-    var next = new Date(view.getFullYear(), view.getMonth() + delta, 1);
-    var focus = datePicker.focusIso ? fromISO(datePicker.focusIso) : next;
-    var day = Math.min(focus.getDate(), daysInMonth(next.getFullYear(), next.getMonth()));
-    datePicker.view = next;
-    datePicker.focusIso = toISO(new Date(next.getFullYear(), next.getMonth(), day));
-    renderDatePop();
-  }
-
-  function openDatePicker(input) {
-    if (!input) return;
-    closeCategoryPop(false);
-    closeTimePop(false);
-    buildDatePop();
-    if (datePicker.isOpen && datePicker.input !== input) closeDatePicker(false);
-
-    var value = input.value;
-    var base = isISODate(value) ? fromISO(value) : new Date();
-
-    datePicker.input = input;
-    datePicker.wrap = input.closest('.date-wrap');
-    datePicker.view = new Date(base.getFullYear(), base.getMonth(), 1);
-    datePicker.focusIso = isISODate(value) ? value : todayISO();
-    datePicker.isOpen = true;
-
-    input.setAttribute('aria-expanded', 'true');
-    if (datePicker.wrap) datePicker.wrap.classList.add('is-open');
-    datePicker.pop.hidden = false;
-    renderDatePop();
-    positionDatePop();
-    focusDateCell(datePicker.focusIso);
-  }
-
-  function closeDatePicker(restoreFocus) {
-    if (!datePicker.isOpen || !datePicker.pop) return;
-
-    var input = datePicker.input;
-    var wrap = datePicker.wrap;
-    datePicker.isOpen = false;
-    datePicker.pop.hidden = true;
-    datePicker.input = null;
-    datePicker.wrap = null;
-
-    if (input) input.setAttribute('aria-expanded', 'false');
-    if (wrap) wrap.classList.remove('is-open');
-    if (restoreFocus && input) input.focus({ preventScroll: true });
-  }
-
-  function commitDate(iso) {
-    var input = datePicker.input;
-    if (!input) return;
-
-    closeDatePicker(false);
-    input.value = iso || '';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    input.focus({ preventScroll: true });
-  }
-
-  function onDatePopClick(e) {
-    var btn = e.target.closest('button');
-    if (!btn || !datePicker.pop.contains(btn)) return;
-
-    var nav = btn.getAttribute('data-nav');
-    if (nav) {
-      shiftDateMonth(Number(nav));
-      return;
-    }
-
-    var act = btn.getAttribute('data-act');
-    if (act === 'clear') { commitDate(''); return; }
-    if (act === 'today') { commitDate(todayISO()); return; }
-
-    var cell = btn.closest('.date-cell');
-    if (cell) commitDate(cell.getAttribute('data-date'));
-  }
-
-  function onDatePopKeydown(e) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeDatePicker(true);
-      return;
-    }
-
-    var cell = e.target.closest('.date-cell');
-    if (!cell) return;
-
-    var iso = cell.getAttribute('data-date');
-    var d = fromISO(iso);
-    var offset = (d.getDay() + 6) % 7;                 // 周一为 0
-    var delta = 0;
-
-    if (e.key === 'ArrowLeft') delta = -1;
-    else if (e.key === 'ArrowRight') delta = 1;
-    else if (e.key === 'ArrowUp') delta = -7;
-    else if (e.key === 'ArrowDown') delta = 7;
-    else if (e.key === 'Home') delta = -offset;
-    else if (e.key === 'End') delta = 6 - offset;
-    else if (e.key === 'PageUp' || e.key === 'PageDown') {
-      e.preventDefault();
-      var monthDelta = e.key === 'PageUp' ? -1 : 1;
-      var target = new Date(d.getFullYear(), d.getMonth() + monthDelta, 1);
-      var day = Math.min(d.getDate(), daysInMonth(target.getFullYear(), target.getMonth()));
-      moveDateFocus(toISO(new Date(target.getFullYear(), target.getMonth(), day)));
-      return;
-    } else {
-      return;
-    }
-
-    e.preventDefault();
-    moveDateFocus(dayAdd(iso, delta));
+  function ensurePickers() {
+    if (pickerModule) return pickerModule;
+    if (!window.TallyPickers) return null;
+    pickerModule = window.TallyPickers.createPickerModule({
+      window: window,
+      document: document,
+      elements: el,
+      query: $,
+      queryAll: $$,
+      core: window.TallyCore,
+      rules: rules,
+      categories: CATS,
+      categoryMap: CAT_MAP,
+      escapeHTML: escapeHTML,
+      createEvent: function (type, eventOptions) { return new Event(type, eventOptions); }
+    });
+    return pickerModule;
   }
 
   function initDatePicker() {
-    buildDatePop();
-
-    $$('.date-wrap').forEach(function (wrap) {
-      var input = $('input[type="date"]', wrap);
-      var trigger = $('.date-trigger', wrap);
-      if (!input || !trigger) return;
-
-      trigger.addEventListener('click', function (e) {
-        e.preventDefault();
-        if (datePicker.isOpen && datePicker.input === input) {
-          closeDatePicker(true);
-          return;
-        }
-        openDatePicker(input);
-      });
-
-      // 兼容直接点到输入框（例如触发层被浏览器忽略时）
-      input.addEventListener('click', function (e) {
-        e.preventDefault();
-        if (datePicker.isOpen && datePicker.input === input) {
-          closeDatePicker(true);
-          return;
-        }
-        openDatePicker(input);
-      });
-
-      input.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'F4') {
-          e.preventDefault();
-          openDatePicker(input);
-        } else if (e.key === 'Escape' && datePicker.isOpen && datePicker.input === input) {
-          e.preventDefault();
-          e.stopPropagation();
-          closeDatePicker(true);
-        }
-      });
-    });
-
-    // 点日期文字同样打开日历，避免浏览器在部分环境下走原生弹层
-    $$('label[for]').forEach(function (label) {
-      var input = document.getElementById(label.getAttribute('for'));
-      if (!input || input.type !== 'date') return;
-      label.addEventListener('click', function (e) {
-        e.preventDefault();
-        openDatePicker(input);
-      });
-    });
-
-    document.addEventListener('pointerdown', function (e) {
-      if (!datePicker.isOpen) return;
-      if (datePicker.pop.contains(e.target)) return;
-      if (datePicker.input === e.target) return;
-      if (datePicker.wrap && datePicker.wrap.contains(e.target)) return;
-      closeDatePicker(false);
-    });
-
-    document.addEventListener('focusin', function (e) {
-      if (!datePicker.isOpen) return;
-      if (datePicker.pop.contains(e.target)) return;
-      if (datePicker.input === e.target) return;
-      if (datePicker.wrap && datePicker.wrap.contains(e.target)) return;
-      closeDatePicker(false);
-    });
-
-    window.addEventListener('scroll', function (e) {
-      if (!datePicker.isOpen) return;
-      if (datePicker.pop.contains(e.target)) return;   // 日历内部滚动不关闭
-      closeDatePicker(false);
-    }, true);
-    window.addEventListener('resize', function () {
-      if (datePicker.isOpen) closeDatePicker(false);
-    });
-  }
-
-  /* ------------------------------------------------------------------ *
-   * 分类下拉：原生 select 只做数据源，界面用自绘玻璃列表
-   * ------------------------------------------------------------------ */
-
-  var categoryPicker = {
-    pop: null,
-    trigger: null,
-    wrap: null,
-    isOpen: false
-  };
-
-  function syncCategoryDisplay() {
-    if (!el.mCategory || !el.mCategoryTrigger) return;
-    var opt = el.mCategory.options[el.mCategory.selectedIndex];
-    var name = opt ? opt.text : '选择分类';
-    var cat = CAT_MAP[el.mCategory.value];
-
-    if (el.mCategoryValue) el.mCategoryValue.textContent = name;
-    if (el.mCategoryDot) {
-      el.mCategoryDot.style.backgroundColor = cat ? cat.color : 'var(--muted)';
-    }
-  }
-
-  function buildCategoryPop() {
-    if (categoryPicker.pop) return;
-
-    var pop = document.createElement('div');
-    pop.className = 'select-pop';
-    pop.id = 'categoryPop';
-    pop.hidden = true;
-    pop.setAttribute('role', 'listbox');
-    pop.setAttribute('aria-label', '选择分类');
-    pop.innerHTML = CATS.map(function (c) {
-      return '<button type="button" class="select-option" role="option" data-cat="' + c.id + '"' +
-        ' aria-selected="false" tabindex="-1">' +
-        '<span class="dot" style="background:' + c.color + '"></span>' +
-        '<span>' + escapeHTML(c.name) + '</span>' +
-        '<svg class="select-check" viewBox="0 0 24 24" width="14" height="14" fill="none" ' +
-        'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        '<path d="m5 12 4 4 10-10"/></svg>' +
-        '</button>';
-    }).join('');
-
-    document.body.appendChild(pop);
-    categoryPicker.pop = pop;
-    pop.addEventListener('click', onCategoryPopClick);
-    pop.addEventListener('keydown', onCategoryPopKeydown);
-  }
-
-  function renderCategoryOptions() {
-    if (!categoryPicker.pop || !el.mCategory) return;
-    var selected = el.mCategory.value;
-    var options = $$('.select-option', categoryPicker.pop);
-    var hasFocus = false;
-
-    options.forEach(function (btn) {
-      var on = btn.getAttribute('data-cat') === selected;
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-      btn.tabIndex = on ? 0 : -1;
-      if (on) hasFocus = true;
-    });
-    if (!hasFocus && options[0]) options[0].tabIndex = 0;
-  }
-
-  function positionCategoryPop() {
-    if (!categoryPicker.pop || !categoryPicker.trigger) return;
-
-    var rect = categoryPicker.trigger.getBoundingClientRect();
-    var vw = window.innerWidth || document.documentElement.clientWidth;
-    var vh = window.innerHeight || document.documentElement.clientHeight;
-    var width = Math.max(220, Math.round(rect.width));
-    width = Math.min(width, vw - 24);
-    categoryPicker.pop.style.width = width + 'px';
-
-    categoryPicker.pop.style.maxHeight = '';
-    var popH = categoryPicker.pop.offsetHeight || 300;
-    var gap = 4;
-    var edge = 12;
-    var edgeY = 6;
-    var left = Math.max(edge, Math.min(rect.left, vw - width - edge));
-    var spaceBelow = vh - edgeY - (rect.bottom + gap);
-    var spaceAbove = rect.top - gap - edgeY;
-    var useBelow = spaceBelow >= Math.min(popH, 240) || spaceBelow >= spaceAbove;
-    var maxH = Math.min(popH, Math.max(useBelow ? spaceBelow : spaceAbove, 140));
-    var top = useBelow ? rect.bottom + gap : rect.top - maxH - gap;
-
-    // 裁切时按整行收口，避免最后一行只露出半截
-    if (maxH < popH) {
-      var firstOpt = categoryPicker.pop.querySelector('.select-option');
-      var rowH = firstOpt ? firstOpt.offsetHeight : 0;
-      if (rowH > 0) {
-        var chromeH = 12;                                  // 上下 5px 内边距 + 1px 边框
-        var rows = Math.max(2, Math.floor((maxH - chromeH) / rowH));
-        var snapped = rows * rowH + chromeH;
-        if (snapped >= 100 && snapped <= maxH) maxH = snapped;
-      }
-    }
-
-    top = Math.max(edgeY, Math.min(top, vh - edgeY - maxH));
-
-    categoryPicker.pop.style.left = Math.round(left) + 'px';
-    categoryPicker.pop.style.top = Math.round(top) + 'px';
-    categoryPicker.pop.style.maxHeight = Math.round(maxH) + 'px';
-  }
-
-  function focusCategoryOption(cat) {
-    if (!categoryPicker.pop) return;
-    var btn = categoryPicker.pop.querySelector('[data-cat="' + cat + '"]');
-    if (!btn) btn = categoryPicker.pop.querySelector('.select-option');
-    if (btn) {
-      btn.focus({ preventScroll: true });
-      btn.scrollIntoView({ block: 'nearest' });
-    }
-  }
-
-  function openCategoryPop() {
-    if (!el.mCategory || !el.mCategoryTrigger) return;
-    closeDatePicker(false);
-    closeTimePop(false);
-    buildCategoryPop();
-
-    categoryPicker.trigger = el.mCategoryTrigger;
-    categoryPicker.wrap = el.mCategoryTrigger.closest('.select-wrap');
-    categoryPicker.isOpen = true;
-
-    el.mCategoryTrigger.setAttribute('aria-expanded', 'true');
-    categoryPicker.pop.hidden = false;
-    renderCategoryOptions();
-    positionCategoryPop();
-    focusCategoryOption(el.mCategory.value);
-  }
-
-  function closeCategoryPop(restoreFocus) {
-    if (!categoryPicker.isOpen || !categoryPicker.pop) return;
-
-    var trigger = categoryPicker.trigger;
-    categoryPicker.isOpen = false;
-    categoryPicker.pop.hidden = true;
-    categoryPicker.trigger = null;
-    categoryPicker.wrap = null;
-
-    if (trigger) {
-      trigger.setAttribute('aria-expanded', 'false');
-      if (restoreFocus) trigger.focus({ preventScroll: true });
-    }
-  }
-
-  function chooseCategory(cat) {
-    if (!el.mCategory) return;
-    closeCategoryPop(true);
-    el.mCategory.value = cat;
-    syncCategoryDisplay();
-    el.mCategory.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-
-  function moveCategoryFocus(delta) {
-    if (!categoryPicker.pop) return;
-    var options = $$('.select-option', categoryPicker.pop);
-    if (!options.length) return;
-
-    var idx = options.indexOf(document.activeElement);
-    if (idx < 0) idx = options.indexOf(categoryPicker.pop.querySelector('[aria-selected="true"]'));
-    if (idx < 0) idx = 0;
-    var next = options[(idx + delta + options.length) % options.length];
-    options.forEach(function (btn) { btn.tabIndex = -1; });
-    next.tabIndex = 0;
-    next.focus({ preventScroll: true });
-    next.scrollIntoView({ block: 'nearest' });
-  }
-
-  function focusCategoryNeighbor(backward) {
-    var trigger = categoryPicker.trigger || el.mCategoryTrigger;
-    var root = (!el.modal.hidden) ? el.modal : document;
-    var nodes = $$('button, input, select, textarea, a[href], [tabindex]', root).filter(function (node) {
-      return node.tabIndex >= 0 && !node.disabled && node.offsetParent !== null;
-    });
-    var idx = nodes.indexOf(trigger);
-    var next = idx >= 0 ? nodes[idx + (backward ? -1 : 1)] : null;
-    if (!next) next = backward ? nodes[nodes.length - 1] : nodes[0];
-
-    closeCategoryPop(false);
-    if (next) next.focus({ preventScroll: true });
-    else if (trigger) trigger.focus({ preventScroll: true });
-  }
-
-  function onCategoryPopClick(e) {
-    var btn = e.target.closest('.select-option');
-    if (!btn || !categoryPicker.pop.contains(btn)) return;
-    chooseCategory(btn.getAttribute('data-cat'));
-  }
-
-  function onCategoryPopKeydown(e) {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      focusCategoryNeighbor(e.shiftKey);
-      return;
-    }
-
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeCategoryPop(true);
-      return;
-    }
-
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      moveCategoryFocus(e.key === 'ArrowDown' ? 1 : -1);
-      return;
-    }
-    if (e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      var options = $$('.select-option', categoryPicker.pop);
-      if (options.length) {
-        options.forEach(function (btn) { btn.tabIndex = -1; });
-        var target = e.key === 'Home' ? options[0] : options[options.length - 1];
-        target.tabIndex = 0;
-        target.focus({ preventScroll: true });
-        target.scrollIntoView({ block: 'nearest' });
-      }
-    }
+    var pickers = ensurePickers();
+    if (pickers) return pickers.initDatePicker();
   }
 
   function initCategoryPicker() {
-    buildCategoryPop();
-    syncCategoryDisplay();
-    if (!el.mCategoryTrigger) return;
-
-    el.mCategoryTrigger.addEventListener('click', function () {
-      if (categoryPicker.isOpen) closeCategoryPop(true);
-      else openCategoryPop();
-    });
-
-    el.mCategoryTrigger.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        if (categoryPicker.isOpen) closeCategoryPop(true);
-        else openCategoryPop();
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (categoryPicker.isOpen) moveCategoryFocus(e.key === 'ArrowDown' ? 1 : -1);
-        else openCategoryPop();
-      } else if (e.key === 'Escape' && categoryPicker.isOpen) {
-        e.preventDefault();
-        e.stopPropagation();
-        closeCategoryPop(true);
-      }
-    });
-
-    document.addEventListener('pointerdown', function (e) {
-      if (!categoryPicker.isOpen) return;
-      if (categoryPicker.pop.contains(e.target)) return;
-      if (categoryPicker.trigger === e.target) return;
-      if (categoryPicker.wrap && categoryPicker.wrap.contains(e.target)) return;
-      closeCategoryPop(false);
-    });
-
-    document.addEventListener('focusin', function (e) {
-      if (!categoryPicker.isOpen) return;
-      if (categoryPicker.pop.contains(e.target)) return;
-      if (categoryPicker.trigger === e.target) return;
-      if (categoryPicker.wrap && categoryPicker.wrap.contains(e.target)) return;
-      closeCategoryPop(false);
-    });
-
-    window.addEventListener('scroll', function (e) {
-      if (!categoryPicker.isOpen) return;
-      if (categoryPicker.pop.contains(e.target)) return;
-      closeCategoryPop(false);
-    }, true);
-    window.addEventListener('resize', function () {
-      if (categoryPicker.isOpen) closeCategoryPop(false);
-    });
-  }
-
-  /* ------------------------------------------------------------------ *
-   * 时间选择器：玻璃双列（时 / 分），保留 time 输入作为数据源
-   * ------------------------------------------------------------------ */
-
-  var timePicker = {
-    pop: null,
-    input: null,
-    wrap: null,
-    isOpen: false,
-    hour: 0,
-    minute: 0,
-    focusUnit: 'hour'
-  };
-
-  function parseTimeValue(value) {
-    var m = /^(\d{1,2}):(\d{1,2})/.exec(String(value || ''));
-    if (!m) return null;
-    var hour = Number(m[1]);
-    var minute = Number(m[2]);
-    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
-    return { hour: hour, minute: minute };
-  }
-
-  function timeText(hour, minute) {
-    return pad2(hour) + ':' + pad2(minute);
-  }
-
-  function buildTimePop() {
-    if (timePicker.pop) return;
-
-    function cells(unit, count) {
-      var html = '';
-      for (var i = 0; i < count; i++) {
-        html += '<button type="button" class="time-cell" role="option" data-unit="' + unit +
-          '" data-value="' + i + '" aria-selected="false" tabindex="-1">' + pad2(i) + '</button>';
-      }
-      return html;
-    }
-
-    var pop = document.createElement('div');
-    pop.className = 'time-pop';
-    pop.id = 'timePop';
-    pop.hidden = true;
-    pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', '选择时间');
-    pop.innerHTML =
-      '<div class="time-pop-head">' +
-        '<span class="time-pop-title">选择时间</span>' +
-        '<strong class="time-pop-preview" aria-live="polite"></strong>' +
-      '</div>' +
-      '<div class="time-col-head" aria-hidden="true"><span>时</span><span>分</span></div>' +
-      '<div class="time-cols">' +
-        '<div class="time-col" data-unit="hour" role="listbox" aria-label="小时">' + cells('hour', 24) + '</div>' +
-        '<div class="time-col" data-unit="minute" role="listbox" aria-label="分钟">' + cells('minute', 60) + '</div>' +
-      '</div>' +
-      '<div class="time-pop-foot">' +
-        '<button type="button" class="date-link is-clear" data-act="clear">清除</button>' +
-        '<div class="time-foot-actions">' +
-          '<button type="button" class="date-link" data-act="now">现在</button>' +
-          '<button type="button" class="btn btn-sm btn-primary" data-act="done">完成</button>' +
-        '</div>' +
-      '</div>';
-
-    document.body.appendChild(pop);
-    timePicker.pop = pop;
-    pop.addEventListener('click', onTimePopClick);
-    pop.addEventListener('keydown', onTimePopKeydown);
-  }
-
-  function renderTimeSelection() {
-    if (!timePicker.pop) return;
-    var preview = $('.time-pop-preview', timePicker.pop);
-    if (preview) preview.textContent = timeText(timePicker.hour, timePicker.minute);
-
-    $$('.time-cell', timePicker.pop).forEach(function (btn) {
-      var unit = btn.getAttribute('data-unit');
-      var value = Number(btn.getAttribute('data-value'));
-      var on = value === (unit === 'hour' ? timePicker.hour : timePicker.minute);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-      btn.tabIndex = (unit === timePicker.focusUnit && on) ? 0 : -1;
-    });
-  }
-
-  function scrollTimeColumn(unit, value) {
-    if (!timePicker.pop) return;
-    var col = timePicker.pop.querySelector('.time-col[data-unit="' + unit + '"]');
-    var cell = col && col.querySelector('[data-value="' + value + '"]');
-    if (!col || !cell) return;
-    var top = cell.getBoundingClientRect().top - col.getBoundingClientRect().top + col.scrollTop;
-    col.scrollTop = Math.max(0, top - (col.clientHeight - cell.offsetHeight) / 2);
-  }
-
-  function focusTimeCell(unit, value) {
-    if (!timePicker.pop) return;
-    timePicker.focusUnit = unit;
-    renderTimeSelection();
-    var col = timePicker.pop.querySelector('.time-col[data-unit="' + unit + '"]');
-    var cell = col && col.querySelector('[data-value="' + value + '"]');
-    if (!cell) return;
-    cell.focus({ preventScroll: true });
-    scrollTimeColumn(unit, value);
-  }
-
-  function applyTimePart(unit, value) {
-    var hour = timePicker.hour;
-    var minute = timePicker.minute;
-    if (unit === 'hour') hour = value;
-    else minute = value;
-
-    timePicker.hour = hour;
-    timePicker.minute = minute;
-    var input = timePicker.input;
-    var text = timeText(hour, minute);
-    if (input && input.value !== text) {
-      input.value = text;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    focusTimeCell(unit, value);
-  }
-
-  function positionTimePop() {
-    if (!timePicker.pop || !timePicker.input) return;
-
-    var rect = timePicker.input.getBoundingClientRect();
-    var vw = window.innerWidth || document.documentElement.clientWidth;
-    var vh = window.innerHeight || document.documentElement.clientHeight;
-    var popW = timePicker.pop.offsetWidth || 224;
-    var popH = timePicker.pop.offsetHeight || 360;
-    var gap = 8;
-    var edge = 12;
-    var edgeY = 8;
-    var left = Math.max(edge, Math.min(rect.left, vw - popW - edge));
-    var top = rect.bottom + gap;
-
-    if (top + popH > vh - edgeY) {
-      var above = rect.top - popH - gap;
-      top = above >= edgeY ? above : Math.max(edgeY, Math.round((vh - popH) / 2));
-    }
-
-    timePicker.pop.style.left = Math.round(left) + 'px';
-    timePicker.pop.style.top = Math.round(top) + 'px';
-  }
-
-  function openTimePicker(input) {
-    if (!input) return;
-    closeDatePicker(false);
-    closeCategoryPop(false);
-    buildTimePop();
-
-    var parts = parseTimeValue(input.value);
-    if (!parts) {
-      var now = new Date();
-      parts = { hour: now.getHours(), minute: now.getMinutes() };
-    }
-
-    timePicker.input = input;
-    timePicker.wrap = input.closest('.time-wrap');
-    timePicker.hour = parts.hour;
-    timePicker.minute = parts.minute;
-    timePicker.focusUnit = 'hour';
-    timePicker.isOpen = true;
-
-    input.setAttribute('aria-expanded', 'true');
-    if (timePicker.wrap) timePicker.wrap.classList.add('is-open');
-    timePicker.pop.hidden = false;
-    renderTimeSelection();
-    positionTimePop();
-    focusTimeCell('hour', parts.hour);
-    scrollTimeColumn('minute', parts.minute);
-  }
-
-  function closeTimePop(restoreFocus) {
-    if (!timePicker.isOpen || !timePicker.pop) return;
-
-    var input = timePicker.input;
-    var wrap = timePicker.wrap;
-    timePicker.isOpen = false;
-    timePicker.pop.hidden = true;
-    timePicker.input = null;
-    timePicker.wrap = null;
-
-    if (input) input.setAttribute('aria-expanded', 'false');
-    if (wrap) wrap.classList.remove('is-open');
-    if (restoreFocus && input) input.focus({ preventScroll: true });
-  }
-
-  function commitTime(text) {
-    var input = timePicker.input;
-    if (!input) return;
-    closeTimePop(false);
-    input.value = text;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    input.focus({ preventScroll: true });
-  }
-
-  function onTimePopClick(e) {
-    var btn = e.target.closest('button');
-    if (!btn || !timePicker.pop.contains(btn)) return;
-
-    var act = btn.getAttribute('data-act');
-    if (act === 'clear') { commitTime(''); return; }
-    if (act === 'now') { commitTime(nowTime()); return; }
-    if (act === 'done') { commitTime(timeText(timePicker.hour, timePicker.minute)); return; }
-
-    var cell = btn.closest('.time-cell');
-    if (!cell) return;
-    applyTimePart(cell.getAttribute('data-unit'), Number(cell.getAttribute('data-value')));
-  }
-
-  function focusTimeNeighbor(backward) {
-    var trigger = timePicker.input || el.mTime;
-    var root = (!el.modal.hidden) ? el.modal : document;
-    var nodes = $$('button, input, select, textarea, a[href], [tabindex]', root).filter(function (node) {
-      return node.tabIndex >= 0 && !node.disabled && node.offsetParent !== null;
-    });
-    var idx = nodes.indexOf(trigger);
-    var next = idx >= 0 ? nodes[idx + (backward ? -1 : 1)] : null;
-    if (!next) next = backward ? nodes[nodes.length - 1] : nodes[0];
-
-    closeTimePop(false);
-    if (next) next.focus({ preventScroll: true });
-    else if (trigger) trigger.focus({ preventScroll: true });
-  }
-
-  function onTimePopKeydown(e) {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      focusTimeNeighbor(e.shiftKey);
-      return;
-    }
-
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeTimePop(true);
-      return;
-    }
-
-    var cell = e.target.closest('.time-cell');
-    if (!cell) return;
-
-    var unit = cell.getAttribute('data-unit');
-    var value = Number(cell.getAttribute('data-value'));
-    var max = unit === 'hour' ? 24 : 60;
-
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      var step = e.key === 'ArrowDown' ? 1 : -1;
-      applyTimePart(unit, (value + step + max) % max);
-      return;
-    }
-
-    if (e.key === 'PageUp' || e.key === 'PageDown') {
-      e.preventDefault();
-      var jump = unit === 'hour' ? 1 : 5;
-      var dir = e.key === 'PageDown' ? 1 : -1;
-      applyTimePart(unit, (value + dir * jump + max) % max);
-      return;
-    }
-
-    if (e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      applyTimePart(unit, e.key === 'Home' ? 0 : max - 1);
-      return;
-    }
-
-    if (e.key === 'ArrowLeft' && unit === 'minute') {
-      e.preventDefault();
-      focusTimeCell('hour', timePicker.hour);
-    } else if (e.key === 'ArrowRight' && unit === 'hour') {
-      e.preventDefault();
-      focusTimeCell('minute', timePicker.minute);
-    }
+    var pickers = ensurePickers();
+    if (pickers) return pickers.initCategoryPicker();
   }
 
   function initTimePicker() {
-    buildTimePop();
+    var pickers = ensurePickers();
+    if (pickers) return pickers.initTimePicker();
+  }
 
-    $$('.time-wrap').forEach(function (wrap) {
-      var input = $('input[type="time"]', wrap);
-      var trigger = $('.time-trigger', wrap);
-      if (!input || !trigger) return;
+  function openDatePicker(input) {
+    var pickers = ensurePickers();
+    if (pickers) return pickers.openDatePicker(input);
+  }
 
-      trigger.addEventListener('click', function (e) {
-        e.preventDefault();
-        if (timePicker.isOpen && timePicker.input === input) closeTimePop(true);
-        else openTimePicker(input);
-      });
+  function closeDatePicker(restoreFocus) {
+    if (pickerModule) return pickerModule.closeDatePicker(restoreFocus);
+  }
 
-      input.addEventListener('click', function (e) {
-        e.preventDefault();
-        if (timePicker.isOpen && timePicker.input === input) closeTimePop(true);
-        else openTimePicker(input);
-      });
+  function isDatePickerOpen() {
+    return !!(pickerModule && pickerModule.isDateOpen());
+  }
 
-      input.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'F4') {
-          e.preventDefault();
-          openTimePicker(input);
-        } else if (e.key === 'Escape' && timePicker.isOpen && timePicker.input === input) {
-          e.preventDefault();
-          e.stopPropagation();
-          closeTimePop(true);
-        }
-      });
-    });
+  function openCategoryPop() {
+    var pickers = ensurePickers();
+    if (pickers) return pickers.openCategoryPop();
+  }
 
-    $$('label[for]').forEach(function (label) {
-      var input = document.getElementById(label.getAttribute('for'));
-      if (!input || input.type !== 'time') return;
-      label.addEventListener('click', function (e) {
-        e.preventDefault();
-        openTimePicker(input);
-      });
-    });
+  function closeCategoryPop(restoreFocus) {
+    if (pickerModule) return pickerModule.closeCategoryPop(restoreFocus);
+  }
 
-    document.addEventListener('pointerdown', function (e) {
-      if (!timePicker.isOpen) return;
-      if (timePicker.pop.contains(e.target)) return;
-      if (timePicker.input === e.target) return;
-      if (timePicker.wrap && timePicker.wrap.contains(e.target)) return;
-      closeTimePop(false);
-    });
+  function isCategoryPickerOpen() {
+    return !!(pickerModule && pickerModule.isCategoryOpen());
+  }
 
-    document.addEventListener('focusin', function (e) {
-      if (!timePicker.isOpen) return;
-      if (timePicker.pop.contains(e.target)) return;
-      if (timePicker.input === e.target) return;
-      if (timePicker.wrap && timePicker.wrap.contains(e.target)) return;
-      closeTimePop(false);
-    });
+  function chooseCategory(category) {
+    if (pickerModule) return pickerModule.chooseCategory(category);
+  }
 
-    window.addEventListener('scroll', function (e) {
-      if (!timePicker.isOpen) return;
-      if (timePicker.pop.contains(e.target)) return;
-      closeTimePop(false);
-    }, true);
-    window.addEventListener('resize', function () {
-      if (timePicker.isOpen) closeTimePop(false);
-    });
+  function syncCategoryDisplay() {
+    if (pickerModule) return pickerModule.syncCategoryDisplay();
+  }
+
+  function openTimePicker(input) {
+    var pickers = ensurePickers();
+    if (pickers) return pickers.openTimePicker(input);
+  }
+
+  function closeTimePop(restoreFocus) {
+    if (pickerModule) return pickerModule.closeTimePop(restoreFocus);
+  }
+
+  function isTimePickerOpen() {
+    return !!(pickerModule && pickerModule.isTimeOpen());
+  }
+
+  function commitDate(iso) {
+    if (pickerModule) return pickerModule.commitDate(iso);
+  }
+
+  function commitTime(text) {
+    if (pickerModule) return pickerModule.commitTime(text);
+  }
+
+  function parseTimeValue(value) {
+    return window.TallyPickers ? window.TallyPickers.parseTimeValue(value) : null;
+  }
+
+  function timeText(hour, minute) {
+    return window.TallyPickers ? window.TallyPickers.timeText(hour, minute) : '';
   }
 
   /* ------------------------------------------------------------------ *
@@ -2428,14 +883,7 @@
   }
 
   function monthBounds(ym) {
-    var m = ym || thisMonth();
-    var p = m.split('-');
-    var y = Number(p[0]), mo = Number(p[1]);
-    var last = new Date(y, mo, 0).getDate();
-    return {
-      from: y + '-' + pad2(mo) + '-01',
-      to: y + '-' + pad2(mo) + '-' + pad2(last)
-    };
+    return rules.monthBounds(ym, thisMonth());
   }
 
   function earliestEntryDate() {
@@ -3665,16 +2113,7 @@
    * ------------------------------------------------------------------ */
 
   function checkinDates() {
-    var today = todayISO();
-    var seen = {};
-    var dates = [];
-    state.entries.forEach(function (entry) {
-      var date = entryDate(entry);
-      if (!date || date > today || seen[date]) return;
-      seen[date] = true;
-      dates.push(date);
-    });
-    return dates.sort();
+    return rules.checkinDates(state.entries, todayISO());
   }
 
   function checkinSet() {
@@ -3708,39 +2147,7 @@
   }
 
   function summarize(list) {
-    var dates = normalizeCheckins(list);          // 去重 + 升序，脏数据在这里兜底
-    var set = {};
-    dates.forEach(function (d) { set[d] = true; });
-
-    var today = todayISO();
-
-    // 连续天数：今天已签就从今天倒数，今天还没签就从昨天倒数（今天仍有机会补上）
-    var streak = 0;
-    var cursor = set[today] ? today : dayAdd(today, -1);
-    while (set[cursor]) {
-      streak++;
-      cursor = dayAdd(cursor, -1);
-    }
-
-    // 最长连续：日期已升序，逐对比对间隔是否为 1 天
-    var best = 0;
-    var run = 0;
-    var prev = '';
-    dates.forEach(function (d) {
-      run = (prev && dayDiff(prev, d) === 1) ? run + 1 : 1;
-      if (run > best) best = run;
-      prev = d;
-    });
-
-    var month = today.slice(0, 7);
-    return {
-      today: today,
-      checkedToday: !!set[today],
-      streak: streak,
-      best: best,
-      total: dates.length,
-      monthCount: dates.filter(function (d) { return d.slice(0, 7) === month; }).length
-    };
+    return rules.summarizeCheckins(normalizeCheckins(list), todayISO());
   }
 
   function checkinSummary() { return summarize(checkinDates()); }
@@ -3838,55 +2245,8 @@
    *             / 只有月日（M月D日、M-D、M/D）→ 按"最近一次"归年
    * ------------------------------------------------------------------ */
 
-  function buildDate(y, mo, da) {
-    var Y = Number(y), M = Number(mo), D = Number(da);
-    if (!(Y >= 1900 && Y <= 2200)) return { ok: false, reason: 'unparsable' };
-    if (!(M >= 1 && M <= 12) || !(D >= 1 && D <= 31)) return { ok: false, reason: 'invalid' };
-    var isoStr = Y + '-' + pad2(M) + '-' + pad2(D);
-    if (!isISODate(isoStr)) return { ok: false, reason: 'invalid' };   // 挡 2 月 31 日这类
-    return { ok: true, date: isoStr };
-  }
-
-  function fromTimestamp(ms) {
-    var d = new Date(ms);
-    if (!d || isNaN(d.getTime())) return { ok: false, reason: 'unparsable' };
-    return buildDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
-  }
-
   function parseEntryDate(raw) {
-    if (raw === null || raw === undefined) return { ok: false, reason: 'missing' };
-    if (typeof raw === 'number') {
-      if (!isFinite(raw)) return { ok: false, reason: 'unparsable' };
-      if (Number.isInteger(raw) && raw >= 10000000 && raw <= 99999999) {
-        var digits = String(raw);
-        return buildDate(digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 8));
-      }
-      return fromTimestamp(Math.abs(raw) > 1e11 ? raw : raw * 1000);   // 10 位当秒，13 位当毫秒
-    }
-
-    var s = String(raw).trim();
-    if (!s) return { ok: false, reason: 'missing' };
-
-    // 纯数字：8 位按 YYYYMMDD，10 / 13 位按时间戳
-    if (/^\d{8}$/.test(s)) return buildDate(s.slice(0, 4), s.slice(4, 6), s.slice(6, 8));
-    if (/^\d{13}$/.test(s)) return fromTimestamp(Number(s));
-    if (/^\d{10}$/.test(s)) return fromTimestamp(Number(s) * 1000);
-
-    // 带年份：2026-10-20 / 2026/10/20 / 2026.10.20 / 2026年10月20日，后面跟时间也认
-    var m = s.match(/^(\d{4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?/);
-    if (m) return buildDate(m[1], m[2], m[3]);
-
-    // 只有月日：10月20日 / 10-20 / 10/20 —— 取"最近一次"，晚于今天就退一年
-    var m2 = s.match(/^(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?$/);
-    if (m2) {
-      var thisYear = todayISO().slice(0, 4);
-      var guess = buildDate(thisYear, m2[1], m2[2]);
-      if (!guess.ok) return guess;
-      if (guess.date > todayISO()) return buildDate(String(Number(thisYear) - 1), m2[1], m2[2]);
-      return guess;
-    }
-
-    return { ok: false, reason: 'unparsable' };
+    return rules.parseEntryDate(raw, todayISO());
   }
 
   /* ------------------------------------------------------------------ *
@@ -3901,85 +2261,18 @@
 
   // 中文输入法容易打出全角数字与符号，先统一成半角
   function normalizeAmountText(raw) {
-    return String(raw == null ? '' : raw)
-      .replace(/[０-９]/g, function (ch) {
-        return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
-      })
-      .replace(/＋/g, '+')
-      .replace(/[－−]/g, '-')
-      .replace(/[．。]/g, '.');
+    return rules.normalizeAmountText(raw);
   }
 
   // 金额允许用加减号连成算式（如 12+8-3）。这里只做语法解析，
   // 用"分"累加，避免 0.1+0.2 这类浮点误差；范围是否有效由调用方判断。
   function calcAmount(raw) {
-    var s = normalizeAmountText(raw).trim();
-    if (!s) return { ok: false, reason: 'empty' };
-    if (!/^\d+(?:\.\d{0,2})?(?:[+-]\d+(?:\.\d{0,2})?)*$/.test(s)) {
-      return { ok: false, reason: 'syntax' };
-    }
-
-    var tokens = s.split(/([+-])/);
-    var cents = 0;
-    var sign = 1;
-    for (var i = 0; i < tokens.length; i++) {
-      if (i % 2 === 1) {
-        sign = tokens[i] === '-' ? -1 : 1;
-      } else {
-        cents += sign * Math.round(Number(tokens[i]) * 100);
-      }
-    }
-    return { ok: true, value: cents / 100, hasOp: tokens.length > 1 };
+    return rules.calcAmount(raw);
   }
 
   // 只允许数字、加减号和每个数一个小数点；每个数最多两位小数、七位整数
   function sanitizeAmount(raw) {
-    var s = normalizeAmountText(raw).replace(/[^\d.+-]/g, '');
-    var out = '';
-    var num = '';
-    var hasDot = false;
-    var decimals = 0;
-    var intDigits = 0;
-
-    function flush() {
-      if (num === '.') num = '0.';
-      out += num;
-      num = '';
-      hasDot = false;
-      decimals = 0;
-      intDigits = 0;
-    }
-
-    for (var i = 0; i < s.length; i++) {
-      var ch = s.charAt(i);
-      if (ch === '+' || ch === '-') {
-        if (!num) {
-          // 开头符号丢弃；连续符号时以后一个为准
-          if (out) out = out.slice(0, -1) + ch;
-          continue;
-        }
-        flush();
-        out += ch;
-        continue;
-      }
-      if (ch === '.') {
-        if (hasDot) continue;
-        hasDot = true;
-        num += ch;
-        continue;
-      }
-      if (hasDot) {
-        if (decimals >= 2) continue;
-        decimals++;
-      } else {
-        if (intDigits >= 7) continue;
-        intDigits++;
-      }
-      num += ch;
-    }
-    flush();
-    if (out.length > 40) out = out.slice(0, 40);
-    return out;
+    return rules.sanitizeAmount(raw);
   }
 
   // 算式有结果时在金额右侧给一个即时预览；普通数字不显示，保持界面安静
@@ -4360,133 +2653,16 @@
   }
 
   function prepareImport(data, incoming, incomingPlans) {
-    var today = todayISO();
-    var exist = Object.create(null);
-    var existPlans = Object.create(null);
-    state.entries.forEach(function (e) {
-      if (e && e.id !== undefined && e.id !== null) exist[String(e.id)] = true;
-    });
-    state.plans.forEach(function (plan) {
-      if (plan && plan.id !== undefined && plan.id !== null) existPlans[String(plan.id)] = true;
-    });
-    var report = {
-      added: 0,
-      duplicate: 0,
-      invalid: 0,
-      repaired: 0,
-      addedCheckins: 0,
-      plansAdded: 0,
-      plansDuplicate: 0,
-      plansInvalid: 0
-    };
-    var entries = [];
-
-    (Array.isArray(incoming) ? incoming : []).forEach(function (e) {
-      if (!e || typeof e !== 'object' || Array.isArray(e)) {
-        report.invalid++;
-        return;
-      }
-      var id = e.id === undefined || e.id === null ? '' : String(e.id).trim();
-      if (!id || id.length > 200) {
-        report.invalid++;
-        return;
-      }
-      if (exist[id]) {
-        report.duplicate++;
-        return;
-      }
-      if (e.category !== undefined && e.category !== null && typeof e.category !== 'string') {
-        report.invalid++;
-        return;
-      }
-      var amt = Math.round(Number(e.amount) * 100) / 100;
-      if (!isFinite(amt) || amt <= 0 || amt > 1000000) {
-        report.invalid++;
-        return;
-      }
-
-      // 日期统一转成 YYYY-MM-DD；缺日期按今天导入，无法识别的日期直接拒绝。
-      var parsed = parseEntryDate(e.date);
-      var date = '';
-      if (parsed.ok) {
-        date = parsed.date;
-        if (String(e.date == null ? '' : e.date).trim() !== date) report.repaired++;
-      } else if (parsed.reason === 'missing') {
-        date = today;
-        report.repaired++;
-      } else {
-        report.invalid++;
-        return;
-      }
-
-      var time = String(e.time == null ? '' : e.time).trim();
-      if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
-      var created = Number(e.createdAt);
-      if (!isFinite(created) || created <= 0) created = Date.now();
-
-      entries.push({
-        id: id,
-        amount: amt,
-        merchant: String(e.merchant == null ? '' : e.merchant).trim().slice(0, 200),
-        date: date,
-        time: time,
-        category: (typeof e.category === 'string' &&
-          Object.prototype.hasOwnProperty.call(CAT_MAP, e.category)) ? e.category : 'other',
-        note: String(e.note == null ? '' : e.note).trim().slice(0, 200),
-        source: 'manual',
-        edited: !!e.edited,
-        createdAt: created,
-        thumb: (e.thumb !== undefined && e.thumb !== null && String(e.thumb))
-          ? String(e.thumb).slice(0, MAX_THUMB_CHARS)
-          : undefined
-      });
-      exist[id] = true;
-      report.added++;
-    });
-
-    // 签到按账目日期派生：只统计这批新记录会新增的签到日
-    var checked = checkinSet();
-    entries.forEach(function (entry) {
-      if (entry.date <= today && !checked[entry.date]) {
-        checked[entry.date] = true;
-        report.addedCheckins++;
-      }
-    });
-
-    if (incomingPlans === undefined) {
-      incomingPlans = data && !Array.isArray(data) && Array.isArray(data.plans) ? data.plans : [];
-    }
-    var plans = [];
-    (Array.isArray(incomingPlans) ? incomingPlans : []).forEach(function (raw) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        report.plansInvalid++;
-        return;
-      }
-      var planId = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
-      if (!planId || planId.length > 200) {
-        report.plansInvalid++;
-        return;
-      }
-      if (existPlans[planId]) {
-        report.plansDuplicate++;
-        return;
-      }
-      var plan = normalizePlan(raw);
-      if (!plan) {
-        report.plansInvalid++;
-        return;
-      }
-      plans.push(plan);
-      existPlans[planId] = true;
-      report.plansAdded++;
-    });
-
-    return {
-      raw: lastSavedRaw,
-      entries: entries,
-      plans: plans,
-      report: report
-    };
+    var prepared = rules.prepareImport(
+      data,
+      incoming,
+      incomingPlans,
+      state.entries,
+      state.plans,
+      { today: todayISO(), now: Date.now() }
+    );
+    prepared.raw = bookSession.raw;
+    return prepared;
   }
 
   function renderImportPreview(plan) {
@@ -4531,7 +2707,7 @@
   async function runImport() {
     var plan = pendingImport;
     if (!plan) return;
-    if (plan.raw !== lastSavedRaw) {
+    if (plan.raw !== bookSession.raw) {
       warnStorageConflict();
       closeImport();
       return;
@@ -4856,7 +3032,7 @@
         danger: true
       });
       if (!ok) return;
-      if (storageMode !== 'local') {
+      if (bookSession.mode !== 'local') {
         var cleared = await clearSharedBook();
         if (cleared) {
           renderAll();
@@ -5052,7 +3228,7 @@
   function loadClosePreference() {
     var pref = { prompt: true, action: 'exit' };
     try {
-      var raw = localStorage.getItem(CLOSE_PREF_KEY);
+      var raw = browserStorage.getItem(CLOSE_PREF_KEY);
       if (!raw) return pref;
       var saved = JSON.parse(raw);
       if (saved && typeof saved.prompt === 'boolean') pref.prompt = saved.prompt;
@@ -5069,7 +3245,7 @@
       action: action === 'minimize' ? 'minimize' : 'exit'
     };
     try {
-      localStorage.setItem(CLOSE_PREF_KEY, JSON.stringify(closePreference));
+      browserStorage.setItem(CLOSE_PREF_KEY, JSON.stringify(closePreference));
     } catch (e) {
       console.warn('关闭偏好保存失败', e);
     }
@@ -5194,7 +3370,7 @@
 
   function loadSoundPreference() {
     try {
-      var raw = localStorage.getItem(SOUND_PREF_KEY);
+      var raw = browserStorage.getItem(SOUND_PREF_KEY);
       return normalizeSoundPreference(raw ? JSON.parse(raw) : null);
     } catch (e) {
       console.warn('音效偏好读取失败，使用默认设置', e);
@@ -5204,7 +3380,7 @@
 
   function persistSoundPreference() {
     try {
-      localStorage.setItem(SOUND_PREF_KEY, JSON.stringify(soundPreference));
+      browserStorage.setItem(SOUND_PREF_KEY, JSON.stringify(soundPreference));
     } catch (e) {
       console.warn('音效偏好保存失败', e);
     }
@@ -5578,21 +3754,21 @@
     syncPollTimer = setTimeout(function () {
       syncPollTimer = null;
       pollRemoteBook().then(function (changed) {
-        if (storageMode !== 'remote' || !remoteConfig) return;
+        if (bookSession.mode !== 'remote' || !bookSession.remoteConfig) return;
         // 有变化立即回到 2 秒；连续空闲则逐步退避，最多 15 秒一次。
         syncPollDelay = changed
           ? SYNC_POLL_MIN
           : Math.min(SYNC_POLL_MAX, Math.max(SYNC_POLL_MIN, Math.round(syncPollDelay * 1.5)));
         scheduleRemotePoll(syncPollDelay);
       }, function () {
-        if (storageMode === 'remote' && remoteConfig) scheduleRemotePoll(SYNC_POLL_MAX);
+        if (bookSession.mode === 'remote' && bookSession.remoteConfig) scheduleRemotePoll(SYNC_POLL_MAX);
       });
     }, delay);
   }
 
   function startRemotePolling() {
     stopRemotePolling();
-    if (storageMode !== 'remote' || !remoteConfig) return;
+    if (bookSession.mode !== 'remote' || !bookSession.remoteConfig) return;
     syncPollDelay = SYNC_POLL_MIN;
     scheduleRemotePoll(syncPollDelay);
   }
@@ -5603,21 +3779,22 @@
   }
 
   async function pollRemoteBook() {
-    if (storageMode !== 'remote' || !remoteConfig || saveInFlight || remotePollInFlight ||
+    if (bookSession.mode !== 'remote' || !bookSession.remoteConfig || bookSession.saving || remotePollInFlight ||
         mobileAddressEditing || pairingBusy) return false;
     if (typeof document !== 'undefined' && document.hidden) return false;
-    var session = remoteSession;
+    var session = bookSession.remoteGeneration;
     remotePollInFlight = true;
     try {
-      var response = await remoteRequest('/api/book?since=' + encodeURIComponent(lastKnownRevision));
-      if (session !== remoteSession || storageMode !== 'remote' || !remoteConfig) return false;
-      if (saveInFlight) return false;
+      var response = await remoteRequest('/api/book?since=' + encodeURIComponent(bookSession.revision));
+      if (!bookSession.isRemoteGeneration(session) ||
+          bookSession.mode !== 'remote' || !bookSession.remoteConfig) return false;
+      if (bookSession.saving) return false;
       if (response.status === 204) {
-        if (!remoteOnline) updateRemoteConnection(true);
+        if (!bookSession.remoteOnline) updateRemoteConnection(true);
         return false;
       }
       if (response.status === 200 && response.data && response.data.book) {
-        if (Number(response.data.revision) <= lastKnownRevision) return false;
+        if (Number(response.data.revision) <= bookSession.revision) return false;
         applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
         writeRemoteCache(response.data.book, response.data.revision);
         updateRemoteConnection(true);
@@ -5650,14 +3827,14 @@
       return;
     }
     el.storeNote.style.color = '';
-    if (storageMode === 'remote') {
-      el.storeNote.textContent = remoteOnline
+    if (bookSession.mode === 'remote') {
+      el.storeNote.textContent = bookSession.remoteOnline
         ? '与电脑共用 · 已连接'
         : '与电脑共用 · 未连接，暂不能保存';
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划实时保存在电脑上；电脑关机、离开同一 Wi-Fi 或个人热点或断开连接时不能写入。';
       }
-    } else if (storageMode === 'desktop') {
+    } else if (bookSession.mode === 'desktop') {
       var sharing = !!(shareUiState && shareUiState.running);
       el.storeNote.textContent = sharing
         ? '手机共用已开启 · 账本只在这台电脑'
@@ -5680,7 +3857,7 @@
     }
     if (el.btnShare) {
       el.btnShare.hidden = !(desktopBridge || nativePlugins());
-      el.btnShare.textContent = (storageMode === 'remote' || nativePlugins()) ? '电脑共用' : '手机共用';
+      el.btnShare.textContent = (bookSession.mode === 'remote' || nativePlugins()) ? '电脑共用' : '手机共用';
     }
   }
 
@@ -5805,6 +3982,7 @@
   }
 
   function renderMobileShare() {
+    var config = bookSession.remoteConfig;
     if (pendingPairing) {
       var report = pendingPairing.report;
       var body = '<p class="share-intro">已连上 ' + escapeHTML(pendingPairing.config.serverName || '电脑小账本') +
@@ -5833,12 +4011,12 @@
       return;
     }
 
-    if (remoteConfig && mobileAddressEditing) {
+    if (config && mobileAddressEditing) {
       var editBody = '<p class="share-intro">热点重新开启后，电脑地址可能变化。这里只更新连接位置，不会断开原配对或合并手机缓存。</p>' +
         (syncStartupMessage ? '<p class="share-status is-off">' + escapeHTML(syncStartupMessage) + '</p>' : '') +
         '<div class="share-fields">' +
           '<label class="share-field"><span>新的电脑地址</span><input id="shareAddress" inputmode="url" autocomplete="off" value="' +
-            escapeHTML(mobileAddressDraft || remoteConfig.url) + '" placeholder="例如 http://192.168.137.1:47831"></label>' +
+            escapeHTML(mobileAddressDraft || config.url) + '" placeholder="例如 http://192.168.137.1:47831"></label>' +
         '</div>' +
         '<p class="share-hint">请填写电脑端当前显示的推荐地址。更新成功后会读取电脑最新账本；失败时原连接保持不变。</p>';
       setShareModalContent('电脑共用 · 更改地址', editBody, [
@@ -5853,15 +4031,15 @@
       return;
     }
 
-    if (remoteConfig) {
-      var body = '<span class="share-status ' + (remoteOnline ? 'is-on' : 'is-off') + '">' +
-        (remoteOnline ? '已连接 ' : '未连接 ') + escapeHTML(remoteConfig.serverName || '电脑小账本') +
-        ' · <code>' + escapeHTML(remoteConfig.url) + '</code></span>' +
+    if (config) {
+      var body = '<span class="share-status ' + (bookSession.remoteOnline ? 'is-on' : 'is-off') + '">' +
+        (bookSession.remoteOnline ? '已连接 ' : '未连接 ') + escapeHTML(config.serverName || '电脑小账本') +
+        ' · <code>' + escapeHTML(config.url) + '</code></span>' +
         (syncStartupMessage ? '<p class="share-status is-off">' + escapeHTML(syncStartupMessage) + '</p>' : '') +
         '<p class="share-hint">连接期间手机只读写电脑上的同一份账本，不会在本机另存一份新的记账数据。</p>';
       setShareModalContent('电脑共用', body, [
         {
-          label: pairingBusy ? '正在重新连接…' : (remoteOnline ? '刷新状态' : '重新连接'),
+          label: pairingBusy ? '正在重新连接…' : (bookSession.remoteOnline ? '刷新状态' : '重新连接'),
           disabled: pairingBusy,
           onClick: retryComputerConnection
         },
@@ -5920,7 +4098,7 @@
   }
 
   async function refreshDesktopShareOnFocus() {
-    if (desktopShareRefreshing || pairingBusy || storageMode !== 'desktop' ||
+    if (desktopShareRefreshing || pairingBusy || bookSession.mode !== 'desktop' ||
         !el.shareModal || el.shareModal.hidden) return;
     desktopShareRefreshing = true;
     try {
@@ -5928,7 +4106,7 @@
     } finally {
       desktopShareRefreshing = false;
     }
-    if (!el.shareModal.hidden && storageMode === 'desktop') renderDesktopShare();
+    if (!el.shareModal.hidden && bookSession.mode === 'desktop') renderDesktopShare();
   }
 
   async function enableDesktopShare() {
@@ -5994,34 +4172,12 @@
   }
 
   function buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans) {
-    var remoteEntryIds = indexRecords(remoteBook && remoteBook.entries);
-    var remotePlanIds = indexRecords(remoteBook && remoteBook.plans);
-    var deletedEntryIds = indexIds(deletedEntries);
-    var deletedPlanIds = indexIds(deletedPlans);
-    var entries = [];
-    var plans = [];
-    var duplicates = 0;
-    var deleted = 0;
-    (Array.isArray(localBook && localBook.entries) ? localBook.entries : []).forEach(function (entry) {
-      if (remoteEntryIds[String(entry.id)]) duplicates++;
-      else if (deletedEntryIds[String(entry.id)]) deleted++;
-      else entries.push(entry);
-    });
-    (Array.isArray(localBook && localBook.plans) ? localBook.plans : []).forEach(function (plan) {
-      if (remotePlanIds[String(plan.id)]) duplicates++;
-      else if (deletedPlanIds[String(plan.id)]) deleted++;
-      else plans.push(plan);
-    });
-    return {
-      entries: entries,
-      plans: plans,
-      report: { entries: entries.length, plans: plans.length, duplicates: duplicates, deleted: deleted }
-    };
+    return rules.buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans);
   }
 
   async function beginComputerPairing() {
     if (pairingBusy) return;
-    if (saveInFlight) {
+    if (bookSession.saving) {
       syncStartupMessage = '正在保存上一笔，请稍后再连接电脑';
       renderMobileShare();
       return;
@@ -6098,7 +4254,7 @@
 
   async function finishComputerPairing(mergeLocal) {
     if (!pendingPairing || pairingBusy) return;
-    if (saveInFlight) {
+    if (bookSession.saving) {
       toast('正在保存上一笔，请稍后再连接电脑', 'warn');
       return;
     }
@@ -6158,10 +4314,8 @@
       }
       if (session !== shareSession) { pairingBusy = false; return; }
       persistRemoteConfig(config);
-      remoteConfig = config;
-      storageMode = 'remote';
-      remoteOnline = true;
-      applyLoadedBook(book, revision, JSON.stringify(book));
+      bookSession.connectRemote(config, book, revision, JSON.stringify(book));
+      applyLoadedBook(book, revision, JSON.stringify(book), true);
       writeRemoteCache(book, revision);
       startRemotePolling();
       pendingPairing = null;
@@ -6179,9 +4333,9 @@
   }
 
   function beginComputerAddressEdit() {
-    if (!remoteConfig || pairingBusy) return;
+    if (!bookSession.remoteConfig || pairingBusy) return;
     mobileAddressEditing = true;
-    mobileAddressDraft = remoteConfig.url;
+    mobileAddressDraft = bookSession.remoteConfig.url;
     syncStartupMessage = '';
     renderMobileShare();
     var input = $('#shareAddress', el.shareModal);
@@ -6199,8 +4353,8 @@
   }
 
   async function updateComputerAddress() {
-    if (!remoteConfig || pairingBusy) return;
-    if (saveInFlight) {
+    if (!bookSession.remoteConfig || pairingBusy) return;
+    if (bookSession.saving) {
       syncStartupMessage = '正在保存上一笔，请稍候再更新地址';
       renderMobileShare();
       return;
@@ -6215,8 +4369,9 @@
     }
     mobileAddressDraft = normalized.url;
     pairingBusy = true;
-    var session = ++remoteSession;
+    var session = bookSession.beginRemoteGeneration();
     var shareRef = shareSession;
+    var currentConfig = bookSession.remoteConfig;
     syncStartupMessage = '正在连接新地址…';
     renderMobileShare();
     try {
@@ -6228,22 +4383,22 @@
           helloResponse.data.app !== '小账本' || !helloResponse.data.serverId) {
         throw new Error('新地址不是小账本电脑端，请核对电脑端推荐地址');
       }
-      if (String(helloResponse.data.serverId) !== String(remoteConfig.serverId)) {
+      if (String(helloResponse.data.serverId) !== String(currentConfig.serverId)) {
         throw new Error('这不是原来连接的电脑，请断开后重新连接');
       }
       var candidateConfig = {
         url: normalized.url,
-        token: remoteConfig.token,
-        serverId: remoteConfig.serverId,
-        serverName: helloResponse.data.serverName || remoteConfig.serverName || '电脑小账本'
+        token: currentConfig.token,
+        serverId: currentConfig.serverId,
+        serverName: helloResponse.data.serverName || currentConfig.serverName || '电脑小账本'
       };
       var response = await remoteRequest('/api/book?since=0', 'GET', undefined, candidateConfig);
-      if (session !== remoteSession || shareRef !== shareSession ||
-          storageMode !== 'remote' || !remoteConfig) {
+      if (!bookSession.isRemoteGeneration(session) || shareRef !== shareSession ||
+          bookSession.mode !== 'remote' || !bookSession.remoteConfig) {
         pairingBusy = false;
         return;
       }
-      if (saveInFlight) {
+      if (bookSession.saving) {
         pairingBusy = false;
         syncStartupMessage = '正在保存上一笔，请稍候再更新地址';
         renderMobileShare();
@@ -6257,11 +4412,11 @@
           ? response.data.message
           : '电脑没有返回最新账本');
       }
-      remoteConfig = candidateConfig;
       persistRemoteConfig(candidateConfig);
+      bookSession.setRemoteConfig(candidateConfig);
       applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
       writeRemoteCache(response.data.book, response.data.revision);
-      remoteOnline = true;
+      bookSession.setRemoteOnline(true);
       syncStartupMessage = '';
       mobileAddressEditing = false;
       mobileAddressDraft = '';
@@ -6281,24 +4436,24 @@
   }
 
   async function retryComputerConnection() {
-    if (!remoteConfig || pairingBusy) return;
-    if (saveInFlight) {
+    if (!bookSession.remoteConfig || pairingBusy) return;
+    if (bookSession.saving) {
       toast('正在保存上一笔，请稍候再刷新连接', 'warn');
       return;
     }
-    var session = ++remoteSession;
+    var session = bookSession.beginRemoteGeneration();
     var shareRef = shareSession;
     pairingBusy = true;
     syncStartupMessage = '正在重新连接…';
     renderMobileShare();
     try {
       var response = await remoteRequest('/api/book?since=0');
-      if (session !== remoteSession || shareRef !== shareSession ||
-          storageMode !== 'remote' || !remoteConfig) {
+      if (!bookSession.isRemoteGeneration(session) || shareRef !== shareSession ||
+          bookSession.mode !== 'remote' || !bookSession.remoteConfig) {
         pairingBusy = false;
         return;
       }
-      if (saveInFlight) {
+      if (bookSession.saving) {
         pairingBusy = false;
         syncStartupMessage = '正在保存上一笔，请稍候再刷新连接';
         renderMobileShare();
@@ -6314,7 +4469,7 @@
       }
       applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
       writeRemoteCache(response.data.book, response.data.revision);
-      remoteOnline = true;
+      bookSession.setRemoteOnline(true);
       syncStartupMessage = '';
       pairingBusy = false;
       startRemotePolling();
@@ -6323,9 +4478,9 @@
       renderMobileShare();
       toast('已重新连接电脑');
     } catch (error) {
-      if (session !== remoteSession) return;
+      if (!bookSession.isRemoteGeneration(session)) return;
       pairingBusy = false;
-      remoteOnline = false;
+      bookSession.setRemoteOnline(false);
       syncStartupMessage = error && error.message ? error.message : '无法连接电脑';
       updateSyncNotes();
       renderMobileShare();
@@ -6333,7 +4488,7 @@
   }
 
   async function disconnectComputer() {
-    if (saveInFlight) {
+    if (bookSession.saving) {
       toast('正在保存上一笔，请稍候再断开', 'warn');
       return;
     }
@@ -6343,12 +4498,9 @@
       okText: '断开连接'
     });
     if (!ok) return;
-    remoteSession++;
     persistRemoteConfig(null);
     clearRemoteCache();
-    remoteConfig = null;
-    storageMode = 'local';
-    remoteOnline = true;
+    bookSession.disconnectRemote();
     stopRemotePolling();
     loadLocalBook();
     pendingPairing = null;
@@ -6365,7 +4517,7 @@
     mobileAddressEditing = false;
     mobileAddressDraft = '';
     el.shareModal.hidden = false;
-    if (storageMode === 'desktop') {
+    if (bookSession.mode === 'desktop') {
       renderDesktopShare();
       await refreshDesktopShareState();
       renderDesktopShare();
@@ -6395,7 +4547,7 @@
     window.addEventListener('focus', function () {
       refreshDesktopShareOnFocus().catch(function () {});
     });
-    if (storageMode === 'desktop') refreshDesktopShareState().catch(function () {});
+    if (bookSession.mode === 'desktop') refreshDesktopShareState().catch(function () {});
     updateSyncNotes();
   }
 
@@ -6871,9 +5023,9 @@
   }
 
   function handleNativeBack() {
-    if (datePicker.isOpen) { closeDatePicker(true); return; }
-    if (timePicker.isOpen) { closeTimePop(true); return; }
-    if (categoryPicker.isOpen) { closeCategoryPop(true); return; }
+    if (isDatePickerOpen()) { closeDatePicker(true); return; }
+    if (isTimePickerOpen()) { closeTimePop(true); return; }
+    if (isCategoryPickerOpen()) { closeCategoryPop(true); return; }
     if (el.themePop && !el.themePop.hidden) { closeThemePop(); return; }
     if (el.settingsPop && !el.settingsPop.hidden) { closeSettingsPop(true); return; }
     if (actionConfirmResolve) { closeActionConfirm(false); return; }
@@ -6962,14 +5114,14 @@
     watchDayRollover();
 
     if (el.entryAmount) el.entryAmount.focus();
-    if (syncStartupMessage && storageMode === 'remote') {
+    if (syncStartupMessage && bookSession.mode === 'remote') {
       toast(syncStartupMessage, 'warn');
     }
 
     // 存储不可用时提示（隐私模式等）
     try {
-      localStorage.setItem('__t', '1');
-      localStorage.removeItem('__t');
+      browserStorage.setItem('__t', '1');
+      browserStorage.removeItem('__t');
     } catch (e) {
       el.storeNote.textContent = '当前浏览器不允许本地存储，刷新后数据会丢失';
       el.storeNote.style.color = 'var(--danger)';

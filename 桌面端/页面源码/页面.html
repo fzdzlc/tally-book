@@ -9,27 +9,23 @@
 <meta name="description" content="手动记录每日花销并管理日常计划：填写金额、选择分类即可入账，支持筛选统计、每日签到、计划勾选与本地备份。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230071ec'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="资源/样式.css">
+<script src="资源/模块/主题偏好.js"></script>
 <script>
 /* 主题预置：在首屏绘制前套用已保存的主题，避免刷新时闪一下默认色。
-   逻辑与 app.js 里的 theme 模块保持一致；这里只做"读并落地"，不做颜色推导。 */
+   偏好解析、迁移与根节点应用统一由主题偏好模块负责。 */
 (function () {
-  try {
-    var raw = localStorage.getItem('xiaozhangben.theme.v1');
-    var t = raw ? JSON.parse(raw) : { mode: 'light' };
-    if (!t || !t.mode) t = { mode: 'light' };
-    if (t.mode === 'custom') t = { mode: 'light' };
-    var migrated = false;
-    try { migrated = localStorage.getItem('tally.theme.migration.v2') === '1'; } catch (e) { /* 忽略 */ }
-    if (!migrated && (t.mode === 'auto' || t.mode === 'dark')) t.mode = 'light';
-    var root = document.documentElement;
-    var dark = t.mode === 'dark';
-    if (t.mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) dark = true;
-    if (t.mode) root.setAttribute('data-theme', t.mode);
-    if (dark) root.className += ' is-dark';
-    root.style.colorScheme = dark ? 'dark' : 'light';
-  } catch (e) { /* 存储不可用时按默认浅色 */ }
-  if (window.tallyDesktop && window.tallyDesktop.isDesktop) {
-    document.documentElement.className += ' is-desktop';
+  var root = document.documentElement;
+  var api = window.TallyThemePreference;
+  if (api && typeof api.applyInitial === 'function') {
+    api.applyInitial({
+      window: window,
+      document: document,
+      getStorage: function () { return window.localStorage; }
+    });
+  } else {
+    root.setAttribute('data-theme', 'light');
+    root.style.colorScheme = 'light';
+    if (window.tallyDesktop && window.tallyDesktop.isDesktop) root.classList.add('is-desktop');
   }
 })();
 </script>
@@ -715,6 +711,11 @@
 <noscript><p class="wrap">此页面需要启用 JavaScript 才能使用。</p></noscript>
 
 <script src="../账本核心.js"></script>
+<script src="资源/模块/账本规则.js"></script>
+<script src="资源/模块/存储适配器.js"></script>
+<script src="资源/模块/账本会话.js"></script>
+<script src="资源/模块/主题界面.js"></script>
+<script src="资源/模块/选择器.js"></script>
 <script src="资源/脚本.js"></script>
 <script id="asset-guard">
 /* 资源自检

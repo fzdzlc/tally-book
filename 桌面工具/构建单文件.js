@@ -25,6 +25,69 @@ function escapeForInlineScript(code) {
   return code.replace(/<\/script/gi, '<\\/script');
 }
 
+var SCRIPT_SRC_RE = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+
+function readScriptSource(attributes) {
+  var match = String(attributes || '').match(SCRIPT_SRC_RE);
+  if (!match) return '';
+  return match[1] !== undefined ? match[1] : (match[2] !== undefined ? match[2] : match[3]);
+}
+
+function isExternalScript(ref) {
+  return /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(String(ref || ''));
+}
+
+function resolveLocalScript(ref, sourceDir, projectRoot) {
+  if (!ref) throw new Error('本地脚本 src 不能为空');
+  var root = path.resolve(projectRoot);
+  var filePath = path.resolve(sourceDir, ref);
+  var relative = path.relative(root, filePath);
+  if (!relative || relative === '..' || relative.indexOf('..' + path.sep) === 0 ||
+      path.isAbsolute(relative)) {
+    throw new Error('脚本路径越出项目目录：' + ref);
+  }
+  return {
+    filePath: filePath,
+    relativePath: relative.replace(/\\/g, '/')
+  };
+}
+
+function inlineLocalScripts(pageHtml, sourceDir, projectRoot) {
+  var report = [];
+  var scriptCount = 0;
+  var output = String(pageHtml || '').replace(
+    /<script\b([^>]*)>([\s\S]*?)<\/script>/gi,
+    function (match, attributes) {
+      var ref = readScriptSource(attributes);
+      if (!ref || isExternalScript(ref)) return match;
+      var resolved = resolveLocalScript(ref, sourceDir, projectRoot);
+      var code = fs.readFileSync(resolved.filePath, 'utf8');
+      var cleanAttributes = String(attributes || '')
+        .replace(SCRIPT_SRC_RE, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      scriptCount++;
+      report.push(resolved.relativePath + '  → 内联 <script>');
+      return '<script' + (cleanAttributes ? ' ' + cleanAttributes : '') + '>\n' +
+        '/* ---- ' + resolved.relativePath + ' ---- */\n' +
+        escapeForInlineScript(code) + '\n</script>';
+    }
+  );
+  if (!scriptCount) throw new Error('页面未声明任何本地脚本');
+
+  var uninlined = [];
+  output.replace(/<script\b([^>]*)>[\s\S]*?<\/script>/gi, function (match, attributes) {
+    var ref = readScriptSource(attributes);
+    if (ref && !isExternalScript(ref)) uninlined.push(ref);
+    return match;
+  });
+  if (uninlined.length) {
+    throw new Error('仍有本地脚本未内联：' + uninlined.join('、'));
+  }
+  return { html: output, report: report, count: scriptCount };
+}
+
+function main() {
 var html = read('页面.html');
 var css = read('资源/样式.css');
 var appVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -39,24 +102,10 @@ html = html.replace(linkRe, function () {
   return '<style>\n/* ---- 资源/样式.css ---- */\n' + css + '\n</style>';
 });
 
-// 2) 内联脚本
-var coreJs = fs.readFileSync(path.join(ROOT, '桌面端', '账本核心.js'), 'utf8');
-var coreRe = /<script src="\.\.\/账本核心\.js"><\/script>/;
-if (!coreRe.test(html)) throw new Error('未找到账本核心引用');
-html = html.replace(coreRe, function () {
-  report.push('桌面端/账本核心.js  → 内联 <script>');
-  return '<script>\n/* ---- 桌面端/账本核心.js ---- */\n' + escapeForInlineScript(coreJs) + '\n</script>';
-});
-
-['资源/脚本.js'].forEach(function (file) {
-  var code = read(file);
-  var re = new RegExp('<script src="' + file.replace(/[./]/g, '\\$&') + '"></script>');
-  if (!re.test(html)) throw new Error('未找到脚本引用：' + file);
-  html = html.replace(re, function () {
-    report.push(file + '  → 内联 <script>');
-    return '<script>\n/* ---- ' + file + ' ---- */\n' + escapeForInlineScript(code) + '\n</script>';
-  });
-});
+// 2) 按页面中的声明顺序内联所有本地脚本，页面顺序即唯一模块清单
+var inlined = inlineLocalScripts(html, SRC, ROOT);
+html = inlined.html;
+report = report.concat(inlined.report);
 
 // 3) 移除外链自检脚本（单文件内联后不存在"资源缺失"这一情况）
 var guardRe = /<script id="asset-guard">[\s\S]*?<\/script>\s*/;
@@ -70,7 +119,7 @@ if (guardRe.test(html)) {
 function withHeader(pageHtml, label) {
   return pageHtml.replace('<!DOCTYPE html>',
     '<!DOCTYPE html>\n<!-- ' + label + '：由 桌面工具/构建单文件.js 自动生成，请勿直接编辑。\n' +
-    '     源文件：桌面端/页面源码/页面.html + 桌面端/页面源码/资源/样式.css + 桌面端/页面源码/资源/脚本.js\n' +
+    '     源文件：桌面端/页面源码/页面.html、样式及页面中声明的本地脚本\n' +
     '     重新构建：node 桌面工具/构建单文件.js -->');
 }
 
@@ -145,3 +194,11 @@ report.forEach(function (r) { console.log('  ✓ ' + r); });
 console.log('\n产物：桌面端/页面/' + OUT_NAME + '（' + desktopKB.toFixed(1) + ' KB）');
 console.log('产物：手机端/页面/' + MOBILE_OUT_NAME + '（' + mobileKB.toFixed(1) + ' KB）');
 console.log('外链残留：0 处，桌面端与手机端均可直接加载。');
+}
+
+module.exports = {
+  inlineLocalScripts: inlineLocalScripts,
+  resolveLocalScript: resolveLocalScript
+};
+
+if (require.main === module) main();

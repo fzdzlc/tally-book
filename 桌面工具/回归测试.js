@@ -1,6 +1,7 @@
 'use strict';
 
 var assert = require('assert');
+var EventEmitter = require('events');
 var fs = require('fs');
 var path = require('path');
 var vm = require('vm');
@@ -973,6 +974,58 @@ test('桌面关闭确认界面、设置入口与主进程握手完整', function
   assert.ok(preload.indexOf('getStartupState') !== -1);
   assert.ok(preload.indexOf('setStartupEnabled') !== -1);
   assert.ok(pkg.build.files.indexOf('桌面端/开机启动.js') !== -1, '安装包必须包含开机启动模块');
+});
+
+test('更新退出可放行主窗口关闭且不触发关闭确认', function () {
+  var desktopShellModule = require(path.join(__dirname, '..', '桌面端', '桌面外壳.js'));
+  var windowEvents = Object.create(null);
+  var webContentsEvents = Object.create(null);
+  var closePrevented = false;
+
+  function FakeWindow() {
+    this.webContents = new EventEmitter();
+    this.webContents.isDestroyed = function () { return false; };
+    this.webContents.setWindowOpenHandler = function () {};
+    this.webContents.on = function (name, listener) {
+      webContentsEvents[name] = listener;
+      return this;
+    };
+    this.webContents.send = function () {};
+    this.removeMenu = function () {};
+    this.isDestroyed = function () { return false; };
+    this.isMinimized = function () { return false; };
+    this.isMaximized = function () { return false; };
+    this.isFullScreen = function () { return false; };
+    this.on = function (name, listener) {
+      windowEvents[name] = listener;
+      return this;
+    };
+    this.once = function () {};
+    this.loadFile = function () { return Promise.resolve(); };
+  }
+
+  var shell = desktopShellModule.createDesktopShell({
+    electron: {
+      app: { isPackaged: false },
+      BrowserWindow: FakeWindow,
+      Menu: {},
+      Tray: function () {},
+      nativeImage: {},
+      session: {},
+      dialog: {}
+    },
+    app: { isPackaged: false },
+    pagePath: path.join(__dirname, '..', '桌面端', '页面', '小账本.html'),
+    iconPath: path.join(__dirname, '..', '桌面端', '图标.png'),
+    isSmokeTest: true
+  });
+
+  assert.strictEqual(typeof shell.allowMainWindowClose, 'function');
+  shell.createWindow();
+  webContentsEvents['did-finish-load']();
+  shell.allowMainWindowClose();
+  windowEvents.close({ preventDefault: function () { closePrevented = true; } });
+  assert.strictEqual(closePrevented, false);
 });
 
 test('生成 HTML 中转义记录 ID 且包含导入预览', function () {

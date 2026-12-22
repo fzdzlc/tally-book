@@ -25,7 +25,7 @@ function createDesktopShell(options) {
   var mainWindow = null;
   var tray = null;
   var lastWindowTheme = null;
-  var allowMainWindowClose = false;
+  var allowMainWindowCloseRequested = false;
   var closeRequestPending = false;
   var mainWindowRendererReady = false;
   var rendererRecoveryOpen = false;
@@ -130,7 +130,7 @@ function createDesktopShell(options) {
   }
 
   function allowMainWindowClose() {
-    allowMainWindowClose = true;
+    allowMainWindowCloseRequested = true;
   }
 
   function createTray() {
@@ -148,7 +148,7 @@ function createDesktopShell(options) {
       {
         label: '退出小账本',
         click: function () {
-          allowMainWindowClose = true;
+          allowMainWindowCloseRequested = true;
           app.quit();
         }
       }
@@ -172,7 +172,7 @@ function createDesktopShell(options) {
       smokeCloseRequested = true;
       return;
     }
-    allowMainWindowClose = true;
+    allowMainWindowCloseRequested = true;
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
   }
 
@@ -259,7 +259,7 @@ function createDesktopShell(options) {
         if (result.response === 0 && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.reload();
         } else {
-          allowMainWindowClose = true;
+          allowMainWindowCloseRequested = true;
           app.quit();
         }
       }).catch(function () {
@@ -282,7 +282,7 @@ function createDesktopShell(options) {
         if (result.response === 1 && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.reload();
         } else if (result.response === 2) {
-          allowMainWindowClose = true;
+          allowMainWindowCloseRequested = true;
           app.quit();
         }
       }).catch(function () {
@@ -295,14 +295,14 @@ function createDesktopShell(options) {
       notifyWindowState();
     });
     mainWindow.on('close', function (event) {
-      if (allowMainWindowClose || !mainWindowRendererReady) return;
+      if (allowMainWindowCloseRequested || !mainWindowRendererReady) return;
       event.preventDefault();
       if (closeRequestPending) return;
       closeRequestPending = true;
       mainWindow.webContents.send('desktop:close-requested');
     });
     mainWindow.on('query-session-end', function () {
-      allowMainWindowClose = true;
+      allowMainWindowCloseRequested = true;
     });
     mainWindow.on('closed', function () {
       mainWindow = null;

@@ -103,6 +103,7 @@ function createAudioStats() {
 
 function boot(raw, options) {
   var values = {};
+  var timers = [];
   if (raw !== undefined) values[STORE_KEY] = raw;
   var audio = options && options.audio ? createAudioStats() : null;
   var storage = {
@@ -118,7 +119,10 @@ function boot(raw, options) {
       addEventListener: function () {},
       AudioContext: audio ? audio.AudioContext : undefined
     },
-    setTimeout: function () {},
+    setTimeout: function (fn) {
+      timers.push(fn);
+      return timers.length;
+    },
     clearTimeout: function () {},
     setInterval: function () {},
     Date: Date,
@@ -137,7 +141,9 @@ function boot(raw, options) {
   vm.runInContext(pickerSource, context);
   vm.runInContext(source, context);
   context.__test.load();
-  return { api: context.__test, values: values, audio: audio };
+  return { api: context.__test, values: values, audio: audio, flushTimers: function () {
+    for (var guard = 0; guard < 100 && timers.length; guard++) timers.shift()();
+  } };
 }
 
 function validEntry(id, amount) {
@@ -731,6 +737,7 @@ test('仅成功完成计划时播放音效，恢复与关闭后不重复', funct
 
   var id = app.api.state.plans[0].id;
   assert.strictEqual(app.api.setPlanDone(id, true), true);
+  app.flushTimers();
   assert.ok(app.audio.started > 0, '完成计划后应创建并启动提示音');
   var afterComplete = app.audio.started;
 

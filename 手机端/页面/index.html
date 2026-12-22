@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.6.9","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.7.0","platform":"android"};</script>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -144,6 +144,10 @@
   /* ---- 动效：iOS sheet 曲线 ---- */
   --ease: cubic-bezier(.32, .72, 0, 1);
   --dur: .2s;
+  --ease-spring: cubic-bezier(.22, 1.36, .36, 1);
+  --dur-fast: .14s;
+  --dur-mid: .28s;
+  --dur-celebrate: .62s;
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC",
           "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Source Han Sans SC", sans-serif;
@@ -306,6 +310,405 @@ html.is-dark .scn-aura-warm { fill: color-mix(in srgb, var(--warn) 5%, transpare
 
 @media (hover: none), (pointer: coarse) {
   .spotlight { display: none; }
+}
+
+/* ---------- 精致流光：动效层 ---------- */
+html.fx-enabled .hero {
+  transform: perspective(900px) rotateX(var(--fx-rx, 0deg)) rotateY(var(--fx-ry, 0deg));
+  transform-style: preserve-3d;
+  transition: transform .38s var(--ease-spring), box-shadow .28s var(--ease);
+  will-change: transform;
+}
+html.fx-enabled .hero.is-tilting {
+  transition-duration: .12s;
+  box-shadow:
+    0 48px 110px -34px color-mix(in srgb, var(--brand) 48%, transparent),
+    0 18px 44px -18px color-mix(in srgb, var(--accent) 62%, transparent),
+    var(--glass-shadow);
+}
+html.fx-enabled .hero::after {
+  background:
+    radial-gradient(circle at var(--fx-glow-x, 50%) var(--fx-glow-y, 30%),
+      color-mix(in srgb, var(--brand) 34%, transparent), transparent 38%),
+    var(--glass-ring);
+  opacity: 1;
+  transition: opacity var(--dur) var(--ease);
+}
+html.fx-enabled .hero::before {
+  animation: fx-rail 4.8s ease-in-out infinite alternate;
+}
+html.fx-enabled .scn-aurora-a,
+html.fx-enabled .scn-aurora-b,
+html.fx-enabled .scn-glow {
+  transform-origin: center;
+  animation: fx-aurora-a 16s ease-in-out infinite alternate;
+}
+html.fx-enabled .scn-aurora-b { animation-name: fx-aurora-b; animation-duration: 20s; }
+html.fx-enabled .scn-glow { animation-duration: 24s; }
+html.fx-enabled .card,
+html.fx-enabled .plans-card {
+  transition: transform .34s var(--ease-spring), box-shadow .28s var(--ease),
+    border-color var(--dur) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  html.fx-enabled .stats:hover,
+  html.fx-enabled .plans-card:hover,
+  html.fx-enabled .checkin:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 32px 70px -36px color-mix(in srgb, var(--brand) 30%, transparent),
+      var(--glass-shadow);
+  }
+}
+
+html.fx-enabled,
+html.fx-enabled * {
+  --fx-ripple-color: color-mix(in srgb, currentColor 20%, transparent);
+}
+.fx-ripple-host {
+  position: relative !important;
+  overflow: hidden !important;
+  isolation: isolate;
+}
+.fx-ripple {
+  position: absolute;
+  z-index: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle,
+    color-mix(in srgb, #ffffff 58%, transparent) 0 18%,
+    color-mix(in srgb, var(--brand) 20%, transparent) 44%,
+    transparent 72%);
+  opacity: 0;
+  transform: scale(.08);
+  animation: fx-ripple .52s var(--ease) forwards;
+}
+.fx-ripple.is-releasing { animation: fx-ripple-release .36s var(--ease) forwards; }
+html.fx-enabled .btn-primary > *,
+html.fx-enabled .tab-item > *,
+html.fx-enabled .chip > *,
+html.fx-enabled .cat-chip > *,
+html.fx-enabled .cat-pick > *,
+html.fx-enabled .progress-add-btn > *,
+html.fx-enabled .confirm-btn > *,
+html.fx-enabled .row-open > * {
+  position: relative;
+  z-index: 1;
+}
+.btn-primary .fx-ripple {
+  background: radial-gradient(circle, rgba(255, 255, 255, .68) 0 20%, rgba(255, 255, 255, .16) 48%, transparent 72%);
+}
+.icon-btn:not(.fx-ripple-host):active,
+.btn:not(.fx-ripple-host):active {
+  transform: scale(.965);
+}
+.plan-check input:active { transform: scale(.9); }
+.plan-check input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.plan-delete:focus-visible,
+.progress-delete:focus-visible {
+  opacity: 1;
+}
+
+html.fx-enabled .btn-primary,
+html.fx-enabled .tab-item,
+html.fx-enabled .chip,
+html.fx-enabled .cat-chip,
+html.fx-enabled .cat-pick,
+html.fx-enabled .progress-add-btn,
+html.fx-enabled .confirm-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+html.fx-enabled .btn-primary,
+html.fx-enabled .chip,
+html.fx-enabled .cat-chip,
+html.fx-enabled .cat-pick,
+html.fx-enabled .progress-add-btn,
+html.fx-enabled .confirm-btn {
+  transform: translateZ(0);
+}
+html.fx-enabled .btn-primary:active,
+html.fx-enabled .chip:active,
+html.fx-enabled .cat-chip:active,
+html.fx-enabled .cat-pick:active,
+html.fx-enabled .progress-add-btn:active,
+html.fx-enabled .confirm-btn:active {
+  transform: scale(.975);
+}
+.btn-primary::after,
+.chip[aria-pressed="true"]::after,
+.cat-chip[aria-pressed="true"]::after,
+.btn[data-sound-preset][aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -35% auto -35% -55%;
+  width: 42%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .62), transparent);
+  transform: skewX(-18deg);
+  opacity: 0;
+}
+.fx-sheen::after {
+  animation: fx-sheen .58s var(--ease) forwards;
+}
+.tab-item.is-active::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 10px;
+  right: 10px;
+  z-index: -1;
+  border-radius: var(--r-pill);
+  background:
+    linear-gradient(110deg, transparent 18%, rgba(255, 255, 255, .44) 42%, transparent 66%),
+    color-mix(in srgb, var(--brand) 12%, transparent);
+  background-size: 220% 100%, auto;
+  animation: fx-tab-flow 3.8s ease-in-out infinite;
+}
+
+.fx-number-pop { animation: fx-number-pop .36s var(--ease-spring); }
+.hero-chip { transition: transform var(--dur) var(--ease-spring); }
+.hero:hover .hero-chip { transform: translateY(-1px) scale(1.025); }
+.hero-amount, .hero-metrics, .hero-chip, .hero-delta {
+  transition: transform .38s var(--ease-spring), text-shadow .3s var(--ease);
+}
+html.fx-enabled .hero.is-tilting .hero-amount {
+  transform: translateZ(38px) scale(1.025);
+  text-shadow: 0 16px 36px color-mix(in srgb, var(--brand) 38%, transparent);
+}
+html.fx-enabled .hero.is-tilting .hero-metrics,
+html.fx-enabled .hero.is-tilting .hero-chip,
+html.fx-enabled .hero.is-tilting .hero-delta {
+  transform: translateZ(22px);
+}
+
+/* 数据图形只对真实重绘做柔和展开，避免加载态与整屏晃动 */
+.seg { animation: fx-chart-in .5s var(--ease) both; }
+.bar i { transform-origin: center bottom; animation: fx-bar-in .54s var(--ease-spring) both; }
+.fx-tab-pulse .tab-icon { animation: fx-icon-pop .42s var(--ease-spring); }
+
+.fx-jelly { animation: fx-jelly .68s var(--ease-spring) both; }
+.fx-meter-pop { animation: fx-meter-pop .42s var(--ease-spring) both; }
+.fx-burst-host { position: relative !important; overflow: visible !important; }
+.fx-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  z-index: 8;
+  pointer-events: none;
+}
+.fx-burst i {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--brand) 65%, transparent);
+  opacity: 0;
+  animation: fx-burst .66s var(--ease) var(--fx-delay, 0ms) forwards;
+}
+.fx-burst i:nth-child(3n) { background: var(--accent); }
+.fx-burst i:nth-child(3n + 1) { width: 5px; height: 5px; }
+.fx-burst i:nth-child(2n) { width: 4px; height: 4px; }
+
+.modal.fx-entering { animation: fx-backdrop-in .2s var(--ease) both; }
+.modal.fx-entering .modal-card { animation: fx-modal-in .3s var(--ease-spring) both; }
+.modal.fx-entering.fx-enter-confirm .modal-card { animation-name: alertIn; }
+.modal.fx-entering.fx-enter-mobile .modal-card { animation-name: sheetIn; }
+.fx-exit-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+  overflow: hidden;
+}
+.fx-exit-layer .fx-exit-card {
+  position: relative;
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: 0;
+  background: var(--glass-pop-bg);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
+  animation: fx-modal-out .16s var(--ease) both;
+}
+.fx-exit-layer .fx-exit-card.fx-exit-modal {
+  animation-name: fx-modal-out;
+}
+.fx-exit-layer .fx-exit-card.fx-exit-mobile {
+  align-self: end;
+  justify-self: stretch;
+  width: 100%;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  border-bottom: none;
+  animation-name: fx-sheet-out;
+}
+.fx-exit-layer .fx-exit-card.fx-exit-confirm {
+  width: min(340px, calc(100vw - 36px));
+  max-width: 340px;
+  border-radius: var(--r-xl);
+  border-bottom: 1px solid var(--glass-edge);
+  padding-bottom: 0;
+  animation-name: fx-alert-out;
+}
+.fx-exit-layer .fx-exit-pop {
+  animation-name: fx-pop-out;
+}
+.fx-exit-layer .fx-exit-settings {
+  animation-name: fx-settings-out;
+}
+.fx-exit-layer .fx-exit-date,
+.fx-exit-layer .fx-exit-select,
+.fx-exit-layer .fx-exit-time {
+  animation-name: fx-pop-out;
+}
+.fx-exit-layer.fx-exit-solid .fx-exit-card {
+  background: var(--panel-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.fx-exit-layer:has(.fx-exit-mobile) {
+  place-items: end stretch;
+  padding: 0;
+}
+.fx-number-roll {
+  position: fixed;
+  z-index: 85;
+  display: flex;
+  align-items: center;
+  justify-content: inherit;
+  pointer-events: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  animation: fx-number-overlay .26s var(--ease) both;
+  will-change: transform, opacity;
+}
+.fx-number-source { color: transparent !important; }
+.fx-number-source * { color: transparent !important; }
+.toast { animation: fx-toast-in .34s var(--ease-spring) both; }
+.toast + .toast { margin-top: -2px; }
+
+@keyframes fx-aurora-a {
+  0% { transform: translate3d(-3%, -2%, 0) scale(1); }
+  50% { transform: translate3d(4%, 3%, 0) scale(1.06); }
+  100% { transform: translate3d(-1%, 5%, 0) scale(1.02); }
+}
+@keyframes fx-aurora-b {
+  0% { transform: rotate(-12deg) translate3d(2%, -2%, 0) scale(1); }
+  50% { transform: rotate(-8deg) translate3d(-4%, 4%, 0) scale(1.08); }
+  100% { transform: rotate(-15deg) translate3d(3%, 2%, 0) scale(1.02); }
+}
+@keyframes fx-rail {
+  0% { transform: scaleY(.72); opacity: .64; }
+  100% { transform: scaleY(1); opacity: 1; }
+}
+@keyframes fx-ripple {
+  0% { opacity: .9; transform: scale(.06); }
+  62% { opacity: .42; }
+  100% { opacity: 0; transform: scale(1); }
+}
+@keyframes fx-ripple-release {
+  from { opacity: .44; transform: scale(.7); }
+  to { opacity: 0; transform: scale(1); }
+}
+@keyframes fx-sheen {
+  0% { left: -55%; opacity: 0; }
+  18% { opacity: .9; }
+  100% { left: 118%; opacity: 0; }
+}
+@keyframes fx-tab-flow {
+  0%, 100% { background-position: 130% 0, 0 0; }
+  50% { background-position: -55% 0, 0 0; }
+}
+@keyframes fx-icon-pop {
+  0% { transform: scale(.86) rotate(-5deg); }
+  60% { transform: scale(1.12) rotate(2deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes fx-number-pop {
+  0% { transform: translateY(3px) scale(.94); opacity: .65; }
+  65% { transform: translateY(-1px) scale(1.04); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes fx-chart-in {
+  from { opacity: 0; stroke-dashoffset: 120; }
+  to { opacity: 1; }
+}
+@keyframes fx-bar-in {
+  from { transform: scaleY(.08); opacity: .25; }
+  to { transform: scaleY(1); opacity: inherit; }
+}
+@keyframes fx-jelly {
+  0% { transform: scale(.97); }
+  36% { transform: scale(1.055, .96); }
+  63% { transform: scale(.978, 1.035); }
+  82% { transform: scale(1.012, .994); }
+  100% { transform: none; }
+}
+@keyframes fx-row-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(.985); }
+  75% { transform: scale(1.012); }
+  100% { transform: none; }
+}
+@keyframes fx-meter-pop {
+  0% { transform: scale(1); }
+  42% { transform: scale(1.13); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 20%, transparent); }
+  72% { transform: scale(.97); }
+  100% { transform: scale(1); }
+}
+@keyframes fx-burst {
+  0% { opacity: 1; transform: translate(0, 0) scale(.35); }
+  32% { opacity: 1; transform: translate(calc(var(--fx-x) * .48), calc(var(--fx-y) * .48)) scale(1.35); }
+  72% { opacity: .9; }
+  100% { opacity: 0; transform: translate(var(--fx-x), var(--fx-y)) scale(.16); }
+}
+@keyframes fx-backdrop-in {
+  from { background-color: transparent; backdrop-filter: blur(0); }
+}
+@keyframes fx-modal-in {
+  from { opacity: 0; transform: translateY(26px) scale(.89) rotateX(5deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fx-backdrop-out {
+  to { opacity: 0; }
+}
+@keyframes fx-modal-out {
+  to { opacity: 0; transform: translateY(22px) scale(.91) rotateX(3deg); }
+}
+@keyframes fx-sheet-out {
+  to { opacity: 0; transform: translateY(96px) scale(.97); }
+}
+@keyframes fx-alert-out {
+  to { opacity: 0; transform: scale(.86) rotate(-2deg); }
+}
+@keyframes fx-pop-out {
+  to { opacity: 0; transform: translateY(5px) scale(.97); }
+}
+@keyframes fx-settings-out {
+  to { opacity: 0; transform: translateY(8px) scale(.97); }
+}
+@keyframes fx-toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fx-number-overlay {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 body {
@@ -3548,6 +3951,7 @@ html.is-dark .field select { color-scheme: dark; }
     width: 100%;
     min-width: 0;
   }
+  .records { margin-bottom: 24px; }
   .range-row::-webkit-scrollbar, .cat-row::-webkit-scrollbar { display: none; }
   .range-row, .cat-row {
     -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
@@ -3614,8 +4018,14 @@ html.is-dark .field select { color-scheme: dark; }
     animation: alertIn .24s var(--ease);
   }
   .confirm-modal .modal-card::before { display: none; }
-  .tab-item { min-width: 0; flex: 1 1 0; height: 52px; padding: 0 18px; }
-  .tabbar { width: min(420px, calc(100vw - 28px)); }
+  .tab-item { min-width: 0; flex: 1 1 0; height: 48px; padding: 0 16px; }
+  .tabbar {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: min(420px, calc(100vw - 28px));
+    box-shadow:
+      0 16px 36px -24px rgba(28, 28, 40, .44),
+      inset 0 1px 0 var(--glass-sheen);
+  }
   .app-version { display: none; }
 }
 @keyframes sheetIn {
@@ -3670,6 +4080,25 @@ html.is-dark .field select { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   .spotlight { display: none; }
+  html.fx-enabled .hero,
+  html.fx-enabled .hero.is-tilting {
+    transform: none !important;
+  }
+  html.fx-enabled .hero::before,
+  html.fx-enabled .scn-aurora-a,
+  html.fx-enabled .scn-aurora-b,
+  html.fx-enabled .scn-glow,
+  .tab-item.is-active::after,
+  .seg,
+  .bar i {
+    animation: none !important;
+  }
+  .fx-number-roll,
+  .fx-burst,
+  .fx-ripple,
+  .fx-exit-layer {
+    display: none !important;
+  }
 }
 
 /* ---------- 大屏自适应：1440 / 1920 / 2400 三档 ---------- */
@@ -6735,6 +7164,12 @@ html.is-dark .field select { color-scheme: dark; }
     var closeSettingsPop = typeof settings.closeSettingsPop === 'function'
       ? settings.closeSettingsPop
       : function () {};
+    var dismissOverlay = typeof settings.dismissOverlay === 'function'
+      ? settings.dismissOverlay
+      : function () {};
+    var cancelOverlay = typeof settings.cancelOverlay === 'function'
+      ? settings.cancelOverlay
+      : function () {};
     var getStorage = typeof settings.getStorage === 'function'
       ? settings.getStorage
       : function () { return null; };
@@ -6836,6 +7271,7 @@ html.is-dark .field select { color-scheme: dark; }
     function openThemePop() {
       if (!elements.themePop) return;
       closeSettingsPop(false);
+      cancelOverlay(elements.themePop);
       elements.themePop.hidden = false;
       if (elements.btnTheme) elements.btnTheme.setAttribute('aria-expanded', 'true');
       var active = queryOne(elements.themePop, '.theme-mode[aria-checked="true"]');
@@ -6844,6 +7280,7 @@ html.is-dark .field select { color-scheme: dark; }
 
     function closeThemePop() {
       if (!elements.themePop || elements.themePop.hidden) return;
+      dismissOverlay(elements.themePop);
       elements.themePop.hidden = true;
       if (elements.btnTheme) elements.btnTheme.setAttribute('aria-expanded', 'false');
     }
@@ -6999,6 +7436,12 @@ html.is-dark .field select { color-scheme: dark; }
     var escapeHTML = typeof settings.escapeHTML === 'function'
       ? settings.escapeHTML
       : function (value) { return String(value == null ? '' : value); };
+    var dismissOverlay = typeof settings.dismissOverlay === 'function'
+      ? settings.dismissOverlay
+      : function () {};
+    var cancelOverlay = typeof settings.cancelOverlay === 'function'
+      ? settings.cancelOverlay
+      : function () {};
     var createEvent = typeof settings.createEvent === 'function'
       ? settings.createEvent
       : function (type, init) { return new win.Event(type, init); };
@@ -7182,6 +7625,7 @@ html.is-dark .field select { color-scheme: dark; }
       closeTimePop(false);
       buildDatePop();
       if (datePicker.isOpen && datePicker.input !== input) closeDatePicker(false);
+      cancelOverlay(datePicker.pop);
 
       var value = input.value;
       var base = isISODate(value) ? fromISO(value) : new Date();
@@ -7205,6 +7649,7 @@ html.is-dark .field select { color-scheme: dark; }
 
       var input = datePicker.input;
       var wrap = datePicker.wrap;
+      dismissOverlay(datePicker.pop);
       datePicker.isOpen = false;
       datePicker.pop.hidden = true;
       datePicker.input = null;
@@ -7469,6 +7914,7 @@ html.is-dark .field select { color-scheme: dark; }
       closeDatePicker(false);
       closeTimePop(false);
       buildCategoryPop();
+      cancelOverlay(categoryPicker.pop);
 
       categoryPicker.trigger = elements.mCategoryTrigger;
       categoryPicker.wrap = elements.mCategoryTrigger.closest('.select-wrap');
@@ -7485,6 +7931,7 @@ html.is-dark .field select { color-scheme: dark; }
       if (!categoryPicker.isOpen || !categoryPicker.pop) return;
 
       var trigger = categoryPicker.trigger;
+      dismissOverlay(categoryPicker.pop);
       categoryPicker.isOpen = false;
       categoryPicker.pop.hidden = true;
       categoryPicker.trigger = null;
@@ -7757,6 +8204,7 @@ html.is-dark .field select { color-scheme: dark; }
       closeDatePicker(false);
       closeCategoryPop(false);
       buildTimePop();
+      cancelOverlay(timePicker.pop);
 
       var parts = parseTimeValue(input.value);
       if (!parts) {
@@ -7785,6 +8233,7 @@ html.is-dark .field select { color-scheme: dark; }
 
       var input = timePicker.input;
       var wrap = timePicker.wrap;
+      dismissOverlay(timePicker.pop);
       timePicker.isOpen = false;
       timePicker.pop.hidden = true;
       timePicker.input = null;
@@ -7981,6 +8430,826 @@ html.is-dark .field select { color-scheme: dark; }
     timeText: timeText
   };
 });
+
+</script>
+<script>
+/* ---- 桌面端/页面源码/资源/模块/动效.js ---- */
+'use strict';
+
+(function (global) {
+  var RIPPLE_SELECTOR = [
+    '.btn',
+    '.tab-item',
+    '.chip',
+    '.cat-chip',
+    '.cat-pick',
+    '.progress-add-btn',
+    '.confirm-btn',
+    '.sound-preset',
+    '.month-step'
+  ].join(',');
+  var TILT_SELECTOR = '.hero';
+  var NUMBER_SELECTOR = [
+    '#heroAmount',
+    '#heroCount',
+    '#heroAvg',
+    '#heroMax',
+    '#statsTotal',
+    '#statsCount',
+    '#checkinStreak',
+    '#ckTotal',
+    '#ckMonth',
+    '#ckBest',
+    '#plansPendingCount',
+    '#plansDoneCount',
+    '#planNavCount',
+    '#pendingGroupCount',
+    '#doneGroupCount'
+  ].join(',');
+  var EXIT_DURATION = 300;
+  var MAX_BURST_DOTS = 12;
+
+  function createMotion(options) {
+    var settings = options || {};
+    var win = settings.window || global;
+    var doc = settings.document;
+    if (!doc || !doc.documentElement) return null;
+
+    var root = doc.documentElement;
+    var motionQuery = typeof win.matchMedia === 'function'
+      ? win.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    var fineQuery = typeof win.matchMedia === 'function'
+      ? win.matchMedia('(hover: hover) and (pointer: fine)')
+      : null;
+    var transparencyQuery = typeof win.matchMedia === 'function'
+      ? win.matchMedia('(prefers-reduced-transparency: reduce)')
+      : null;
+    var animatedNumbers = Object.create(null);
+    var numberNodes = typeof WeakSet === 'function' ? new WeakSet() : null;
+    var observedOverlays = typeof WeakSet === 'function' ? new WeakSet() : null;
+    var listeners = [];
+    var cleanups = [];
+    var observers = [];
+    var exitEntries = Object.create(null);
+    var exitSequence = 0;
+    var tiltState = null;
+    var observed = typeof WeakSet === 'function' ? new WeakSet() : null;
+    var cleanupBound = false;
+    var destroyed = false;
+
+    root.classList.add('fx-enabled');
+    if (motionQuery) root.classList.toggle('fx-motion-ok', !motionQuery.matches);
+    if (transparencyQuery) root.classList.toggle('fx-solid-exits', transparencyQuery.matches);
+    if (fineQuery && typeof fineQuery.addEventListener === 'function') {
+      fineQuery.addEventListener('change', handleMediaChange);
+    } else if (fineQuery && typeof fineQuery.addListener === 'function') {
+      fineQuery.addListener(handleMediaChange);
+    }
+
+    function reduced() {
+      return !!(motionQuery && motionQuery.matches);
+    }
+
+    function pointerFine() {
+      return documentElementPointerFine() && !reduced();
+    }
+
+    function syncTransparency() {
+      if (transparencyQuery) root.classList.toggle('fx-solid-exits', transparencyQuery.matches);
+    }
+
+    function documentElementPointerFine() {
+      if (!fineQuery || !fineQuery.matches) return false;
+      if (typeof win.innerWidth === 'number' && win.innerWidth <= 760) return false;
+      return true;
+    }
+
+    function safeRaf(fn) {
+      if (typeof win.requestAnimationFrame === 'function') return win.requestAnimationFrame(fn);
+      return win.setTimeout(fn, 16);
+    }
+
+    function safeCancel(id) {
+      if (!id) return;
+      if (typeof win.cancelAnimationFrame === 'function') win.cancelAnimationFrame(id);
+      else win.clearTimeout(id);
+    }
+
+    function listen(target, eventName, handler, passive) {
+      if (!target || typeof target.addEventListener !== 'function') return;
+      var options = passive ? { passive: true } : undefined;
+      target.addEventListener(eventName, handler, options);
+      listeners.push({ target: target, eventName: eventName, handler: handler, options: options });
+    }
+
+    function addCleanup(cleanup) {
+      cleanups.push(cleanup);
+    }
+
+    function runCleanups() {
+      cleanups.slice().forEach(function (cleanup) {
+        try { cleanup(); } catch (error) {}
+      });
+      cleanups.length = 0;
+    }
+
+    function removeListeners() {
+      listeners.forEach(function (entry) {
+        try {
+          if (typeof entry.target.removeEventListener === 'function') {
+            entry.target.removeEventListener(entry.eventName, entry.handler, entry.options);
+          }
+        } catch (error) {}
+      });
+      listeners.length = 0;
+    }
+
+    function selectorMatches(target, selector) {
+      if (!target) return null;
+      var node = target;
+      if (typeof node.closest === 'function') {
+        try { return node.closest(selector); }
+        catch (error) { return null; }
+      }
+      return null;
+    }
+
+    function addRipple(event) {
+      if (reduced() || !event || event.defaultPrevented || event.isComposing) return;
+      if (event && event.button !== undefined && event.button !== 0) return;
+      if (event.isPrimary === false) return;
+      var target = selectorMatches(event && event.target, '.row-open');
+      if (!target) target = selectorMatches(event && event.target, RIPPLE_SELECTOR);
+      if (!target || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
+      if (target.classList && (target.classList.contains('danger-text') ||
+          target.classList.contains('update-btn') || target.querySelector('.tab-badge'))) return;
+      if (target.closest && target.closest('.danger-text, .action-confirm-card.is-danger')) return;
+      var selection = typeof win.getSelection === 'function' ? win.getSelection() : null;
+      if (selection && !selection.isCollapsed && String(selection).trim()) return;
+      if (target.__fxRippleCleanup) target.__fxRippleCleanup();
+      var rect;
+      try { rect = target.getBoundingClientRect(); }
+      catch (error) { return; }
+      if (!rect || !rect.width || !rect.height) return;
+
+      var x = typeof event.clientX === 'number' && event.clientX > 0
+        ? event.clientX - rect.left
+        : rect.width / 2;
+      var y = typeof event.clientY === 'number' && event.clientY > 0
+        ? event.clientY - rect.top
+        : rect.height / 2;
+      x = Math.max(0, Math.min(rect.width, x));
+      y = Math.max(0, Math.min(rect.height, y));
+
+      var layer = doc.createElement('span');
+      var size = Math.ceil(Math.max(rect.width, rect.height) * 1.65);
+      layer.className = 'fx-ripple';
+      layer.setAttribute('aria-hidden', 'true');
+      layer.style.width = size + 'px';
+      layer.style.height = size + 'px';
+      layer.style.left = (x - size / 2) + 'px';
+      layer.style.top = (y - size / 2) + 'px';
+      target.classList.add('fx-ripple-host');
+      target.appendChild(layer);
+      var cleaned = false;
+      function remove() {
+        if (cleaned) return;
+        cleaned = true;
+        if (layer.parentNode) layer.parentNode.removeChild(layer);
+        if (!target.querySelector || !target.querySelector('.fx-ripple')) {
+          target.classList.remove('fx-ripple-host');
+        }
+      }
+      var timer = 0;
+      var onRelease = null;
+      function cleanup() {
+        win.clearTimeout(timer);
+        if (onRelease) {
+          try {
+            if (typeof target.removeEventListener === 'function') {
+              target.removeEventListener('pointerup', onRelease, true);
+              target.removeEventListener('pointercancel', onRelease, true);
+            }
+          } catch (error) {}
+        }
+        remove();
+        if (target.__fxRippleCleanup === cleanup) target.__fxRippleCleanup = null;
+        var index = cleanups.indexOf(cleanup);
+        if (index >= 0) cleanups.splice(index, 1);
+      }
+      onRelease = function () {
+        layer.classList.add('is-releasing');
+      timer = win.setTimeout(cleanup, 460);
+      };
+      target.__fxRippleCleanup = cleanup;
+      cleanups.push(cleanup);
+      if (typeof target.addEventListener === 'function') {
+        target.addEventListener('pointerup', onRelease, true);
+        target.addEventListener('pointercancel', onRelease, true);
+      }
+      layer.addEventListener('animationend', cleanup, { once: true });
+      timer = win.setTimeout(onRelease, 420);
+    }
+
+    function pulse(target, className, duration) {
+      if (!target || reduced()) return;
+      if (!target.classList) return;
+      var previous = target.__fxPulse && target.__fxPulse[className];
+      if (previous) previous();
+      target.classList.remove(className);
+      target.classList.add(className);
+      var timer = win.setTimeout(function () {
+        if (target.classList) target.classList.remove(className);
+        if (target.__fxPulse) delete target.__fxPulse[className];
+      }, duration || 720);
+      function cleanup() {
+        win.clearTimeout(timer);
+        if (target.classList) target.classList.remove(className);
+        if (target.__fxPulse) delete target.__fxPulse[className];
+      }
+      if (!target.__fxPulse) target.__fxPulse = Object.create(null);
+      target.__fxPulse[className] = cleanup;
+    }
+
+    function burst(target, count) {
+      if (!target || reduced()) return;
+      var total = Math.max(3, Math.min(MAX_BURST_DOTS, Number(count) || MAX_BURST_DOTS));
+      var host = doc.createElement('span');
+      host.className = 'fx-burst';
+      host.setAttribute('aria-hidden', 'true');
+      for (var i = 0; i < total; i++) {
+        var angle = (Math.PI * 2 * i) / total;
+        var radius = 36 + (i % 3) * 12;
+        var dot = doc.createElement('i');
+        dot.style.setProperty('--fx-x', (Math.cos(angle) * radius).toFixed(1) + 'px');
+        dot.style.setProperty('--fx-y', (Math.sin(angle) * radius).toFixed(1) + 'px');
+        dot.style.setProperty('--fx-delay', ((i % 4) * 18) + 'ms');
+        host.appendChild(dot);
+      }
+      target.classList.add('fx-burst-host');
+      target.appendChild(host);
+      var timer = win.setTimeout(function () {
+        if (host.parentNode) host.parentNode.removeChild(host);
+        target.classList.remove('fx-burst-host');
+      }, 980);
+      addCleanup(function () {
+        win.clearTimeout(timer);
+        if (host.parentNode) host.parentNode.removeChild(host);
+        target.classList.remove('fx-burst-host');
+      });
+    }
+
+    function celebrate(target) {
+      if (!target || reduced()) return;
+      var row = selectorMatches(target, '.plan-item') || target;
+      var anchor = row.querySelector ? row.querySelector('.plan-check') : null;
+      if (!anchor) anchor = selectorMatches(target, '.plan-check')
+        || selectorMatches(target, '.plan-delete');
+      if (anchor) {
+        burst(anchor, MAX_BURST_DOTS);
+        pulse(row || target, 'fx-jelly', 820);
+      }
+    }
+
+    function readNumberText(text) {
+      var source = String(text == null ? '' : text);
+      var match = source.match(/[0-9]+(?:\.[0-9]+)?/);
+      if (!match) return null;
+      return {
+        text: source,
+        value: Number(match[0]),
+        prefix: source.slice(0, match.index),
+        suffix: source.slice(match.index + match[0].length),
+        decimals: match[0].indexOf('.') > 0 ? match[0].split('.')[1].length : 0
+      };
+    }
+
+    function finishNumberNode(node, writeFinal) {
+      if (!node || typeof node.__fxNumberFinish !== 'function') return;
+      node.__fxNumberFinish(writeFinal !== false);
+    }
+
+    function animateNumber(node) {
+      if (!node || reduced() || !animatedNumbers) return;
+      var text = String(node.textContent == null ? '' : node.textContent);
+      var parsedNext = readNumberText(text);
+      if (!parsedNext || !isFinite(parsedNext.value)) return;
+      var nodeState = animatedNumbers[node.__tallyNodeId];
+      if (!nodeState || !nodeState.valid || nodeState.text === text) {
+        if (nodeState) {
+          nodeState.text = text;
+          nodeState.value = parsedNext.value;
+          nodeState.valid = true;
+        }
+        node.__fxNumberValue = parsedNext.value;
+        return;
+      }
+      var from = isFinite(node.__fxNumberValue) ? Number(node.__fxNumberValue) : nodeState.value;
+      var to = parsedNext.value;
+      if (!isFinite(from) || from === to) {
+        nodeState.text = text;
+        nodeState.value = to;
+        nodeState.valid = true;
+        node.__fxNumberValue = to;
+        return;
+      }
+      finishNumberNode(node, true);
+      if (!node.parentNode || doc.hidden) {
+        nodeState.text = text;
+        nodeState.value = to;
+        nodeState.valid = true;
+        node.__fxNumberValue = to;
+        return;
+      }
+
+      var rect;
+      var style;
+      try {
+        rect = node.getBoundingClientRect();
+        style = win.getComputedStyle(node);
+      } catch (error) {
+        nodeState.text = text;
+        nodeState.value = to;
+        node.__fxNumberValue = to;
+        return;
+      }
+      if (!rect || !rect.width || !rect.height || !style) {
+        nodeState.text = text;
+        nodeState.value = to;
+        node.__fxNumberValue = to;
+        return;
+      }
+
+      var overlay = doc.createElement('span');
+      overlay.className = 'fx-number-roll';
+      overlay.setAttribute('aria-hidden', 'true');
+      overlay.style.left = rect.left + 'px';
+      overlay.style.top = rect.top + 'px';
+      overlay.style.width = rect.width + 'px';
+      overlay.style.height = rect.height + 'px';
+      overlay.style.fontFamily = style.fontFamily;
+      overlay.style.fontSize = style.fontSize;
+      overlay.style.fontWeight = style.fontWeight;
+      overlay.style.letterSpacing = style.letterSpacing;
+      overlay.style.lineHeight = style.lineHeight;
+      overlay.style.color = style.color;
+      overlay.textContent = parsedNext.prefix + from.toFixed(parsedNext.decimals) + parsedNext.suffix;
+      node.classList.add('fx-number-source');
+      doc.body.appendChild(overlay);
+
+      var start = null;
+      var duration = Math.min(780, 380 + Math.min(400, Math.abs(to - from) * 2));
+      var frame = 0;
+      var finished = false;
+      node.__fxNumberRunning = true;
+      node.setAttribute('data-fx-number', 'running');
+
+      function finish(writeFinal) {
+        if (finished) return;
+        finished = true;
+        if (frame) safeCancel(frame);
+        frame = 0;
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        node.classList.remove('fx-number-source');
+        node.removeAttribute('data-fx-number');
+        if (writeFinal !== false) node.textContent = text;
+        node.__fxNumberFinish = null;
+        node.__fxNumberRunning = false;
+        node.__fxNumberValue = to;
+        nodeState.text = text;
+        nodeState.value = to;
+        nodeState.valid = true;
+        nodeState.pendingText = '';
+      }
+
+      function step(timestamp) {
+        if (!start) start = timestamp || 0;
+        var progress = Math.min(1, Math.max(0, ((timestamp || 0) - start) / duration));
+        var eased = 1 - Math.pow(1 - progress, 3);
+        var value = from + (to - from) * eased;
+        overlay.textContent = parsedNext.prefix + value.toFixed(parsedNext.decimals) + parsedNext.suffix;
+        overlay.style.transform = 'translateY(' +
+          ((1 - progress) * 7 * Math.sin(progress * Math.PI)).toFixed(2) + 'px)';
+        if (progress < 1) {
+          frame = safeRaf(step);
+        } else {
+          finish(true);
+        }
+      }
+      node.__fxNumberFinish = finish;
+      frame = safeRaf(step);
+      addCleanup(function () { finish(true); });
+    }
+
+    var nextNodeId = 0;
+    function observeNumbers() {
+      if (destroyed) return;
+      var nodes = doc.querySelectorAll(NUMBER_SELECTOR);
+      Array.prototype.slice.call(nodes).forEach(function (node) {
+        if (!node.__tallyNodeId) node.__tallyNodeId = ++nextNodeId;
+        var text = String(node.textContent == null ? '' : node.textContent);
+        var parsed = readNumberText(text);
+        if (!animatedNumbers[node.__tallyNodeId]) {
+          animatedNumbers[node.__tallyNodeId] = {
+            text: text,
+            value: parsed ? parsed.value : 0,
+            valid: !!parsed && !!node.parentNode
+          };
+          node.__fxNumberValue = parsed ? parsed.value : 0;
+        }
+        if (numberNodes && numberNodes.has(node)) return;
+        if (numberNodes) numberNodes.add(node);
+        if (typeof win.MutationObserver !== 'function') return;
+        var observer = new win.MutationObserver(function () {
+          if (destroyed) return;
+          var state = animatedNumbers[node.__tallyNodeId];
+          if (!state) return;
+          var nextText = String(node.textContent == null ? '' : node.textContent);
+          if (node.__fxNumberRunning) {
+            state.pendingText = nextText;
+            return;
+          }
+          var nextParsed = readNumberText(nextText);
+          if (!nextParsed || !isFinite(nextParsed.value)) {
+            state.text = nextText;
+            state.valid = false;
+            node.__fxNumberValue = 0;
+            return;
+          }
+          if (state.valid && state.value !== nextParsed.value) {
+            node.__fxNumberValue = state.value;
+            animateNumber(node);
+            var animState = animatedNumbers[node.__tallyNodeId];
+            animState.text = nextText;
+            animState.value = nextParsed.value;
+            animState.valid = true;
+          } else {
+            state.text = nextText;
+            state.value = nextParsed.value;
+            state.valid = true;
+            node.__fxNumberValue = nextParsed.value;
+          }
+        });
+        observer.observe(node, { childList: true, characterData: true, subtree: true });
+        observers.push(observer);
+      });
+    }
+
+    function findOverlayCard(overlay) {
+      if (!overlay || !overlay.querySelector) return null;
+      var modalCard = overlay.querySelector('.modal-card');
+      if (modalCard) return modalCard;
+      if (!overlay.classList) return null;
+      return overlay.classList.contains('theme-pop') ||
+        overlay.classList.contains('settings-pop') ||
+        overlay.classList.contains('date-pop') ||
+        overlay.classList.contains('select-pop') ||
+        overlay.classList.contains('time-pop') ? overlay : null;
+    }
+
+    function observeModals() {
+      if (destroyed || !observedOverlays || typeof win.MutationObserver !== 'function') return;
+      var overlays = Array.prototype.slice.call(doc.querySelectorAll('.modal'));
+      var popovers = doc.querySelectorAll('.theme-pop, .settings-pop, .date-pop, .select-pop, .time-pop');
+      overlays = overlays.concat(Array.prototype.slice.call(popovers));
+      overlays.forEach(function (overlay) {
+        if (observedOverlays.has(overlay)) return;
+        observedOverlays.add(overlay);
+        var wasHidden = overlay.hidden;
+        var observer = new win.MutationObserver(function () {
+          if (destroyed) return;
+          if (wasHidden && !overlay.hidden) {
+            overlay.classList.remove('fx-entering');
+            overlay.classList.add('fx-entering');
+            if (overlay.classList.contains('confirm-modal')) overlay.classList.add('fx-enter-confirm');
+            if (win.innerWidth <= 720) overlay.classList.add('fx-enter-mobile');
+            var timer = win.setTimeout(function () {
+              overlay.classList.remove('fx-entering', 'fx-enter-confirm', 'fx-enter-mobile');
+            }, 400);
+            addCleanup(function () {
+              win.clearTimeout(timer);
+              overlay.classList.remove('fx-entering', 'fx-enter-confirm', 'fx-enter-mobile');
+            });
+          } else if (!wasHidden && overlay.hidden) {
+            overlay.classList.remove('fx-entering', 'fx-enter-confirm', 'fx-enter-mobile');
+          }
+          wasHidden = overlay.hidden;
+        });
+        observer.observe(overlay, { attributes: true, attributeFilter: ['hidden'] });
+        observers.push(observer);
+      });
+    }
+
+    function cancelDismiss(overlay) {
+      if (!overlay) return;
+      var key = overlay.__fxOverlayKey;
+      if (!key || !exitEntries[key]) return;
+      exitEntries[key].cleanup();
+    }
+
+    function dismiss(overlay) {
+      if (!overlay || reduced() || !overlay.querySelector) return;
+      cancelDismiss(overlay);
+      var card = findOverlayCard(overlay);
+      if (!card || !doc.body) return;
+
+      var key = overlay.__fxOverlayKey || ('overlay-' + (++exitSequence));
+      overlay.__fxOverlayKey = key;
+      var clone = card.cloneNode(true);
+      var layer = doc.createElement('div');
+      layer.className = 'fx-exit-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      layer.setAttribute('data-fx-overlay-key', key);
+      if (root.classList.contains('fx-solid-exits')) layer.classList.add('fx-exit-solid');
+
+      if (overlay.querySelector('.modal-card')) {
+        clone.classList.add('fx-exit-card', 'fx-exit-modal');
+        if (win.innerWidth <= 720) clone.classList.add('fx-exit-mobile');
+        if (overlay.classList.contains('confirm-modal') || clone.classList.contains('action-confirm-card')) {
+          clone.classList.add('fx-exit-confirm');
+        }
+      } else {
+        clone.classList.add('fx-exit-card', 'fx-exit-pop');
+        if (overlay.classList.contains('settings-pop')) clone.classList.add('fx-exit-settings');
+        if (overlay.classList.contains('theme-pop')) clone.classList.add('fx-exit-theme');
+        if (overlay.classList.contains('date-pop')) clone.classList.add('fx-exit-date');
+        if (overlay.classList.contains('select-pop')) clone.classList.add('fx-exit-select');
+        if (overlay.classList.contains('time-pop')) clone.classList.add('fx-exit-time');
+      }
+      clone.querySelectorAll('[id]').forEach(function (node) { node.removeAttribute('id'); });
+      clone.querySelectorAll('input, button, select, textarea, a, [tabindex]').forEach(function (node) {
+        node.setAttribute('tabindex', '-1');
+        node.setAttribute('aria-hidden', 'true');
+        if ('disabled' in node) node.disabled = true;
+      });
+      if (typeof clone.setAttribute === 'function') clone.setAttribute('inert', '');
+      layer.appendChild(clone);
+      doc.body.appendChild(layer);
+
+      var entry = { layer: layer, timer: 0, cleanup: null };
+      function cleanup() {
+        if (entry.timer) win.clearTimeout(entry.timer);
+        if (layer.parentNode) layer.parentNode.removeChild(layer);
+        if (exitEntries[key] === entry) delete exitEntries[key];
+        delete overlay.__fxOverlayKey;
+        var index = cleanups.indexOf(cleanup);
+        if (index >= 0) cleanups.splice(index, 1);
+      }
+      entry.cleanup = cleanup;
+      exitEntries[key] = entry;
+      layer.addEventListener('animationend', cleanup, { once: true });
+      entry.timer = win.setTimeout(cleanup, EXIT_DURATION + 40);
+      cleanups.push(cleanup);
+    }
+
+    function resetTilt() {
+      if (!tiltState) return;
+      tiltState.active = false;
+      if (tiltState.frame) {
+        safeCancel(tiltState.frame);
+        tiltState.frame = 0;
+      }
+      var target = tiltState.target;
+      if (!target) return;
+      target.classList.remove('is-tilting');
+      target.style.removeProperty('--fx-rx');
+      target.style.removeProperty('--fx-ry');
+      target.style.removeProperty('--fx-glow-x');
+      target.style.removeProperty('--fx-glow-y');
+      tiltState.pointer.x = 0;
+      tiltState.pointer.y = 0;
+    }
+
+    function updateTilt() {
+      if (!tiltState) return;
+      tiltState.frame = 0;
+      if (!pointerFine() || !tiltState.active || !tiltState.target.parentNode) {
+        resetTilt();
+        return;
+      }
+      var target = tiltState.target;
+      var rect = target.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height) {
+        resetTilt();
+        return;
+      }
+      var alongX = (tiltState.pointer.x - rect.left) / rect.width;
+      var alongY = (tiltState.pointer.y - rect.top) / rect.height;
+      var x = Math.max(0, Math.min(1, alongX));
+      var y = Math.max(0, Math.min(1, alongY));
+      var maxTilt = 6;
+      target.style.setProperty('--fx-rx', ((0.5 - y) * maxTilt).toFixed(2) + 'deg');
+      target.style.setProperty('--fx-ry', ((x - 0.5) * maxTilt).toFixed(2) + 'deg');
+      target.style.setProperty('--fx-glow-x', (x * 100).toFixed(1) + '%');
+      target.style.setProperty('--fx-glow-y', (y * 100).toFixed(1) + '%');
+      target.classList.add('is-tilting');
+    }
+
+    function scheduleTilt() {
+      if (!tiltState || tiltState.frame) return;
+      tiltState.frame = safeRaf(updateTilt);
+    }
+
+    function removeTiltListeners() {
+      if (!tiltState || !tiltState.listeners) return;
+      tiltState.listeners.forEach(function (entry) {
+        try {
+          if (typeof entry.target.removeEventListener === 'function') {
+            entry.target.removeEventListener(entry.eventName, entry.handler, entry.options);
+          }
+        } catch (error) {}
+      });
+      tiltState.listeners.length = 0;
+    }
+
+    function unbindTilt() {
+      if (!tiltState) return;
+      resetTilt();
+      removeTiltListeners();
+      tiltState = null;
+    }
+
+    function addTiltListener(target, eventName, handler, passive) {
+      if (!target || !tiltState) return;
+      var options = passive ? { passive: true } : undefined;
+      target.addEventListener(eventName, handler, options);
+      tiltState.listeners.push({
+        target: target,
+        eventName: eventName,
+        handler: handler,
+        options: options
+      });
+    }
+
+    function bindTilt() {
+      unbindTilt();
+      if (!pointerFine()) return;
+      var target = doc.querySelector(TILT_SELECTOR);
+      if (!target) return;
+      tiltState = {
+        target: target,
+        frame: 0,
+        active: false,
+        pointer: { x: 0, y: 0 },
+        listeners: []
+      };
+      addTiltListener(target, 'pointerenter', function (event) {
+        if (!event || event.pointerType !== 'mouse' || !pointerFine()) return;
+        tiltState.active = true;
+        tiltState.pointer.x = event.clientX;
+        tiltState.pointer.y = event.clientY;
+        scheduleTilt();
+      }, true);
+      addTiltListener(target, 'pointermove', function (event) {
+        if (!event || event.pointerType !== 'mouse' || !pointerFine()) return;
+        tiltState.active = true;
+        tiltState.pointer.x = event.clientX;
+        tiltState.pointer.y = event.clientY;
+        scheduleTilt();
+      }, true);
+      addTiltListener(target, 'pointerleave', resetTilt, true);
+      addTiltListener(target, 'pointercancel', resetTilt, true);
+    }
+
+    function finishAllNumbers() {
+      var nodes = doc.querySelectorAll(NUMBER_SELECTOR);
+      Array.prototype.slice.call(nodes).forEach(function (node) {
+        finishNumberNode(node, true);
+      });
+    }
+
+    function handleMediaChange() {
+      root.classList.toggle('fx-motion-ok', !reduced());
+      if (!pointerFine()) unbindTilt();
+      else bindTilt();
+      if (reduced()) {
+        finishAllNumbers();
+        runCleanups();
+        Object.keys(exitEntries).forEach(function (key) {
+          if (exitEntries[key]) exitEntries[key].cleanup();
+        });
+        Array.prototype.slice.call(doc.querySelectorAll('.fx-ripple')).forEach(function (node) {
+          var parent = node.parentNode;
+          if (parent) parent.removeChild(node);
+          var host = parent && parent.closest ? parent.closest('.fx-ripple-host') : null;
+          if (host) host.classList.remove('fx-ripple-host');
+        });
+      }
+    }
+
+    function init() {
+      if (cleanupBound || destroyed) return;
+      listen(doc, 'pointerdown', addRipple, true);
+      listen(doc, 'click', function (event) {
+        var toggle = selectorMatches(event && event.target, '[data-plan-toggle]');
+        if (!toggle) return;
+        var row = selectorMatches(toggle, '.plan-item');
+        if (row) pulse(row, 'fx-row-pop', 420);
+      }, true);
+      listen(doc, 'click', function (event) {
+        var tab = selectorMatches(event && event.target, '.tab-item');
+        if (tab) pulse(tab, 'fx-tab-pulse', 420);
+      }, true);
+      listen(doc, 'click', function (event) {
+        var button = selectorMatches(event && event.target, '.btn-primary');
+        if (button) pulse(button, 'fx-sheen', 560);
+      }, true);
+      listen(doc, 'click', function (event) {
+        var pressed = selectorMatches(event && event.target,
+          '.chip[aria-pressed="true"], .cat-chip[aria-pressed="true"], [data-sound-preset][aria-checked="true"]');
+        if (pressed && !selectorMatches(event.target, '.btn-primary')) pulse(pressed, 'fx-sheen', 560);
+      }, true);
+      listen(doc, 'click', function (event) {
+        var step = selectorMatches(event && event.target, '.month-step');
+        if (step) pulse(doc.querySelector('.month-current'), 'fx-number-pop', 360);
+      }, true);
+      listen(doc, 'click', function (event) {
+        var row = selectorMatches(event && event.target, '.plan-item');
+        if (row) pulse(row, 'fx-row-pop', 420);
+      }, true);
+      listen(doc, 'click', function (event) {
+        var meter = selectorMatches(event && event.target, '.ck-cell.is-on');
+        if (meter) pulse(meter, 'fx-meter-pop', 420);
+      }, true);
+      listen(doc, 'animationend', function (event) {
+        var target = event && event.target;
+        if (!target || !target.classList) return;
+        ['fx-sheen', 'fx-jelly', 'fx-row-pop', 'fx-tab-pulse', 'fx-number-pop', 'fx-meter-pop'].forEach(function (name) {
+          target.classList.remove(name);
+        });
+      }, true);
+      listen(win, 'resize', function () {
+        if (!pointerFine()) unbindTilt();
+        else if (!tiltState) bindTilt();
+        else resetTilt();
+      }, true);
+      bindTilt();
+      observeNumbers();
+      observeModals();
+      listen(win, 'blur', resetTilt);
+      listen(win, 'pagehide', function () { resetTilt(); finishAllNumbers(); });
+      listen(doc, 'visibilitychange', function () {
+        if (doc.hidden) {
+          resetTilt();
+          finishAllNumbers();
+        }
+      });
+      if (motionQuery && typeof motionQuery.addEventListener === 'function') {
+        listen(motionQuery, 'change', handleMediaChange);
+      } else if (motionQuery && typeof motionQuery.addListener === 'function') {
+        motionQuery.addListener(handleMediaChange);
+      }
+      if (transparencyQuery && typeof transparencyQuery.addEventListener === 'function') {
+        listen(transparencyQuery, 'change', syncTransparency);
+      } else if (transparencyQuery && typeof transparencyQuery.addListener === 'function') {
+        transparencyQuery.addListener(syncTransparency);
+      }
+      cleanupBound = true;
+    }
+
+    function refresh() {
+      observeNumbers();
+      observeModals();
+    }
+
+    function destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      unbindTilt();
+      finishAllNumbers();
+      runCleanups();
+      Object.keys(exitEntries).forEach(function (key) {
+        if (exitEntries[key]) exitEntries[key].cleanup();
+      });
+      observers.forEach(function (observer) { observer.disconnect(); });
+      observers.length = 0;
+      removeListeners();
+      cleanupBound = false;
+      root.classList.remove('fx-enabled', 'fx-motion-ok', 'fx-solid-exits');
+    }
+
+    return {
+      init: init,
+      refresh: refresh,
+      celebrate: celebrate,
+      pulse: pulse,
+      burst: burst,
+      dismiss: dismiss,
+      cancel: cancelDismiss,
+      cancelDismiss: cancelDismiss,
+      reduced: reduced,
+      destroy: destroy,
+      get bound() { return cleanupBound; }
+    };
+  }
+
+  var api = {
+    create: createMotion
+  };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (global) global.TallyMotion = api;
+})(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
 <script>
@@ -8206,6 +9475,8 @@ html.is-dark .field select { color-scheme: dark; }
   var activePlanProgressId = '';      // 当前打开进度链的计划 ID
   var planProgressFormOpen = false;   // 进度链的添加表单是否展开
   var enteringPlanProgressId = '';    // 刚加入的记录，渲染时播放一次出现动效
+  var planCompletionEffects = Object.create(null);
+  var motionView = null;
   var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
   var bookLocked = false;             // 原始账本无法解析时禁止覆盖
   var recoveryRaw = '';               // 待恢复的原始账本，不用内存里的空账本替代它
@@ -8667,6 +9938,26 @@ html.is-dark .field select { color-scheme: dark; }
     el.actionConfirmCard = $('.action-confirm-card', el.actionConfirmModal);
   }
 
+  function motionRefresh() {
+    if (motionView) motionView.refresh();
+  }
+
+  function motionDismiss(modal) {
+    if (motionView) motionView.dismiss(modal);
+  }
+
+  function motionCancel(modal) {
+    if (!motionView) return;
+    if (typeof motionView.cancel === 'function') motionView.cancel(modal);
+    else if (typeof motionView.cancelDismiss === 'function') motionView.cancelDismiss(modal);
+  }
+
+  function initMotion() {
+    if (!window.TallyMotion || typeof window.TallyMotion.create !== 'function') return;
+    motionView = window.TallyMotion.create({ window: window, document: document });
+    if (motionView) motionView.init();
+  }
+
   /* ------------------------------------------------------------------ *
    * Toast
    * ------------------------------------------------------------------ */
@@ -8734,6 +10025,8 @@ html.is-dark .field select { color-scheme: dark; }
       nativePlugins: nativePlugins,
       debounce: debounce,
       closeSettingsPop: closeSettingsPop,
+      dismissOverlay: motionDismiss,
+      cancelOverlay: motionCancel,
       getStorage: browserLocalStorage,
       getComputedStyle: function (node) { return window.getComputedStyle(node); },
       console: console
@@ -8761,6 +10054,8 @@ html.is-dark .field select { color-scheme: dark; }
       categories: CATS,
       categoryMap: CAT_MAP,
       escapeHTML: escapeHTML,
+      dismissOverlay: motionDismiss,
+      cancelOverlay: motionCancel,
       createEvent: function (type, eventOptions) { return new Event(type, eventOptions); }
     });
     return pickerModule;
@@ -9111,6 +10406,7 @@ html.is-dark .field select { color-scheme: dark; }
             '<button type="button" class="chip" data-quick="3|transport|地铁">地铁 ¥3</button>' +
             '<button type="button" class="chip" data-quick="50|shopping|超市">超市 ¥50</button>' +
           '</div></div>';
+      motionRefresh();
       return;
     }
 
@@ -9194,6 +10490,7 @@ html.is-dark .field select { color-scheme: dark; }
         '<div class="list-load-more"><button type="button" class="btn btn-more" data-load-more ' +
           'aria-controls="recordList">继续加载后续 ' + (list.length - shownRows) + ' 笔</button></div>');
     }
+    motionRefresh();
 
     // 展开/收起按钮放在滚动容器之外：桌面端明细限高时它始终固定可见
     if (el.listMore) {
@@ -9792,8 +11089,21 @@ html.is-dark .field select { color-scheme: dark; }
     var result = commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
     return settleResult(result, function (ok) {
       if (ok && nextDone) {
-        markPlanJustCompleted(id);
-        playCompletionSound();
+        var completedPlan = state.plans.filter(function (plan) { return plan.id === id; })[0] || {};
+        var completionToken = completedPlan.completedAt || '';
+        var effectKey = id + ':' + completionToken;
+        if (planCompletionEffects[effectKey]) return ok;
+        planCompletionEffects[effectKey] = true;
+        var celebrateDone = function () {
+          markPlanJustCompleted(id);
+          if (motionView && typeof motionView.celebrate === 'function') {
+            var completedRow = planRowById(id);
+            if (completedRow) motionView.celebrate(completedRow);
+          }
+          playCompletionSound();
+        };
+        if (currentView === 'plans') celebrateDone();
+        else setTimeout(celebrateDone, 0);
       }
       return ok;
     });
@@ -9977,6 +11287,7 @@ html.is-dark .field select { color-scheme: dark; }
     }
     if (el.planProgressForm) el.planProgressForm.hidden = !planProgressFormOpen;
     document.title = plan.text + ' · 进度 · 小账本';
+    motionRefresh();
   }
 
   function openPlanProgress(planId) {
@@ -10089,6 +11400,7 @@ html.is-dark .field select { color-scheme: dark; }
     document.title = plans ? '日常计划 · 小账本' : '小账本 · 记账与计划';
     if (plans) renderPlans(); else renderLedger();
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+    motionRefresh();
   }
 
   /* ------------------------------------------------------------------ *
@@ -10173,6 +11485,7 @@ html.is-dark .field select { color-scheme: dark; }
         (on ? '✓' : Number(d.slice(8, 10))) + '</span>';
     }
     el.checkinGrid.innerHTML = html;
+    motionRefresh();
   }
 
   function flashCheckin() {
@@ -10309,6 +11622,7 @@ html.is-dark .field select { color-scheme: dark; }
     var wasChecked = !!(entryIso && checkinSet()[entryIso]);   // 这一笔的日期之前有没有账
 
     var newId = uid();
+    lastAddedId = newId;
     state.entries.push({
       id: newId,
       amount: amount,
@@ -10320,7 +11634,6 @@ html.is-dark .field select { color-scheme: dark; }
       source: 'manual',
       createdAt: Date.now()
     });
-    lastAddedId = newId;
     setTimeout(function () { if (lastAddedId === newId) lastAddedId = ''; }, 1200);
 
     if (!await save()) {
@@ -10377,6 +11690,7 @@ html.is-dark .field select { color-scheme: dark; }
     el.mDate.value = entry.date ? entryDate(entry) : toISO(new Date());
     el.mTime.value = entry.time || '';
 
+    motionCancel(el.modal);
     el.modal.hidden = false;
     el.mAmount.focus();
     el.mAmount.select();
@@ -10385,6 +11699,8 @@ html.is-dark .field select { color-scheme: dark; }
   function closeEditor() {
     closeCategoryPop(false);
     closeTimePop(false);
+    if (el.modal.hidden) return;
+    motionDismiss(el.modal);
     el.modal.hidden = true;
     state.editingId = null;
     editorBaseId = '';
@@ -10674,12 +11990,15 @@ html.is-dark .field select { color-scheme: dark; }
       (r.invalid || r.plansInvalid ? '<br>异常内容会被跳过，其余有效内容仍可确认导入。' : '') + '</p>';
     el.importRun.disabled = !r.added && !r.plansAdded;
     el.importRun.textContent = el.importRun.disabled ? '没有可合并内容' : '确认合并';
+    motionCancel(el.importModal);
     el.importModal.hidden = false;
     if (!el.importRun.disabled) el.importRun.focus();
     else $('[data-import-close]', el.importModal).focus();
   }
 
   function closeImport() {
+    if (!el.importModal || el.importModal.hidden) return;
+    motionDismiss(el.importModal);
     el.importModal.hidden = true;
     pendingImport = null;
     var target = importFocusBefore;
@@ -11500,6 +12819,7 @@ html.is-dark .field select { color-scheme: dark; }
     if (!el.settingsPop || !el.btnSettings) return;
     closeThemePop();
     positionSettingsPop();
+    motionCancel(el.settingsPop);
     el.settingsPop.hidden = false;
     el.btnSettings.setAttribute('aria-expanded', 'true');
     refreshStartupState();
@@ -11508,6 +12828,7 @@ html.is-dark .field select { color-scheme: dark; }
 
   function closeSettingsPop(restoreFocus) {
     if (!el.settingsPop || el.settingsPop.hidden) return;
+    motionDismiss(el.settingsPop);
     el.settingsPop.hidden = true;
     if (el.btnSettings) {
       el.btnSettings.setAttribute('aria-expanded', 'false');
@@ -11530,6 +12851,7 @@ html.is-dark .field select { color-scheme: dark; }
     el.actionConfirmMessage.textContent = opts.message || '';
     el.btnActionConfirmOk.textContent = opts.okText || '确定';
     el.actionConfirmCard.classList.toggle('is-danger', !!opts.danger);
+    motionCancel(el.actionConfirmModal);
     el.actionConfirmModal.hidden = false;
     if (el.btnActionConfirmCancel) el.btnActionConfirmCancel.focus();
     return new Promise(function (resolve) { actionConfirmResolve = resolve; });
@@ -11539,6 +12861,7 @@ html.is-dark .field select { color-scheme: dark; }
     if (!actionConfirmResolve) return;
     var resolve = actionConfirmResolve;
     actionConfirmResolve = null;
+    motionDismiss(el.actionConfirmModal);
     el.actionConfirmModal.hidden = true;
     var back = actionConfirmLastFocus;
     actionConfirmLastFocus = null;
@@ -11555,12 +12878,14 @@ html.is-dark .field select { color-scheme: dark; }
     closeSettingsPop(false);
     if (el.closeRemember) el.closeRemember.checked = false;
     closeFocusBefore = document.activeElement;
+    motionCancel(el.closeConfirmModal);
     el.closeConfirmModal.hidden = false;
     if (el.btnCloseMinimize) el.btnCloseMinimize.focus();
   }
 
   function closeCloseConfirm(notifyMain, restoreFocus) {
     if (!el.closeConfirmModal || el.closeConfirmModal.hidden) return;
+    motionDismiss(el.closeConfirmModal);
     el.closeConfirmModal.hidden = true;
     if (notifyMain && desktopBridge && typeof desktopBridge.cancelCloseWindow === 'function') {
       desktopBridge.cancelCloseWindow();
@@ -11851,6 +13176,7 @@ html.is-dark .field select { color-scheme: dark; }
   function closeShareModal(restoreFocus) {
     if (!el.shareModal || el.shareModal.hidden) return;
     shareSession++;
+    motionDismiss(el.shareModal);
     el.shareModal.hidden = true;
     pendingPairing = null;
     pairingBusy = false;
@@ -12503,6 +13829,7 @@ html.is-dark .field select { color-scheme: dark; }
     shareFocusBefore = document.activeElement;
     mobileAddressEditing = false;
     mobileAddressDraft = '';
+    motionCancel(el.shareModal);
     el.shareModal.hidden = false;
     if (bookSession.mode === 'desktop') {
       renderDesktopShare();
@@ -12634,6 +13961,7 @@ html.is-dark .field select { color-scheme: dark; }
 
   function openUpdateModal() {
     if (!el.updateModal) return;
+    motionCancel(el.updateModal);
     el.updateModal.hidden = false;
     if (el.btnUpdate) el.btnUpdate.setAttribute('aria-expanded', 'true');
     syncUpdateButtons(updateUiState || { status: 'idle' });
@@ -12647,6 +13975,7 @@ html.is-dark .field select { color-scheme: dark; }
 
   function closeUpdateModal() {
     if (!el.updateModal || el.updateModal.hidden) return;
+    motionDismiss(el.updateModal);
     el.updateModal.hidden = true;
     if (el.btnUpdate) {
       el.btnUpdate.setAttribute('aria-expanded', 'false');
@@ -13069,6 +14398,7 @@ html.is-dark .field select { color-scheme: dark; }
     cacheDom();
     initTheme();
     initSpotlight();
+    initMotion();
     initDesktop();
     initMobile();
     installErrorReporting();

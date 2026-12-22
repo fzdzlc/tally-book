@@ -219,6 +219,8 @@
   var activePlanProgressId = '';      // 当前打开进度链的计划 ID
   var planProgressFormOpen = false;   // 进度链的添加表单是否展开
   var enteringPlanProgressId = '';    // 刚加入的记录，渲染时播放一次出现动效
+  var planCompletionEffects = Object.create(null);
+  var motionView = null;
   var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
   var bookLocked = false;             // 原始账本无法解析时禁止覆盖
   var recoveryRaw = '';               // 待恢复的原始账本，不用内存里的空账本替代它
@@ -680,6 +682,26 @@
     el.actionConfirmCard = $('.action-confirm-card', el.actionConfirmModal);
   }
 
+  function motionRefresh() {
+    if (motionView) motionView.refresh();
+  }
+
+  function motionDismiss(modal) {
+    if (motionView) motionView.dismiss(modal);
+  }
+
+  function motionCancel(modal) {
+    if (!motionView) return;
+    if (typeof motionView.cancel === 'function') motionView.cancel(modal);
+    else if (typeof motionView.cancelDismiss === 'function') motionView.cancelDismiss(modal);
+  }
+
+  function initMotion() {
+    if (!window.TallyMotion || typeof window.TallyMotion.create !== 'function') return;
+    motionView = window.TallyMotion.create({ window: window, document: document });
+    if (motionView) motionView.init();
+  }
+
   /* ------------------------------------------------------------------ *
    * Toast
    * ------------------------------------------------------------------ */
@@ -747,6 +769,8 @@
       nativePlugins: nativePlugins,
       debounce: debounce,
       closeSettingsPop: closeSettingsPop,
+      dismissOverlay: motionDismiss,
+      cancelOverlay: motionCancel,
       getStorage: browserLocalStorage,
       getComputedStyle: function (node) { return window.getComputedStyle(node); },
       console: console
@@ -774,6 +798,8 @@
       categories: CATS,
       categoryMap: CAT_MAP,
       escapeHTML: escapeHTML,
+      dismissOverlay: motionDismiss,
+      cancelOverlay: motionCancel,
       createEvent: function (type, eventOptions) { return new Event(type, eventOptions); }
     });
     return pickerModule;
@@ -1124,6 +1150,7 @@
             '<button type="button" class="chip" data-quick="3|transport|地铁">地铁 ¥3</button>' +
             '<button type="button" class="chip" data-quick="50|shopping|超市">超市 ¥50</button>' +
           '</div></div>';
+      motionRefresh();
       return;
     }
 
@@ -1207,6 +1234,7 @@
         '<div class="list-load-more"><button type="button" class="btn btn-more" data-load-more ' +
           'aria-controls="recordList">继续加载后续 ' + (list.length - shownRows) + ' 笔</button></div>');
     }
+    motionRefresh();
 
     // 展开/收起按钮放在滚动容器之外：桌面端明细限高时它始终固定可见
     if (el.listMore) {
@@ -1805,8 +1833,21 @@
     var result = commitPlanState(next, nextDone ? '已移到已完成' : '已恢复为待完成');
     return settleResult(result, function (ok) {
       if (ok && nextDone) {
-        markPlanJustCompleted(id);
-        playCompletionSound();
+        var completedPlan = state.plans.filter(function (plan) { return plan.id === id; })[0] || {};
+        var completionToken = completedPlan.completedAt || '';
+        var effectKey = id + ':' + completionToken;
+        if (planCompletionEffects[effectKey]) return ok;
+        planCompletionEffects[effectKey] = true;
+        var celebrateDone = function () {
+          markPlanJustCompleted(id);
+          if (motionView && typeof motionView.celebrate === 'function') {
+            var completedRow = planRowById(id);
+            if (completedRow) motionView.celebrate(completedRow);
+          }
+          playCompletionSound();
+        };
+        if (currentView === 'plans') celebrateDone();
+        else setTimeout(celebrateDone, 0);
       }
       return ok;
     });
@@ -1990,6 +2031,7 @@
     }
     if (el.planProgressForm) el.planProgressForm.hidden = !planProgressFormOpen;
     document.title = plan.text + ' · 进度 · 小账本';
+    motionRefresh();
   }
 
   function openPlanProgress(planId) {
@@ -2102,6 +2144,7 @@
     document.title = plans ? '日常计划 · 小账本' : '小账本 · 记账与计划';
     if (plans) renderPlans(); else renderLedger();
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+    motionRefresh();
   }
 
   /* ------------------------------------------------------------------ *
@@ -2186,6 +2229,7 @@
         (on ? '✓' : Number(d.slice(8, 10))) + '</span>';
     }
     el.checkinGrid.innerHTML = html;
+    motionRefresh();
   }
 
   function flashCheckin() {
@@ -2322,6 +2366,7 @@
     var wasChecked = !!(entryIso && checkinSet()[entryIso]);   // 这一笔的日期之前有没有账
 
     var newId = uid();
+    lastAddedId = newId;
     state.entries.push({
       id: newId,
       amount: amount,
@@ -2333,7 +2378,6 @@
       source: 'manual',
       createdAt: Date.now()
     });
-    lastAddedId = newId;
     setTimeout(function () { if (lastAddedId === newId) lastAddedId = ''; }, 1200);
 
     if (!await save()) {
@@ -2390,6 +2434,7 @@
     el.mDate.value = entry.date ? entryDate(entry) : toISO(new Date());
     el.mTime.value = entry.time || '';
 
+    motionCancel(el.modal);
     el.modal.hidden = false;
     el.mAmount.focus();
     el.mAmount.select();
@@ -2398,6 +2443,8 @@
   function closeEditor() {
     closeCategoryPop(false);
     closeTimePop(false);
+    if (el.modal.hidden) return;
+    motionDismiss(el.modal);
     el.modal.hidden = true;
     state.editingId = null;
     editorBaseId = '';
@@ -2687,12 +2734,15 @@
       (r.invalid || r.plansInvalid ? '<br>异常内容会被跳过，其余有效内容仍可确认导入。' : '') + '</p>';
     el.importRun.disabled = !r.added && !r.plansAdded;
     el.importRun.textContent = el.importRun.disabled ? '没有可合并内容' : '确认合并';
+    motionCancel(el.importModal);
     el.importModal.hidden = false;
     if (!el.importRun.disabled) el.importRun.focus();
     else $('[data-import-close]', el.importModal).focus();
   }
 
   function closeImport() {
+    if (!el.importModal || el.importModal.hidden) return;
+    motionDismiss(el.importModal);
     el.importModal.hidden = true;
     pendingImport = null;
     var target = importFocusBefore;
@@ -3513,6 +3563,7 @@
     if (!el.settingsPop || !el.btnSettings) return;
     closeThemePop();
     positionSettingsPop();
+    motionCancel(el.settingsPop);
     el.settingsPop.hidden = false;
     el.btnSettings.setAttribute('aria-expanded', 'true');
     refreshStartupState();
@@ -3521,6 +3572,7 @@
 
   function closeSettingsPop(restoreFocus) {
     if (!el.settingsPop || el.settingsPop.hidden) return;
+    motionDismiss(el.settingsPop);
     el.settingsPop.hidden = true;
     if (el.btnSettings) {
       el.btnSettings.setAttribute('aria-expanded', 'false');
@@ -3543,6 +3595,7 @@
     el.actionConfirmMessage.textContent = opts.message || '';
     el.btnActionConfirmOk.textContent = opts.okText || '确定';
     el.actionConfirmCard.classList.toggle('is-danger', !!opts.danger);
+    motionCancel(el.actionConfirmModal);
     el.actionConfirmModal.hidden = false;
     if (el.btnActionConfirmCancel) el.btnActionConfirmCancel.focus();
     return new Promise(function (resolve) { actionConfirmResolve = resolve; });
@@ -3552,6 +3605,7 @@
     if (!actionConfirmResolve) return;
     var resolve = actionConfirmResolve;
     actionConfirmResolve = null;
+    motionDismiss(el.actionConfirmModal);
     el.actionConfirmModal.hidden = true;
     var back = actionConfirmLastFocus;
     actionConfirmLastFocus = null;
@@ -3568,12 +3622,14 @@
     closeSettingsPop(false);
     if (el.closeRemember) el.closeRemember.checked = false;
     closeFocusBefore = document.activeElement;
+    motionCancel(el.closeConfirmModal);
     el.closeConfirmModal.hidden = false;
     if (el.btnCloseMinimize) el.btnCloseMinimize.focus();
   }
 
   function closeCloseConfirm(notifyMain, restoreFocus) {
     if (!el.closeConfirmModal || el.closeConfirmModal.hidden) return;
+    motionDismiss(el.closeConfirmModal);
     el.closeConfirmModal.hidden = true;
     if (notifyMain && desktopBridge && typeof desktopBridge.cancelCloseWindow === 'function') {
       desktopBridge.cancelCloseWindow();
@@ -3864,6 +3920,7 @@
   function closeShareModal(restoreFocus) {
     if (!el.shareModal || el.shareModal.hidden) return;
     shareSession++;
+    motionDismiss(el.shareModal);
     el.shareModal.hidden = true;
     pendingPairing = null;
     pairingBusy = false;
@@ -4516,6 +4573,7 @@
     shareFocusBefore = document.activeElement;
     mobileAddressEditing = false;
     mobileAddressDraft = '';
+    motionCancel(el.shareModal);
     el.shareModal.hidden = false;
     if (bookSession.mode === 'desktop') {
       renderDesktopShare();
@@ -4647,6 +4705,7 @@
 
   function openUpdateModal() {
     if (!el.updateModal) return;
+    motionCancel(el.updateModal);
     el.updateModal.hidden = false;
     if (el.btnUpdate) el.btnUpdate.setAttribute('aria-expanded', 'true');
     syncUpdateButtons(updateUiState || { status: 'idle' });
@@ -4660,6 +4719,7 @@
 
   function closeUpdateModal() {
     if (!el.updateModal || el.updateModal.hidden) return;
+    motionDismiss(el.updateModal);
     el.updateModal.hidden = true;
     if (el.btnUpdate) {
       el.btnUpdate.setAttribute('aria-expanded', 'false');
@@ -5082,6 +5142,7 @@
     cacheDom();
     initTheme();
     initSpotlight();
+    initMotion();
     initDesktop();
     initMobile();
     installErrorReporting();

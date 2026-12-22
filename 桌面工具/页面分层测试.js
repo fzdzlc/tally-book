@@ -11,6 +11,7 @@ var sessions = require('../桌面端/页面源码/资源/模块/账本会话.js'
 var themePreferences = require('../桌面端/页面源码/资源/模块/主题偏好.js');
 var themeViews = require('../桌面端/页面源码/资源/模块/主题界面.js');
 var pickers = require('../桌面端/页面源码/资源/模块/选择器.js');
+var motion = require('../桌面端/页面源码/资源/模块/动效.js');
 var builder = require('./构建单文件.js');
 
 var tests = [];
@@ -356,6 +357,258 @@ test('首屏预置同步调用偏好模块且页面不再复制主题键与迁�
   assert.ok(pageHtml.indexOf("script-src 'self' 'unsafe-inline'") >= 0);
 });
 
+test('动效入口按系统偏好初始化且无动画时不创建装饰层', function () {
+  function media(matches) {
+    return { matches: matches, addEventListener: function () {} };
+  }
+  function node() {
+    var classes = Object.create(null);
+    var attrs = {};
+    var listeners = {};
+    return {
+      attrs: attrs,
+      style: {
+        setProperty: function (name, value) { attrs[name] = value; },
+        removeProperty: function (name) { delete attrs[name]; }
+      },
+      classList: {
+        add: function (name) { classes[name] = true; },
+        remove: function (name) { delete classes[name]; },
+        toggle: function (name, force) {
+          if (force) classes[name] = true;
+          else delete classes[name];
+        },
+        contains: function (name) { return !!classes[name]; }
+      },
+      setAttribute: function (name, value) { attrs[name] = String(value); },
+      getAttribute: function (name) { return attrs[name] || null; },
+      removeAttribute: function (name) { delete attrs[name]; },
+      addEventListener: function (name, handler) {
+        (listeners[name] || (listeners[name] = [])).push(handler);
+      },
+      emit: function (name, event) {
+        (listeners[name] || []).forEach(function (handler) { handler(event); });
+      }
+    };
+  }
+
+  var root = node();
+  var dialog = node();
+  dialog.hidden = false;
+  dialog.classList.add('confirm-modal');
+  var card = node();
+  card.classList.add('action-confirm-card');
+  dialog.querySelector = function (selector) {
+    return selector === '.modal-card' ? card : null;
+  };
+  var appended = [];
+  var doc = {
+    body: { appendChild: function (item) { appended.push(item); } },
+    documentElement: root,
+    hidden: false,
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return [dialog]; },
+    createElement: function () { return node(); }
+  };
+  var win = {
+    innerWidth: 1440,
+    matchMedia: function (query) {
+      return media(query.indexOf('reduce') >= 0);
+    },
+    setTimeout: function () { return 1; },
+    clearTimeout: function () {}
+  };
+  var view = motion.create({ window: win, document: doc });
+  assert.strictEqual(typeof view.init, 'function');
+  assert.strictEqual(root.classList.contains('fx-enabled'), true);
+  assert.strictEqual(root.classList.contains('fx-motion-ok'), false);
+  assert.strictEqual(view.reduced(), true);
+  view.dismiss(dialog);
+  assert.strictEqual(appended.length, 0);
+  view.pulse(dialog, 'fx-test', 100);
+  assert.strictEqual(dialog.classList.contains('fx-test'), false);
+  assert.strictEqual(view.burst(dialog, 8), undefined);
+});
+
+test('动效控制器支持动态媒体切换、单波纹与退场层幂等清理', function () {
+  function media(matches) {
+    var listeners = [];
+    return {
+      matches: matches,
+      addEventListener: function (name, handler) {
+        if (name === 'change') listeners.push(handler);
+      },
+      set: function (next) {
+        this.matches = next;
+        listeners.forEach(function (handler) { handler({ matches: next }); });
+      }
+    };
+  }
+  function classList() {
+    var values = Object.create(null);
+    return {
+      add: function (name) { values[name] = true; },
+      remove: function (name) { delete values[name]; },
+      toggle: function (name, force) {
+        if (force) values[name] = true;
+        else delete values[name];
+      },
+      contains: function (name) { return !!values[name]; }
+    };
+  }
+  function element(attrs) {
+    var listeners = Object.create(null);
+    var properties = Object.assign({}, attrs || {});
+    var node = {
+      attrs: properties,
+      hidden: false,
+      children: [],
+      parentNode: null,
+      style: {
+        setProperty: function (name, value) { properties[name] = value; },
+        removeProperty: function (name) { delete properties[name]; },
+        getPropertyValue: function (name) { return properties[name] || ''; }
+      },
+      classList: classList(),
+      appendChild: function (child) {
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      removeChild: function (child) {
+        var index = this.children.indexOf(child);
+        if (index >= 0) this.children.splice(index, 1);
+        child.parentNode = null;
+      },
+      cloneNode: function () {
+        var copy = element(Object.assign({}, properties));
+        copy.hidden = false;
+        return copy;
+      },
+      querySelector: function () { return null; },
+      querySelectorAll: function () { return []; },
+      addEventListener: function (name, handler) {
+        (listeners[name] || (listeners[name] = [])).push(handler);
+      },
+      removeEventListener: function (name, handler) {
+        listeners[name] = (listeners[name] || []).filter(function (item) { return item !== handler; });
+      },
+      dispatch: function (name, event) {
+        (listeners[name] || []).slice().forEach(function (handler) { handler(event); });
+      },
+      setAttribute: function (name, value) { properties['attr:' + name] = String(value); },
+      getAttribute: function (name) { return properties['attr:' + name] || null; },
+      removeAttribute: function (name) { delete properties['attr:' + name]; },
+      matches: function () { return false; },
+      closest: function () { return null; },
+      getBoundingClientRect: function () {
+        return { left: 0, top: 0, right: 120, bottom: 40, width: 120, height: 40 };
+      }
+    };
+    return node;
+  }
+
+  var root = element();
+  var body = element();
+  var listenerMap = Object.create(null);
+  var doc = {
+    documentElement: root,
+    body: body,
+    hidden: false,
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    createElement: function () { return element(); },
+    addEventListener: function (name, handler) {
+      (listenerMap[name] || (listenerMap[name] = [])).push(handler);
+    },
+    removeEventListener: function (name, handler) {
+      listenerMap[name] = (listenerMap[name] || []).filter(function (item) { return item !== handler; });
+    },
+    dispatch: function (name, event) {
+      (listenerMap[name] || []).slice().forEach(function (handler) { handler(event); });
+    }
+  };
+  var motionMedia = media(false);
+  var fineMedia = media(true);
+  var windowListeners = Object.create(null);
+  var rafs = [];
+  var win = {
+    innerWidth: 1440,
+    matchMedia: function (query) {
+      return query.indexOf('reduce') >= 0 ? motionMedia : fineMedia;
+    },
+    setTimeout: function () { return 1; },
+    clearTimeout: function () {},
+    requestAnimationFrame: function (fn) { rafs.push(fn); return rafs.length; },
+    cancelAnimationFrame: function () {},
+    addEventListener: function (name, handler) {
+      (windowListeners[name] || (windowListeners[name] = [])).push(handler);
+    },
+    removeEventListener: function (name, handler) {
+      windowListeners[name] = (windowListeners[name] || []).filter(function (item) { return item !== handler; });
+    }
+  };
+  var view = motion.create({ window: win, document: doc });
+  view.init();
+  assert.strictEqual(root.classList.contains('fx-motion-ok'), true);
+
+  motionMedia.set(true);
+  assert.strictEqual(root.classList.contains('fx-motion-ok'), false);
+  motionMedia.set(false);
+  assert.strictEqual(root.classList.contains('fx-motion-ok'), true);
+
+  var button = element();
+  button.getAttribute = function (name) {
+    return name === 'aria-disabled' ? 'false' : null;
+  };
+  button.closest = function (selector) {
+    return String(selector).split(/\s*,\s*/).indexOf('.btn') >= 0 ? button : null;
+  };
+  button.querySelectorAll = function () { return []; };
+  button.querySelector = function (selector) {
+    if (selector === '.fx-ripple') {
+      return button.children.filter(function (node) {
+        return (node.classList && node.classList.contains('fx-ripple')) ||
+          node.className === 'fx-ripple';
+      })[0] || null;
+    }
+    return null;
+  };
+  var pointer = {
+    button: 0,
+    clientX: 20,
+    clientY: 15,
+    pointerType: 'mouse',
+    target: button
+  };
+  doc.dispatch('pointerdown', pointer);
+  doc.dispatch('pointerdown', pointer);
+  assert.strictEqual(button.children.filter(function (node) {
+    return (node.classList && node.classList.contains('fx-ripple')) ||
+      node.className === 'fx-ripple';
+  }).length, 1);
+  view.destroy();
+  assert.strictEqual(button.children.length, 0);
+  assert.strictEqual(button.classList.contains('fx-ripple-host'), false);
+  assert.strictEqual(root.classList.contains('fx-enabled'), false);
+
+  var second = motion.create({ window: win, document: doc });
+  var modal = element();
+  var card = element();
+  modal.querySelector = function (selector) {
+    if (selector === '.modal-card') return card;
+    return null;
+  };
+  modal.querySelectorAll = function () { return []; };
+  modal.hidden = false;
+  second.dismiss(modal);
+  second.dismiss(modal);
+  assert.strictEqual(body.children.length, 1);
+  assert.strictEqual(body.children[0].className, 'fx-exit-layer');
+  second.cancel(modal);
+  assert.strictEqual(body.children.length, 0);
+});
+
 test('主题界面工厂显式接线面板、键盘、系统变化与平台同步', function () {
   function eventTarget() {
     var listeners = {};
@@ -447,6 +700,7 @@ test('主题界面工厂显式接线面板、键盘、系统变化与平台同�
   var desktopCalls = [];
   var systemBarCalls = [];
   var settingsClosed = [];
+  var overlayEvents = [];
   var values = {
     [themePreferences.THEME_KEY]: JSON.stringify({ mode: 'auto' }),
     [themePreferences.THEME_MIGRATION_KEY]: '1'
@@ -478,6 +732,8 @@ test('主题界面工厂显式接线面板、键盘、系统变化与平台同�
     },
     debounce: function (fn) { return fn; },
     closeSettingsPop: function (restoreFocus) { settingsClosed.push(restoreFocus); },
+    dismissOverlay: function (target) { overlayEvents.push({ type: 'dismiss', target: target }); },
+    cancelOverlay: function (target) { overlayEvents.push({ type: 'cancel', target: target }); },
     getStorage: function () { return store; },
     getComputedStyle: function () {
       return {
@@ -509,8 +765,12 @@ test('主题界面工厂显式接线面板、键盘、系统变化与平台同�
   assert.strictEqual(themePop.hidden, false);
   assert.deepStrictEqual(settingsClosed, [false]);
   assert.strictEqual(themeButton.getAttribute('aria-expanded'), 'true');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].type, 'cancel');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].target, themePop);
   doc.emit('click', {});
   assert.strictEqual(themePop.hidden, true);
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].type, 'dismiss');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].target, themePop);
 
   win.TallyTheme.set('light');
   doc.activeElement = modeButtons[1];
@@ -645,6 +905,7 @@ test('选择器纯规则解析并格式化时间', function () {
 });
 
 test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提交契约', function () {
+  var overlayEvents = [];
   function createElement(attributes) {
     var listeners = {};
     var attrs = Object.assign({}, attributes || {});
@@ -903,6 +1164,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
     rules: fixedRules,
     categories: categories,
     categoryMap: categoryMap,
+    dismissOverlay: function (target) { overlayEvents.push({ type: 'dismiss', target: target }); },
+    cancelOverlay: function (target) { overlayEvents.push({ type: 'cancel', target: target }); },
     escapeHTML: function (value) { return String(value); },
     createEvent: function (type, init) { return { type: type, bubbles: !!(init && init.bubbles) }; }
   });
@@ -911,6 +1174,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
   datePop = doc.body.children[0];
   ensureDatePop(datePop);
   assert.strictEqual(datePop.hidden, false);
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].type, 'cancel');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].target, datePop);
   assert.ok(datePop._grid.innerHTML.indexOf('2026年11月23日 周一，今天') >= 0);
   var dateCell = createElement({ 'data-date': '2026-11-23' });
   dateCell.closest = function (selector) { return selector === '.date-cell' ? this : null; };
@@ -927,6 +1192,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
   assert.strictEqual(dateInput.value, '2026-11-25');
   assert.deepStrictEqual(dateInput.events.map(function (event) { return event.type; }), ['input', 'change']);
   assert.strictEqual(datePop.hidden, true);
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].type, 'dismiss');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].target, datePop);
 
   var categorySelect = createElement();
   categorySelect.options = [{ text: '餐饮' }, { text: '交通' }];
@@ -970,6 +1237,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
     rules: fixedRules,
     categories: categories,
     categoryMap: categoryMap,
+    dismissOverlay: function (target) { overlayEvents.push({ type: 'dismiss', target: target }); },
+    cancelOverlay: function (target) { overlayEvents.push({ type: 'cancel', target: target }); },
     escapeHTML: function (value) { return String(value); },
     createEvent: function (type, init) { return { type: type, bubbles: !!(init && init.bubbles) }; }
   });
@@ -978,6 +1247,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
   categoryTrigger.emit('keydown', eventOptions('ArrowDown'));
   categoryPop = doc.body.children[1];
   assert.strictEqual(categoryPop.hidden, false);
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].type, 'cancel');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].target, categoryPop);
   assert.strictEqual(categoryPop._options[0].focused, true);
   categoryTrigger.emit('keydown', eventOptions('ArrowDown'));
   assert.strictEqual(categoryPop._options[1].focused, true);
@@ -989,6 +1260,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
   assert.strictEqual(categoryDot.style.backgroundColor, '#0000ff');
   assert.deepStrictEqual(categorySelect.events.map(function (event) { return event.type; }), ['change']);
   assert.strictEqual(categoryPop.hidden, true);
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].type, 'dismiss');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].target, categoryPop);
 
   var timeInput = createElement({ type: 'time' });
   timeInput.value = '10:30';
@@ -1018,6 +1291,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
     rules: fixedRules,
     categories: categories,
     categoryMap: categoryMap,
+    dismissOverlay: function (target) { overlayEvents.push({ type: 'dismiss', target: target }); },
+    cancelOverlay: function (target) { overlayEvents.push({ type: 'cancel', target: target }); },
     escapeHTML: function (value) { return String(value); },
     createEvent: function (type, init) { return { type: type, bubbles: !!(init && init.bubbles) }; }
   });
@@ -1026,6 +1301,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
   timePop = doc.body.children[2];
   ensureTimePop(timePop);
   assert.strictEqual(timePop.hidden, false);
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].type, 'cancel');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].target, timePop);
   assert.strictEqual(timeStructure.preview.textContent, '10:30');
   assert.strictEqual(timeStructure.hour[10].getAttribute('aria-selected'), 'true');
   assert.strictEqual(timeStructure.minute[30].getAttribute('aria-selected'), 'true');
@@ -1050,6 +1327,8 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
   doneButton.closest = function (selector) { return selector === 'button' ? this : null; };
   timePop.emit('click', { target: doneButton });
   assert.strictEqual(timePop.hidden, true);
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].type, 'dismiss');
+  assert.strictEqual(overlayEvents[overlayEvents.length - 1].target, timePop);
   assert.strictEqual(timeInput.focused, true);
   assert.deepStrictEqual(
     timeInput.events.map(function (event) { return event.type; }),

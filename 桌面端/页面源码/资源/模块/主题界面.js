@@ -79,6 +79,12 @@
     var closeSettingsPop = typeof settings.closeSettingsPop === 'function'
       ? settings.closeSettingsPop
       : function () {};
+    var dismissOverlay = typeof settings.dismissOverlay === 'function'
+      ? settings.dismissOverlay
+      : function () {};
+    var cancelOverlay = typeof settings.cancelOverlay === 'function'
+      ? settings.cancelOverlay
+      : function () {};
     var getStorage = typeof settings.getStorage === 'function'
       ? settings.getStorage
       : function () { return null; };
@@ -180,6 +186,7 @@
     function openThemePop() {
       if (!elements.themePop) return;
       closeSettingsPop(false);
+      cancelOverlay(elements.themePop);
       elements.themePop.hidden = false;
       if (elements.btnTheme) elements.btnTheme.setAttribute('aria-expanded', 'true');
       var active = queryOne(elements.themePop, '.theme-mode[aria-checked="true"]');
@@ -188,6 +195,7 @@
 
     function closeThemePop() {
       if (!elements.themePop || elements.themePop.hidden) return;
+      dismissOverlay(elements.themePop);
       elements.themePop.hidden = true;
       if (elements.btnTheme) elements.btnTheme.setAttribute('aria-expanded', 'false');
     }

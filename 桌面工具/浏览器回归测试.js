@@ -877,6 +877,14 @@ async function main() {
     conflictObject.external = 'other-tab';
     var externalRaw = JSON.stringify(conflictObject);
     var beforeConflictCount = await evaluate('document.querySelector("#planNavCount").textContent');
+    await evaluate('(function () {' +
+      'window.__playSoundCalls = 0;' +
+      'window.AudioContext = function () {' +
+        'return { createOscillator: function () { return { connect: function () {}, start: function () { window.__playSoundCalls++; }, stop: function () {}, frequency: {}, type: "" }; },' +
+          'createGain: function () { return { connect: function () {}, gain: { setValueAtTime: function () {}, exponentialRampToValueAtTime: function () {} } }; },' +
+          'currentTime: 0, destination: {}, close: function () {} };' +
+      '};' +
+    '})()');
     await evaluate('localStorage.setItem(' + KEY_JSON + ', ' + JSON.stringify(externalRaw) + ');' +
       'document.querySelector("#planInput").value = "冲突计划";' +
       'document.querySelector("#btnAddPlan").click();');
@@ -892,9 +900,52 @@ async function main() {
     assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList [data-plan-toggle]").checked'), false);
     assert.strictEqual(await evaluate('document.querySelector("#planNavCount").textContent'), beforeConflictCount);
     assert.strictEqual(await evaluate('localStorage.getItem(' + KEY_JSON + ')'), externalRaw);
+    assert.strictEqual(await evaluate('document.querySelectorAll(".fx-jelly,.fx-burst").length'), 0);
+    assert.strictEqual(await evaluate('window.__playSoundCalls'), 0);
     console.log('✓ 保存冲突时新增与勾选回滚，不显示假成功');
 
     await navigate();
+    await evaluate('document.querySelector("#navPlans").click()');
+    await send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+    });
+    assert.strictEqual(await evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches'), false);
+    await evaluate('(function () {' +
+      'window.__origCreateObjectURL = window.__origCreateObjectURL || URL.createObjectURL;' +
+      'window.__origAnchorClick = window.__origAnchorClick || HTMLAnchorElement.prototype.click;' +
+      'window.__playSoundCalls = 0;' +
+      'window.AudioContext = function () {' +
+        'return { createOscillator: function () { return { connect: function () {}, start: function () { window.__playSoundCalls++; }, stop: function () {}, frequency: { setValueAtTime: function () {} }, type: "" }; },' +
+          'createGain: function () { return { connect: function () {}, gain: { setValueAtTime: function () {}, exponentialRampToValueAtTime: function () {} } }; },' +
+          'currentTime: 0, destination: {}, close: function () {}, state: "running" };' +
+      '};' +
+      'var target = document.querySelector("#pendingPlanList [data-plan-toggle]");' +
+      'target.click();' +
+    '})()');
+    await delay(100);
+    await waitFor('!!document.querySelector("#donePlanList .plan-item.fx-jelly")');
+    var celebrateProbe = await evaluate('(function () {' +
+      'var target = document.querySelector("#donePlanList [data-plan-toggle]");' +
+      'return {' +
+        'checked: target.checked,' +
+        'jelly: !!document.querySelector("#donePlanList .plan-item.fx-jelly"),' +
+        'burst: document.querySelector("#donePlanList .fx-burst"),' +
+        'dots: document.querySelectorAll("#donePlanList .fx-burst i").length,' +
+        'soundCalls: window.__playSoundCalls,' +
+        'focus: document.activeElement === document.querySelector("#donePlanList [data-plan-toggle]")' +
+      '};' +
+    '})()');
+    assert.strictEqual(celebrateProbe.checked, true);
+    assert.strictEqual(celebrateProbe.jelly, true);
+    assert.strictEqual(!!celebrateProbe.burst, true);
+    assert.ok(celebrateProbe.dots >= 3 && celebrateProbe.dots <= 12);
+    assert.ok(celebrateProbe.soundCalls >= 1);
+    assert.strictEqual(celebrateProbe.focus, true);
+    await delay(1100);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#donePlanList .fx-jelly, #donePlanList .fx-burst").length'), 0);
+    console.log('✓ 计划完成仅在保存成功后庆祝一次，焦点和清理正确');
+
     var beforeTx = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
     var beforeTxCount = await evaluate('document.querySelector("#planNavCount").textContent');
     var txBackup = {
@@ -1066,6 +1117,10 @@ async function main() {
       ]
     };
     await evaluate('localStorage.setItem(' + KEY_JSON + ', ' + JSON.stringify(JSON.stringify(mobileSeed)) + ');');
+    await send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+    });
     await setViewport(390, 844, true);
 
     assert.strictEqual(await evaluate('window.innerWidth'), 390);
@@ -1098,6 +1153,10 @@ async function main() {
     assert.strictEqual(mobileLayout.recordsLast, true);
     assert.strictEqual(mobileLayout.recordsBelowModules, true);
     await assertNoOverflow('手机账本');
+    assert.strictEqual(await evaluate(
+      'document.documentElement.classList.contains("fx-enabled") && ' +
+      'document.querySelectorAll(".fx-ripple,.fx-burst,.fx-exit-layer").length === 0'
+    ), true);
 
     await evaluate('(function () {' +
       'document.querySelector("#entryAmount").value = "12.50";' +
@@ -1123,7 +1182,8 @@ async function main() {
         'fullWidth: Math.round(rect.width) === window.innerWidth,' +
         'topRadius: getComputedStyle(card).borderTopLeftRadius,' +
         'delWidth: Math.round(del.getBoundingClientRect().width),' +
-        'delHeight: Math.round(del.getBoundingClientRect().height)' +
+        'delHeight: Math.round(del.getBoundingClientRect().height),' +
+        'anim: getComputedStyle(card).animationName' +
       '};' +
     '})()');
     assert.strictEqual(sheetState.open, true);
@@ -1132,9 +1192,33 @@ async function main() {
     assert.strictEqual(sheetState.topRadius, '28px');
     assert.strictEqual(sheetState.delWidth, 44);
     assert.strictEqual(sheetState.delHeight, 44);
+    assert.strictEqual(sheetState.anim, 'sheetIn');
     await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
-    await delay(80);
+    var mobileExit = await evaluate('(function () {' +
+      'var layers = document.querySelectorAll("body > .fx-exit-layer");' +
+      'var layer = layers[layers.length - 1];' +
+      'var card = layer && layer.querySelector(".fx-exit-card");' +
+      'var rect = card && card.getBoundingClientRect();' +
+      'return {' +
+        'count: layers.length,' +
+        'visible: !!card && rect.height > 0 && rect.width > 0,' +
+        'fullWidth: !!rect && Math.round(rect.width) === window.innerWidth,' +
+        'bottomGap: !!rect && Math.round(window.innerHeight - rect.bottom),' +
+        'radius: card && getComputedStyle(card).borderTopLeftRadius,' +
+        'pointerEvents: layer && getComputedStyle(layer).pointerEvents,' +
+        'focusable: layer ? layer.querySelectorAll("button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex=\\"-1\\"])").length : -1' +
+      '};' +
+    '})()');
     assert.strictEqual(await evaluate('document.querySelector("#modal").hidden'), true);
+    assert.strictEqual(mobileExit.count, 1);
+    assert.strictEqual(mobileExit.visible, true);
+    assert.strictEqual(mobileExit.fullWidth, true);
+    assert.ok(mobileExit.bottomGap <= 1, '手机退场层应贴底：' + mobileExit.bottomGap);
+    assert.strictEqual(mobileExit.radius, '28px');
+    assert.strictEqual(mobileExit.pointerEvents, 'none');
+    assert.strictEqual(mobileExit.focusable, 0);
+    await delay(380);
+    assert.strictEqual(await evaluate('document.querySelectorAll("body > .fx-exit-layer").length'), 0);
 
     await evaluate('document.querySelector(".row[data-id=mobile-old] [data-row-del]").click()');
     await waitActionConfirm();
@@ -1499,6 +1583,10 @@ async function main() {
     await send('Page.removeScriptToEvaluateOnNewDocument', {
       identifier: shareMockScript.identifier
     });
+    await send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+    });
     await evaluate('localStorage.removeItem(' + JSON.stringify(shareConfigKey) + ');' +
       'localStorage.removeItem(' + JSON.stringify(shareCacheKey) + ');');
 
@@ -1528,9 +1616,60 @@ async function main() {
     console.log('✓ 旧自定义主题回落浅色，主题面板仅三档且深浅切换生效');
 
     await send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+      media: 'screen',
+      features: [
+        { name: 'prefers-reduced-motion', value: 'no-preference' },
+        { name: 'prefers-reduced-transparency', value: 'no-preference' }
+      ]
     });
     await setViewport(1440, 900, false);
+    await evaluate('document.querySelector("#btnTheme").click()');
+    await delay(40);
+    assert.strictEqual(await evaluate('document.querySelector("#themePop").hidden'), false);
+    var themeExit = await evaluate('(function () {' +
+      'document.querySelector("#btnTheme").click();' +
+      'var layers = document.querySelectorAll("body > .fx-exit-layer");' +
+      'var layer = layers[layers.length - 1];' +
+      'var card = layer && layer.querySelector(".fx-exit-theme");' +
+      'var rect = card && card.getBoundingClientRect();' +
+      'return {' +
+        'count: layers.length,' +
+        'visible: !!card && rect.width > 0 && rect.height > 0,' +
+        'pointerEvents: layer && getComputedStyle(layer).pointerEvents' +
+      '};' +
+    '})()');
+    assert.strictEqual(themeExit.count, 1);
+    assert.strictEqual(themeExit.visible, true);
+    assert.strictEqual(themeExit.pointerEvents, 'none');
+    await evaluate('document.querySelector("#btnTheme").click()');
+    await delay(30);
+    assert.strictEqual(await evaluate('document.querySelectorAll("body > .fx-exit-layer").length'), 0);
+    await evaluate('document.querySelector("#btnTheme").click()');
+    await delay(30);
+
+    var firstCountText = await evaluate('document.querySelector("#heroCount").textContent');
+    await evaluate('document.querySelector("#catPicker .cat-pick").click()');
+    await evaluate('(function () {' +
+      'document.querySelector("#entryAmount").value = "2";' +
+      'document.querySelector("#entryForm").requestSubmit();' +
+    '})()');
+    await waitFor('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).entries.some(function (entry) { return entry.amount === 2; })');
+    await evaluate('(function () {' +
+      'document.querySelector("#entryAmount").value = "4";' +
+      'document.querySelector("#entryForm").requestSubmit();' +
+    '})()');
+    await waitFor('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).entries.some(function (entry) { return entry.amount === 4; })');
+    var countAfterRapid = await evaluate('document.querySelector("#heroCount").textContent');
+    assert.strictEqual(countAfterRapid, String(Number(firstCountText) + 2));
+    assert.strictEqual(await evaluate('document.querySelector("#heroAmount").hasAttribute("data-fx-number")'), true);
+    await delay(620);
+    assert.strictEqual(await evaluate('document.querySelectorAll(".fx-number-roll").length'), 0);
+    assert.strictEqual(await evaluate('document.querySelector("#heroAmount").hasAttribute("data-fx-number")'), false);
+    assert.strictEqual(await evaluate('document.querySelector("#heroAmount").classList.contains("fx-number-source")'), false);
+
+    await evaluate('document.querySelector("#btnClear").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }))');
+    assert.strictEqual(await evaluate('document.querySelectorAll(".fx-ripple").length'), 0);
+
     var spotInitial = await evaluate('(function () {' +
       'var node = document.querySelector("#spotlight");' +
       'var style = getComputedStyle(node);' +
@@ -1578,6 +1717,7 @@ async function main() {
     assert.strictEqual(await evaluate('document.querySelector("#spotlight").classList.contains("is-on")'), true);
 
     await send('Emulation.setEmulatedMedia', {
+      media: 'screen',
       features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
     });
     await navigate();
@@ -1588,7 +1728,15 @@ async function main() {
     '})()');
     assert.strictEqual(spotReduced.display, 'none');
     assert.strictEqual(spotReduced.on, false);
-    await send('Emulation.setEmulatedMedia', { features: [] });
+    assert.strictEqual(await evaluate('document.documentElement.classList.contains("fx-motion-ok")'), false);
+    await evaluate('(function () {' +
+      'var button = document.querySelector("#btnSaveEntry");' +
+      'button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));' +
+      'button.click();' +
+    '})()');
+    await delay(40);
+    assert.strictEqual(await evaluate('document.querySelectorAll(".fx-ripple,.fx-burst,.fx-exit-layer").length'), 0);
+    await send('Emulation.setEmulatedMedia', { media: 'screen', features: [] });
     await navigate();
     await assertNoOverflow('桌面聚光灯');
     console.log('✓ 鼠标聚光灯跟随指针、失焦隐藏并在减少动态时关闭');

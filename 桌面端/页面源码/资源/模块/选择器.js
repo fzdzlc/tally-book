@@ -42,6 +42,12 @@
     var escapeHTML = typeof settings.escapeHTML === 'function'
       ? settings.escapeHTML
       : function (value) { return String(value == null ? '' : value); };
+    var dismissOverlay = typeof settings.dismissOverlay === 'function'
+      ? settings.dismissOverlay
+      : function () {};
+    var cancelOverlay = typeof settings.cancelOverlay === 'function'
+      ? settings.cancelOverlay
+      : function () {};
     var createEvent = typeof settings.createEvent === 'function'
       ? settings.createEvent
       : function (type, init) { return new win.Event(type, init); };
@@ -225,6 +231,7 @@
       closeTimePop(false);
       buildDatePop();
       if (datePicker.isOpen && datePicker.input !== input) closeDatePicker(false);
+      cancelOverlay(datePicker.pop);
 
       var value = input.value;
       var base = isISODate(value) ? fromISO(value) : new Date();
@@ -248,6 +255,7 @@
 
       var input = datePicker.input;
       var wrap = datePicker.wrap;
+      dismissOverlay(datePicker.pop);
       datePicker.isOpen = false;
       datePicker.pop.hidden = true;
       datePicker.input = null;
@@ -512,6 +520,7 @@
       closeDatePicker(false);
       closeTimePop(false);
       buildCategoryPop();
+      cancelOverlay(categoryPicker.pop);
 
       categoryPicker.trigger = elements.mCategoryTrigger;
       categoryPicker.wrap = elements.mCategoryTrigger.closest('.select-wrap');
@@ -528,6 +537,7 @@
       if (!categoryPicker.isOpen || !categoryPicker.pop) return;
 
       var trigger = categoryPicker.trigger;
+      dismissOverlay(categoryPicker.pop);
       categoryPicker.isOpen = false;
       categoryPicker.pop.hidden = true;
       categoryPicker.trigger = null;
@@ -800,6 +810,7 @@
       closeDatePicker(false);
       closeCategoryPop(false);
       buildTimePop();
+      cancelOverlay(timePicker.pop);
 
       var parts = parseTimeValue(input.value);
       if (!parts) {
@@ -828,6 +839,7 @@
 
       var input = timePicker.input;
       var wrap = timePicker.wrap;
+      dismissOverlay(timePicker.pop);
       timePicker.isOpen = false;
       timePicker.pop.hidden = true;
       timePicker.input = null;

@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.7.0","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.8.0","platform":"android"};</script>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -259,11 +259,11 @@ html { -webkit-text-size-adjust: 100%; }
 .scn-sky-c { stop-color: color-mix(in srgb, var(--bg) 88%, var(--brand)); }
 
 /* 光晕：蓝 / 靛紫 / 暖橙三族大模糊光斑，越远越柔 */
-.scn-glow { fill: color-mix(in srgb, var(--accent) 14%, transparent); filter: blur(60px); }
-.scn-cloud { fill: color-mix(in srgb, var(--brand) 12%, transparent); filter: blur(52px); }
-.scn-aurora-a { fill: color-mix(in srgb, var(--brand) 14%, transparent); filter: blur(46px); }
-.scn-aurora-b { fill: color-mix(in srgb, var(--accent) 12%, transparent); filter: blur(50px); }
-.scn-aura-warm { fill: color-mix(in srgb, var(--warn) 7%, transparent); filter: blur(64px); }
+.scn-glow { fill: color-mix(in srgb, var(--accent) 14%, transparent); filter: blur(34px); }
+.scn-cloud { fill: color-mix(in srgb, var(--brand) 12%, transparent); filter: blur(32px); }
+.scn-aurora-a { fill: color-mix(in srgb, var(--brand) 14%, transparent); filter: blur(30px); }
+.scn-aurora-b { fill: color-mix(in srgb, var(--accent) 12%, transparent); filter: blur(32px); }
+.scn-aura-warm { fill: color-mix(in srgb, var(--warn) 7%, transparent); filter: blur(36px); }
 
 html.is-dark .scn-sky-a { stop-color: color-mix(in srgb, var(--bg) 88%, #fff); }
 html.is-dark .scn-sky-b { stop-color: var(--bg); }
@@ -337,14 +337,17 @@ html.fx-enabled .hero::after {
 html.fx-enabled .hero::before {
   animation: fx-rail 4.8s ease-in-out infinite alternate;
 }
-html.fx-enabled .scn-aurora-a,
-html.fx-enabled .scn-aurora-b,
-html.fx-enabled .scn-glow {
-  transform-origin: center;
-  animation: fx-aurora-a 16s ease-in-out infinite alternate;
+/* 背景光斑只对整个 SVG 做 transform 漂移（单个合成层，不再每帧重跑 5 个 blur），
+   周期拉长到 30s+，视觉上更接近苹果壁纸那种"几乎察觉不到在动"的呼吸感 */
+html.fx-enabled .bg-scene {
+  will-change: transform;
+  animation: fx-scene-drift 38s ease-in-out infinite alternate;
 }
-html.fx-enabled .scn-aurora-b { animation-name: fx-aurora-b; animation-duration: 20s; }
-html.fx-enabled .scn-glow { animation-duration: 24s; }
+@keyframes fx-scene-drift {
+  0% { transform: translate3d(-1.2%, -0.8%, 0) scale(1.04); }
+  50% { transform: translate3d(1.0%, 0.9%, 0) scale(1.07); }
+  100% { transform: translate3d(-0.6%, 1.2%, 0) scale(1.05); }
+}
 html.fx-enabled .card,
 html.fx-enabled .plans-card {
   transition: transform .34s var(--ease-spring), box-shadow .28s var(--ease),
@@ -709,6 +712,504 @@ html.fx-enabled .hero.is-tilting .hero-delta {
 @keyframes fx-number-overlay {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+
+/* ==========================================================================
+   精致动效层（v1.8）：参考 React Bits / Aceternity / Motion Primitives /
+   Cult UI / Animate UI / Libraries.dev 的高频签名效果，全部用纯 CSS + 少量 JS
+   离线实现。原则：
+   - 只动 transform / opacity / filter，绝不触发布局
+   - 常驻动画只在「细指针 + 允许动态」时开启；减少动态时全部关闭
+   - 所有装饰层 pointer-events: none，不改变任何原有尺寸与间距
+   ========================================================================== */
+
+/* ---------- 滚动进度：极细顶部光条 ---------- */
+.scroll-progress {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 2px;
+  z-index: 95;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s var(--ease);
+}
+.scroll-progress.is-on { opacity: 1; }
+.scroll-progress i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
+  transform: scaleX(var(--fx-progress, 0));
+  background: linear-gradient(90deg,
+    var(--brand) 0%,
+    var(--accent) 55%,
+    color-mix(in srgb, var(--brand) 70%, #fff) 100%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--brand) 70%, transparent),
+    0 0 2px color-mix(in srgb, var(--accent) 80%, transparent);
+  will-change: transform;
+}
+
+/* ---------- 主题切换：从按钮扩散的圆形揭幕（Animate UI / View Transition 同款） ---------- */
+.theme-reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%),
+    color-mix(in srgb, var(--brand) 26%, #fff) 0%,
+    color-mix(in srgb, var(--accent) 22%, #fff) 55%,
+    transparent 78%);
+  clip-path: circle(0% at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%));
+  will-change: clip-path, opacity;
+}
+html.is-dark .theme-reveal {
+  background: radial-gradient(circle at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%),
+    color-mix(in srgb, var(--brand) 48%, #000) 0%,
+    color-mix(in srgb, var(--accent) 40%, #000) 55%,
+    transparent 78%);
+}
+.theme-reveal.is-playing {
+  animation: fx-theme-reveal .52s var(--ease) both;
+}
+@keyframes fx-theme-reveal {
+  0% { opacity: 0; clip-path: circle(0% at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%)); }
+  22% { opacity: .9; }
+  100% { opacity: 0; clip-path: circle(150% at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%)); }
+}
+
+/* ---------- 背景：极光带 + 微粒（React Bits Aurora / Aceternity） ---------- */
+.bg-scene .scn-ribbon {
+  fill: none;
+  stroke-linecap: round;
+  opacity: .5;
+  filter: blur(14px);
+  stroke-dasharray: 1400 600;
+  stroke-dashoffset: 0;
+}
+html.fx-enabled .bg-scene .scn-ribbon {
+  animation: fx-ribbon-drift 36s ease-in-out infinite alternate;
+}
+.bg-scene .scn-ribbon-a { stroke: color-mix(in srgb, var(--brand) 22%, transparent); }
+.bg-scene .scn-ribbon-b { stroke: color-mix(in srgb, var(--accent) 18%, transparent); }
+html.is-dark .bg-scene .scn-ribbon-a { stroke: color-mix(in srgb, var(--brand) 30%, transparent); }
+html.is-dark .bg-scene .scn-ribbon-b { stroke: color-mix(in srgb, var(--accent) 26%, transparent); }
+@keyframes fx-ribbon-drift {
+  from { transform: translate3d(-3%, 1%, 0); }
+  to { transform: translate3d(3%, -2%, 0); }
+}
+
+/* 浮游微粒：少量绝对定位小点，只动 transform 与 opacity */
+.bg-particles {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bg-particles i {
+  position: absolute;
+  left: var(--px, 50%);
+  top: var(--py, 50%);
+  width: var(--pd, 5px);
+  height: var(--pd, 5px);
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--brand) 55%, #fff) 0%, color-mix(in srgb, var(--brand) 30%, transparent) 60%, transparent 100%);
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  animation: fx-particle-drift var(--pt, 26s) ease-in-out var(--pdel, 0s) infinite alternate;
+  will-change: transform, opacity;
+}
+.bg-particles i:nth-child(3n) { background: color-mix(in srgb, var(--accent) 70%, #fff); }
+.bg-particles i:nth-child(2n) { animation-duration: calc(var(--pt, 18s) * 1.35); }
+.bg-particles i:nth-child(4n) { animation-direction: alternate-reverse; }
+@keyframes fx-particle-drift {
+  0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(.8); }
+  25% { opacity: var(--po, .5); }
+  75% { opacity: var(--po, .5); }
+  100% { opacity: 0; transform: translate3d(var(--px2, 26px), var(--py2, -30px), 0) scale(1.15); }
+}
+html.is-dark .bg-particles i { opacity: 0; box-shadow: 0 0 14px color-mix(in srgb, var(--brand) 80%, transparent); }
+
+/* ---------- 卡片：指针跟随聚光灯 + 极光描边（Aceternity Spotlight Card / Border Beam） ---------- */
+.hero, .card, .plans-card {
+  position: relative;
+}
+/* 卡片内层微高光：顶部 1px 渐变线在悬停时点亮（Cult UI TextureCard 的纸面质感） */
+html.fx-enabled .card.sp-card::after,
+html.fx-enabled .plans-card.sp-card::after {
+  transition: opacity .3s var(--ease), filter .3s var(--ease);
+}
+html.fx-enabled .sp-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(280px circle at var(--mx, 50%) var(--my, 0%),
+      color-mix(in srgb, #fff 26%, transparent) 0%,
+      color-mix(in srgb, var(--brand) 15%, transparent) 18%,
+      color-mix(in srgb, var(--accent) 11%, transparent) 42%,
+      transparent 70%);
+  transition: opacity .3s var(--ease);
+  will-change: opacity;
+}
+html.fx-enabled .sp-card:hover::before,
+html.fx-enabled .sp-card.is-pointer::before { opacity: 1; }
+html.fx-enabled .sp-card > :not(.fx-hero-aura):not(.fx-sparkles) { position: relative; z-index: 1; }
+
+/* 主卡与数据卡 / 统计卡 / 签到卡：悬停时极光描边亮起 */
+@media (hover: hover) and (pointer: fine) {
+  html.fx-enabled .card.sp-card::after,
+  html.fx-enabled .plans-card.sp-card::after {
+    background: var(--glass-ring);
+    transition: opacity .3s var(--ease);
+  }
+  html.fx-enabled .card.sp-card:hover::after,
+  html.fx-enabled .plans-card.sp-card:hover::after {
+    background:
+      linear-gradient(135deg,
+        color-mix(in srgb, var(--brand) 90%, transparent) 0%,
+        color-mix(in srgb, var(--accent) 80%, transparent) 30%,
+        color-mix(in srgb, #fff 70%, transparent) 52%,
+        color-mix(in srgb, var(--brand) 70%, transparent) 76%,
+        color-mix(in srgb, var(--accent) 90%, transparent) 100%);
+    background-size: 220% 220%;
+    animation: fx-border-pan 5.2s linear infinite;
+  }
+}
+@keyframes fx-border-pan {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* ---------- Hero：极光引擎 + 金额流光（React Bits ShinyText） ----------
+   金额文字用 background-clip:text 本身承载渐变：静止时品牌色只占 6% 的一小段，
+   看起来仍是实色墨字；高光带缓慢扫过时出现一道柔和的蓝紫亮边。
+   减少动态 / 低电量时回退为纯色，不会发虚。 */
+html.fx-enabled .hero .hero-amount {
+  /* 200% 宽的渐变：左右两侧全是实色墨字，中间一小段高光；
+     位移 0% / 100% 时高光都在可视区之外，只有动画过程里会扫过文字 */
+  background-image: linear-gradient(100deg,
+    var(--text) 0%,
+    var(--text) 40%,
+    color-mix(in srgb, var(--brand) 80%, #fff) 48%,
+    color-mix(in srgb, var(--accent) 70%, #fff) 51%,
+    var(--text) 59%,
+    var(--text) 100%);
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: fx-shiny-text 7.2s ease-in-out infinite;
+}
+html.is-dark.fx-enabled .hero .hero-amount {
+  background-image: linear-gradient(100deg,
+    var(--text) 0%,
+    var(--text) 40%,
+    color-mix(in srgb, var(--brand) 75%, #fff) 48%,
+    color-mix(in srgb, var(--accent) 68%, #fff) 51%,
+    var(--text) 59%,
+    var(--text) 100%);
+}
+@keyframes fx-shiny-text {
+  0%, 72%, 100% { background-position: 100% 0; }
+  32% { background-position: 0% 0; }
+}
+html.fx-low-power .hero .hero-amount { animation: none; background: none; -webkit-text-fill-color: currentColor; color: var(--text); }
+/* Hero 内部流动的极光光球：只动 transform，不触发布局 */
+html.fx-enabled .hero > .fx-hero-aura {
+  position: absolute;
+  inset: -40% -20%;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+  opacity: .85;
+}
+.fx-hero-aura i {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+  animation: fx-hero-orb-a 22s ease-in-out infinite alternate;
+}
+.fx-hero-aura i:nth-child(1) {
+  width: 46%; height: 70%;
+  left: 6%; top: 6%;
+  background: radial-gradient(circle at 50% 50%,
+    color-mix(in srgb, var(--brand) 30%, transparent) 0%,
+    color-mix(in srgb, var(--brand) 12%, transparent) 42%,
+    transparent 72%);
+}
+.fx-hero-aura i:nth-child(2) {
+  width: 40%; height: 62%;
+  right: 10%; top: -6%;
+  background: radial-gradient(circle at 50% 50%,
+    color-mix(in srgb, var(--accent) 28%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 11%, transparent) 42%,
+    transparent 72%);
+  animation-name: fx-hero-orb-b;
+  animation-duration: 26s;
+  animation-delay: -4s;
+}
+.fx-hero-aura i:nth-child(3) {
+  width: 34%; height: 54%;
+  left: 46%; bottom: -16%;
+  background: radial-gradient(circle at 50% 50%,
+    color-mix(in srgb, var(--warn) 15%, transparent) 0%,
+    color-mix(in srgb, var(--warn) 6%, transparent) 42%,
+    transparent 72%);
+  animation-name: fx-hero-orb-c;
+  animation-duration: 30s;
+  animation-delay: -8s;
+}
+@keyframes fx-hero-orb-a {
+  0% { transform: translate3d(-6%, 4%, 0) scale(1); }
+  100% { transform: translate3d(28%, 12%, 0) scale(1.18); }
+}
+@keyframes fx-hero-orb-b {
+  0% { transform: translate3d(10%, 0, 0) scale(1.05); }
+  100% { transform: translate3d(-26%, 18%, 0) scale(.92); }
+}
+@keyframes fx-hero-orb-c {
+  0% { transform: translate3d(0, 10%, 0) scale(.95); }
+  100% { transform: translate3d(22%, -18%, 0) scale(1.12); }
+}
+html.fx-enabled .hero > .hero-main,
+html.fx-enabled .hero > .hero-delta,
+html.fx-enabled .hero > .hero-metrics { position: relative; z-index: 1; }
+
+/* 角标星点闪烁（Cult UI / Aceternity Sparkles，纯 CSS） */
+.fx-sparkles {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.fx-sparkles i {
+  position: absolute;
+  left: var(--sx, 50%);
+  top: var(--sy, 50%);
+  width: var(--ss, 10px);
+  height: var(--ss, 10px);
+  background: color-mix(in srgb, var(--brand) 70%, #fff);
+  clip-path: polygon(50% 0%, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0% 50%, 40% 40%);
+  opacity: 0;
+  animation: fx-twinkle var(--sd, 5s) ease-in-out var(--sdel, 0s) infinite;
+  will-change: transform, opacity;
+}
+.fx-sparkles i:nth-child(even) {
+  background: color-mix(in srgb, var(--accent) 70%, #fff);
+  animation-delay: -2.2s;
+}
+@keyframes fx-twinkle {
+  0%, 100% { opacity: 0; transform: scale(.3) rotate(0deg); }
+  45%, 55% { opacity: .85; transform: scale(1) rotate(45deg); }
+}
+
+/* ---------- 记一笔：金额输入聚焦时的光斑涟漪（Motion Primitives 风格） ---------- */
+.amount-field { position: relative; }
+.amount-field::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--brand), var(--accent), transparent);
+  transform: scaleX(0);
+  transform-origin: 50% 50%;
+  opacity: 0;
+  transition: transform .36s var(--ease-spring), opacity .24s var(--ease);
+  pointer-events: none;
+}
+.amount-field:focus-within::after { transform: scaleX(1); opacity: 1; }
+html.fx-enabled .amount-field:focus-within {
+  box-shadow: none;
+}
+
+/* ---------- 标签栏：滑动胶囊指示（Motion Primitives AnimatedTabs / Animate UI） ---------- */
+html.fx-enabled .tabbar { position: fixed; }
+html.fx-enabled .tabbar .tab-thumb {
+  position: absolute;
+  z-index: 0;
+  top: 6px;
+  left: 0;
+  height: calc(100% - 12px);
+  width: var(--tt-w, 0px);
+  border-radius: var(--r-pill);
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 58%),
+    color-mix(in srgb, var(--brand) 15%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-sheen), inset 0 -1px 1px rgba(28, 28, 40, .06),
+    0 2px 8px -3px color-mix(in srgb, var(--brand) 34%, transparent);
+  transform: translate3d(var(--tt-x, 0px), 0, 0);
+  transition: transform .42s var(--ease-spring), width .42s var(--ease-spring);
+  will-change: transform, width;
+  opacity: 0;
+}
+html.fx-enabled .tabbar .tab-thumb.is-ready { opacity: 1; }
+html.fx-enabled .tab-item {
+  background: transparent !important;
+  z-index: 1;
+}
+html.fx-enabled .tab-item:hover { background: var(--fill) !important; }
+html.fx-enabled .tab-item.is-active { box-shadow: none; }
+html.fx-enabled .tab-item.is-active::after {
+  display: none;
+}
+html.is-dark.fx-enabled .tabbar .tab-thumb {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 58%),
+    color-mix(in srgb, var(--brand) 26%, transparent);
+}
+
+/* ---------- 明细 / 计划：交错入场（Motion Primitives AnimatedGroup / InView） ---------- */
+@keyframes fx-stagger-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+html.fx-enabled .record-list.is-staggering .row,
+html.fx-enabled .plan-list.is-staggering .plan-item,
+html.fx-enabled .progress-chain.is-staggering .progress-item {
+  animation: fx-stagger-in .46s var(--ease) both;
+  animation-delay: calc(var(--fx-i, 0) * 34ms);
+}
+html.fx-enabled .cat-picker .cat-pick,
+html.fx-enabled .cat-row .cat-chip { --fx-i: 0; }
+
+/* ---------- 按钮：点击星火（React Bits ClickSpark，轻量 DOM 实现） ---------- */
+.fx-spark {
+  position: fixed;
+  z-index: 96;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.fx-spark i {
+  position: absolute;
+  left: -1.5px;
+  top: -1.5px;
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--brand);
+  opacity: 0;
+  transform-origin: 50% 50%;
+  animation: fx-spark .52s var(--ease) var(--fx-delay, 0ms) forwards;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--brand) 70%, transparent);
+}
+.fx-spark i:nth-child(3n) { background: var(--accent); }
+.fx-spark i:nth-child(2n) { height: 8px; }
+@keyframes fx-spark {
+  0% { opacity: 1; transform: rotate(var(--fx-a, 0deg)) translateY(0) scaleY(.4); }
+  60% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--fx-a, 0deg)) translateY(calc(var(--fx-d, 22px) * -1)) scaleY(1); }
+}
+
+/* ---------- 计划完成：纸屑高光 + 光环（Motion Primitives Confetti / Aceternity Sparkles） ---------- */
+.fx-burst-host::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--brand) 75%, transparent);
+  pointer-events: none;
+  animation: fx-ring .62s var(--ease) forwards;
+  z-index: 7;
+}
+@keyframes fx-ring {
+  0% { opacity: .9; transform: scale(.4); }
+  100% { opacity: 0; transform: scale(4.4); }
+}
+
+/* ---------- 签到：今天格子呼吸光环（Cult UI GlowVariant 轻量版） ---------- */
+html.fx-enabled .ck-cell.is-today {
+  animation: fx-today-pulse 2.4s ease-in-out infinite;
+}
+@keyframes fx-today-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--brand), 0 0 0 3px transparent; }
+  50% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--brand), 0 0 0 7px color-mix(in srgb, var(--brand) 16%, transparent); }
+}
+
+/* ---------- 时间/日期选择器：当前格与今天高光 ---------- */
+html.fx-enabled .date-cell.is-today { position: relative; }
+
+/* ---------- 品牌标记：微弱呼吸光晕 ---------- */
+html.fx-enabled .brand-mark {
+  position: relative;
+  overflow: hidden;
+}
+html.fx-enabled .brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: -60% -100%;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .55) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: fx-brand-sheen 6.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes fx-brand-sheen {
+  0%, 66% { transform: translateX(-120%); }
+  82%, 100% { transform: translateX(120%); }
+}
+
+/* 低性能路径：与 reduced-motion 同等关停常驻动画（JS 检测到持续低帧率时启用） */
+html.fx-low-power .cat-pick[aria-checked="true"] { animation: none !important; }
+html.fx-low-power .progress-item.is-latest .progress-node { animation: none !important; }
+html.fx-enabled .progress-item.is-latest .progress-node::after { display: none !important; }
+
+/* ---------- 自适应降级 ---------- */
+/* 触屏 / 粗指针：关掉高开销的常驻光球与微粒动画，保留内容可读性 */
+@media (hover: none), (pointer: coarse) {
+  .bg-particles, .fx-sparkles { display: none; }
+  html.fx-enabled .hero > .fx-hero-aura { opacity: .5; }
+  html.fx-enabled .hero > .fx-hero-aura i { animation: none; }
+  html.fx-enabled .tabbar .tab-thumb { transition-duration: .26s; }
+}
+/* 低帧率设备的保底：由 JS 加上 fx-low-power 类 */
+html.fx-low-power .bg-particles,
+html.fx-low-power .fx-sparkles,
+html.fx-low-power .fx-hero-aura i,
+html.fx-low-power .brand-mark::after { display: none !important; animation: none !important; }
+html.fx-low-power .hero .hero-amount { animation: none !important; background: none !important; -webkit-text-fill-color: currentColor !important; color: var(--text) !important; }
+html.fx-low-power .bg-scene .scn-ribbon { animation: none !important; }
+html.fx-low-power .bg-scene { animation: none !important; }
+html.fx-low-power .scn-ribbon { animation: none !important; }
+html.fx-low-power .tab-item.is-active::after { animation: none !important; }
+html.fx-low-power .ck-cell.is-today { animation: none !important; }
+html.fx-low-power .hero > .fx-hero-aura { opacity: .45; }
+html.fx-low-power .hero::before { animation: none !important; }
+
+/* 减少动态：新特效层一并关停 */
+@media (prefers-reduced-motion: reduce) {
+  .scroll-progress { display: none !important; }
+  .theme-reveal { display: none !important; }
+  .bg-particles, .fx-sparkles, .fx-spark, .fx-hero-aura { display: none !important; }
+  html.fx-enabled .hero .hero-amount { animation: none !important; background: none !important; -webkit-text-fill-color: currentColor !important; color: var(--text) !important; }
+  html.fx-enabled .bg-scene .scn-ribbon { animation: none !important; }
+  html.fx-enabled .ck-cell.is-today { animation: none !important; }
+  html.fx-enabled .brand-mark::after { animation: none !important; }
+  html.fx-enabled .progress-item.is-latest .progress-node { animation: none !important; }
+  html.fx-enabled .cat-pick[aria-checked="true"] { animation: none !important; }
+  html.fx-enabled .card.sp-card:hover::after,
+  html.fx-enabled .plans-card.sp-card:hover::after { animation: none !important; }
 }
 
 body {
@@ -1654,6 +2155,13 @@ html.is-mobile-app .topbar {
     color-mix(in srgb, var(--brand) 38%, transparent),
     var(--brand));
 }
+html.fx-enabled .progress-item.is-latest .progress-node {
+  animation: fx-node-breathe 2.8s ease-in-out infinite;
+}
+@keyframes fx-node-breathe {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--brand) 8%, transparent), 0 0 18px 2px color-mix(in srgb, var(--brand) 35%, transparent); }
+}
 .plan-item.is-done .plan-timeline-line::after {
   content: '';
   position: absolute;
@@ -2182,6 +2690,12 @@ html.is-mobile-app .topbar {
   border-bottom-color: var(--brand);
   box-shadow: 0 2px 0 0 var(--brand);
 }
+html.fx-enabled .amount-field:focus-within input {
+  text-shadow: 0 0 22px color-mix(in srgb, var(--brand) 35%, transparent);
+}
+html.fx-enabled .amount-row input {
+  transition: text-shadow .35s var(--ease);
+}
 .amount-cur { font-size: 22px; color: var(--muted); font-weight: 500; }
 .amount-row input {
   flex: 1 1 auto;
@@ -2247,6 +2761,14 @@ html.is-mobile-app .topbar {
   color: var(--on-brand);
   font-weight: 600;
 }
+@keyframes fx-cat-pop {
+  0% { transform: scale(.94); }
+  55% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+html.fx-enabled .cat-pick[aria-checked="true"] { animation: fx-cat-pop .32s var(--ease-spring); }
+html.fx-enabled .cat-pick .dot { transition: transform .28s var(--ease-spring); }
+html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); box-shadow: 0 0 0 2px rgba(255,255,255,.4); }
 
 /* iOS 分组行：日期与备注各占一行，标签在左、控件在右，发丝线分隔 */
 .entry-row {
@@ -2555,6 +3077,12 @@ html.is-mobile-app .topbar {
 .row:hover { background: var(--fill); }
 .row:hover::before, .row:hover + .row::before { opacity: 0; }
 .row-dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: 0 0 auto; }
+/* 明细行悬停：左侧圆点亮起光圈、整行轻抬（只动 transform/opacity，不触发布局） */
+html.fx-enabled .row .row-dot { transition: transform .24s var(--ease-spring), box-shadow .24s var(--ease); }
+html.fx-enabled .row:hover .row-dot {
+  transform: scale(1.35);
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent), 0 0 12px 1px color-mix(in srgb, currentColor 50%, transparent);
+}
 .row-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2681,8 +3209,10 @@ html.is-mobile-app .topbar {
 
 .donut-wrap { display: flex; align-items: center; gap: 16px; margin: 10px 0 2px; }
 #donut { flex: 0 0 auto; }
-#donut .seg { transition: opacity var(--dur) var(--ease); }
-#donut .seg:hover { opacity: .78; }
+/* 不设 transform-origin：SVG 圆自身用 transform="rotate(-90 70 70)" 绕中心旋转，
+   CSS transform-origin 会把它改成另一个支点导致圆环整体偏离可见区域 */
+#donut .seg { transition: opacity var(--dur) var(--ease), stroke-width var(--dur) var(--ease-spring); }
+#donut .seg:hover { opacity: 1; stroke-width: 20; }
 .donut-center-1 { font-size: 19px; font-weight: 600; fill: var(--text); }
 .donut-center-2 { font-size: var(--fs-2xs); fill: var(--muted); }
 
@@ -4079,6 +4609,8 @@ html.is-dark .field select { color-scheme: dark; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  /* 无限循环动画不能用 .01ms 结束（仍会无限重播），必须显式 none */
+  *, *::before, *::after { animation-iteration-count: 1 !important; }
   .spotlight { display: none; }
   html.fx-enabled .hero,
   html.fx-enabled .hero.is-tilting {
@@ -4088,6 +4620,13 @@ html.is-dark .field select { color-scheme: dark; }
   html.fx-enabled .scn-aurora-a,
   html.fx-enabled .scn-aurora-b,
   html.fx-enabled .scn-glow,
+  html.fx-enabled .bg-scene,
+  html.fx-enabled .bg-scene .scn-ribbon,
+  html.fx-enabled .ck-cell.is-today,
+  html.fx-enabled .brand-mark::after,
+  html.fx-enabled .progress-item.is-latest .progress-node,
+  html.fx-enabled .cat-pick[aria-checked="true"],
+  html.fx-enabled .tab-thumb,
   .tab-item.is-active::after,
   .seg,
   .bar i {
@@ -4454,9 +4993,13 @@ html.is-dark .field select { color-scheme: dark; }
   <ellipse class="scn-aurora-b" cx="1080" cy="420" rx="520" ry="300" transform="rotate(-12 1080 420)"/>
   <ellipse class="scn-cloud" cx="520" cy="760" rx="640" ry="260"/>
   <ellipse class="scn-aura-warm" cx="1240" cy="820" rx="420" ry="220"/>
+  <path class="scn-ribbon scn-ribbon-a" d="M-120 620 C 240 380, 520 760, 830 520 S 1320 250, 1620 420"/>
+  <path class="scn-ribbon scn-ribbon-b" d="M-80 220 C 260 480, 620 180, 940 380 S 1420 560, 1600 300"/>
 </svg>
 <div class="bg-grain" aria-hidden="true"></div>
 <div class="spotlight" id="spotlight" aria-hidden="true"></div>
+<div class="scroll-progress" id="scrollProgress" aria-hidden="true"><i></i></div>
+<div class="theme-reveal" id="themeReveal" aria-hidden="true"></div>
 
 
 <div class="app-shell">
@@ -7261,10 +7804,15 @@ html.is-dark .field select { color-scheme: dark; }
     function setThemeMode(mode) {
       var normalized = preferences.normalizeMode(mode);
       if (!normalized) return state.mode;
+      var previousDark = preferences.isDark(state.mode, systemDark());
       state.mode = normalized;
+      var nextDark = preferences.isDark(state.mode, systemDark());
       applyTheme();
       saveTheme();
       syncThemeUI();
+      if (previousDark !== nextDark && typeof settings.onThemeReveal === 'function') {
+        settings.onThemeReveal();
+      }
       return state.mode;
     }
 
@@ -8498,6 +9046,20 @@ html.is-dark .field select { color-scheme: dark; }
     var cleanupBound = false;
     var destroyed = false;
 
+    var cardSpotBound = false;
+    var tabThumbBound = false;
+    var tabThumb = null;
+    var scrollProgressBound = false;
+    var scrollProgressEl = null;
+    var scrollFrame = 0;
+    var particlesInserted = false;
+    var heroDecorated = false;
+    var staggerBound = false;
+    var lowPowerChecked = false;
+    var revealListenerBound = false;
+    var numberTreeObserver = null;
+    var numberStateList = [];
+
     root.classList.add('fx-enabled');
     if (motionQuery) root.classList.toggle('fx-motion-ok', !motionQuery.matches);
     if (transparencyQuery) root.classList.toggle('fx-solid-exits', transparencyQuery.matches);
@@ -8573,6 +9135,351 @@ html.is-dark .field select { color-scheme: dark; }
         catch (error) { return null; }
       }
       return null;
+    }
+
+
+    /* ---------- 卡片聚光灯：指针位置写入 CSS 变量，由 CSS 做径向渐变 ---------- */
+    function bindCardSpotlight() {
+      if (cardSpotBound || destroyed) return;
+      cardSpotBound = true;
+      var cards = typeof doc.querySelectorAll === 'function'
+        ? Array.prototype.slice.call(doc.querySelectorAll('.hero, .card, .plans-card'))
+        : [];
+      cards.forEach(function (card) {
+        if (!card || !card.classList) return;
+        card.classList.add('sp-card');
+        var lastX = 0;
+        var lastY = 0;
+        var pending = false;
+        function apply() {
+          pending = false;
+          if (destroyed || !card.style) return;
+          card.style.setProperty('--mx', lastX.toFixed(1) + '%');
+          card.style.setProperty('--my', lastY.toFixed(1) + '%');
+        }
+        function onMove(event) {
+          if (reduced() || !event || event.pointerType !== 'mouse') return;
+          if (!pointerFine()) return;
+          var rect;
+          try { rect = card.getBoundingClientRect(); }
+          catch (error) { return; }
+          if (!rect || !rect.width || !rect.height) return;
+          lastX = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+          lastY = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+          if (!pending) {
+            pending = true;
+            safeRaf(apply);
+          }
+        }
+        function onLeave() {
+          if (card.style) {
+            card.style.removeProperty('--mx');
+            card.style.removeProperty('--my');
+          }
+        }
+        listen(card, 'pointermove', onMove, true);
+        listen(card, 'pointerenter', onMove, true);
+        listen(card, 'pointerleave', onLeave, true);
+        listen(card, 'pointercancel', onLeave, true);
+      });
+    }
+
+    /* ---------- Hero 装饰：流动极光光球 + 角标星点（纯装饰，aria-hidden） ---------- */
+    function decorateHero() {
+      if (heroDecorated || destroyed) return;
+      heroDecorated = true;
+      var hero = typeof doc.querySelector === 'function' ? doc.querySelector('.hero') : null;
+      if (!hero || typeof doc.createElement !== 'function') return;
+      if (!hero.querySelector('.fx-hero-aura')) {
+        var aura = doc.createElement('span');
+        aura.className = 'fx-hero-aura';
+        aura.setAttribute('aria-hidden', 'true');
+        for (var i = 0; i < 3; i++) aura.appendChild(doc.createElement('i'));
+        var anchor = hero.firstChild || null;
+        if (anchor && typeof hero.insertBefore === 'function') hero.insertBefore(aura, anchor);
+        else hero.appendChild(aura);
+      }
+      if (!hero.querySelector('.fx-sparkles')) {
+        var sparkles = doc.createElement('span');
+        sparkles.className = 'fx-sparkles';
+        sparkles.setAttribute('aria-hidden', 'true');
+        var spots = [
+          [82, 22, 11, 5.2, 0], [91, 64, 8, 6.4, -1.8], [70, 78, 7, 5.8, -3.2],
+          [46, 16, 6, 7.1, -4.4], [97, 34, 6, 6.1, -2.6]
+        ];
+        spots.forEach(function (s) {
+          var dot = doc.createElement('i');
+          dot.style.setProperty('--sx', s[0] + '%');
+          dot.style.setProperty('--sy', s[1] + '%');
+          dot.style.setProperty('--ss', s[2] + 'px');
+          dot.style.setProperty('--sd', s[3] + 's');
+          dot.style.setProperty('--sdel', s[4] + 's');
+          sparkles.appendChild(dot);
+        });
+        hero.appendChild(sparkles);
+      }
+    }
+
+    /* ---------- 背景微粒：少量浮游光点（只在细指针且允许动态时插入） ---------- */
+    function insertParticles() {
+      if (particlesInserted || destroyed) return;
+      particlesInserted = true;
+      if (typeof doc.createElement !== 'function' || !doc.body || typeof doc.body.appendChild !== 'function') return;
+      // 只有真实页面（存在背景景片）才注入微粒，测试桩 DOM 不做装饰
+      if (typeof doc.querySelector !== 'function' || !doc.querySelector('.bg-scene')) return;
+      if (!pointerFine()) return;
+      var host = doc.createElement('div');
+      host.className = 'bg-particles';
+      host.setAttribute('aria-hidden', 'true');
+      var seeds = [
+        [8, 30, 5, 18, 0, 34, -28], [18, 72, 4, 21, -3, -22, -36],
+        [30, 18, 6, 16, -6, 28, 34], [42, 84, 4, 23, -9, 30, -24],
+        [56, 12, 5, 20, -4, -26, 30], [66, 68, 6, 17, -1, 24, -38],
+        [78, 26, 4, 22, -7, -30, 26], [88, 78, 5, 19, -5, 32, -30],
+        [94, 46, 4, 24, -2, -18, 36], [12, 52, 3, 25, -11, 20, 30],
+        [50, 46, 3, 19, -8, -28, -26], [72, 90, 4, 21, -13, 22, 34]
+      ];
+      seeds.forEach(function (s) {
+        var dot = doc.createElement('i');
+        dot.style.setProperty('--px', s[0] + '%');
+        dot.style.setProperty('--py', s[1] + '%');
+        dot.style.setProperty('--pd', s[2] + 'px');
+        dot.style.setProperty('--pt', s[3] + 's');
+        dot.style.setProperty('--pdel', s[4] + 's');
+        dot.style.setProperty('--px2', s[5] + 'px');
+        dot.style.setProperty('--py2', s[6] + 'px');
+        dot.style.setProperty('--po', '0.42');
+        host.appendChild(dot);
+      });
+      doc.body.appendChild(host);
+    }
+
+    /* ---------- 标签栏：滑动胶囊指示 ---------- */
+    function updateTabThumb(animate) {
+      if (!tabThumb || destroyed) return;
+      var tabbar = tabThumb.parentNode;
+      if (!tabbar || typeof tabbar.querySelector !== 'function') return;
+      var active = tabbar.querySelector('.tab-item.is-active');
+      if (!active) {
+        tabThumb.classList.remove('is-ready');
+        return;
+      }
+      if (!animate) tabThumb.style.transition = 'none';
+      var barRect, btnRect;
+      try {
+        barRect = tabbar.getBoundingClientRect();
+        btnRect = active.getBoundingClientRect();
+      } catch (error) { return; }
+      if (!barRect || !btnRect || !btnRect.width) return;
+      var x = btnRect.left - barRect.left;
+      var w = btnRect.width;
+      tabThumb.style.setProperty('--tt-x', x.toFixed(1) + 'px');
+      tabThumb.style.setProperty('--tt-w', w.toFixed(1) + 'px');
+      tabThumb.style.width = w.toFixed(1) + 'px';
+      tabThumb.style.transform = 'translate3d(' + x.toFixed(1) + 'px, 0, 0)';
+      tabThumb.classList.add('is-ready');
+      if (!animate) {
+        // 无动画定位时临时关掉过渡，下一帧再恢复，避免闪现滑动
+        tabThumb.style.transition = 'none';
+        safeRaf(function () {
+          if (tabThumb) tabThumb.style.transition = '';
+        });
+      }
+    }
+
+    function bindTabThumb() {
+      if (tabThumbBound || destroyed) return;
+      tabThumbBound = true;
+      var tabbar = typeof doc.querySelector === 'function' ? doc.querySelector('#tabbar') : null;
+      if (!tabbar || typeof doc.createElement !== 'function') return;
+      tabThumb = doc.createElement('span');
+      tabThumb.className = 'tab-thumb';
+      tabThumb.setAttribute('aria-hidden', 'true');
+      tabbar.insertBefore(tabThumb, tabbar.firstChild || null);
+      updateTabThumb(false);
+      // 标签激活状态变化通过点击和视图切换触发
+      listen(tabbar, 'click', function () {
+        win.setTimeout(function () { updateTabThumb(true); }, 0);
+      }, true);
+      var pendingFrame = 0;
+      listen(win, 'resize', function () {
+        if (pendingFrame) safeCancel(pendingFrame);
+        pendingFrame = safeRaf(function () {
+          pendingFrame = 0;
+          updateTabThumb(false);
+        });
+      }, true);
+      if (typeof win.MutationObserver === 'function') {
+        var observer = new win.MutationObserver(function () {
+          updateTabThumb(true);
+        });
+        var buttons = typeof tabbar.querySelectorAll === 'function'
+          ? tabbar.querySelectorAll('.tab-item')
+          : [];
+        Array.prototype.slice.call(buttons).forEach(function (button) {
+          observer.observe(button, { attributes: true, attributeFilter: ['class'] });
+        });
+        observers.push(observer);
+      }
+    }
+
+    /* ---------- 点击星火：按钮按下时从点击点射出 6 条短光线 ---------- */
+    var SPARK_SELECTOR = '.btn-primary, .tab-item, .chip, .cat-chip, .cat-pick, .month-step, .confirm-btn, .sound-preset';
+    function addSpark(event) {
+      if (reduced() || !event || event.defaultPrevented) return;
+      if (event.button !== undefined && event.button !== 0) return;
+      if (event.isPrimary === false) return;
+      if (!pointerFine()) return;
+      var target = selectorMatches(event.target, SPARK_SELECTOR);
+      if (!target || target.disabled) return;
+      if (target.closest && target.closest('.danger-text, .action-confirm-card.is-danger')) return;
+      var x = typeof event.clientX === 'number' && event.clientX > 0 ? event.clientX : 0;
+      var y = typeof event.clientY === 'number' && event.clientY > 0 ? event.clientY : 0;
+      if (!x && !y) return;
+      var host = doc.createElement('span');
+      host.className = 'fx-spark';
+      host.setAttribute('aria-hidden', 'true');
+      host.style.left = x + 'px';
+      host.style.top = y + 'px';
+      var total = 6;
+      for (var i = 0; i < total; i++) {
+        var ray = doc.createElement('i');
+        ray.style.setProperty('--fx-a', ((360 / total) * i + (Math.random() * 16 - 8)).toFixed(1) + 'deg');
+        ray.style.setProperty('--fx-d', (16 + Math.random() * 10).toFixed(1) + 'px');
+        ray.style.setProperty('--fx-delay', ((i % 3) * 12) + 'ms');
+        host.appendChild(ray);
+      }
+      doc.body.appendChild(host);
+      var timer = win.setTimeout(function () {
+        if (host.parentNode) host.parentNode.removeChild(host);
+      }, 640);
+      addCleanup(function () {
+        win.clearTimeout(timer);
+        if (host.parentNode) host.parentNode.removeChild(host);
+      });
+    }
+
+    /* ---------- 交错入场：列表重绘后给子项写入索引，错峰出现 ---------- */
+    function applyStagger(container, selector) {
+      if (!container || !selector || destroyed) return;
+      if (reduced()) return;
+      var items = typeof container.querySelectorAll === 'function'
+        ? container.querySelectorAll(selector)
+        : [];
+      if (!items || !items.length) return;
+      // 序号写入 CSS 变量即可，不读布局、不强制回流。
+      // 列表重绘时给每一项按位置拍一张「快照」，之后每次重绘只播放一次 800ms 的入场。
+      var limit = Math.min(items.length, 14);
+      for (var i = 0; i < limit; i++) {
+        var node = items[i];
+        if (node && node.style) node.style.setProperty('--fx-i', String(Math.min(i, 10)));
+      }
+      if (container.__fxStaggerTimer) win.clearTimeout(container.__fxStaggerTimer);
+      container.classList.remove('is-staggering');
+      container.classList.add('is-staggering');
+      container.__fxStaggerTimer = win.setTimeout(function () {
+        container.__fxStaggerTimer = 0;
+        if (container && container.classList) container.classList.remove('is-staggering');
+      }, 900);
+    }
+
+    function observeStagger() {
+      if (staggerBound || destroyed) return;
+      staggerBound = true;
+      if (typeof win.MutationObserver !== 'function') return;
+      function watch(selector, childSelector) {
+        var node = typeof doc.querySelector === 'function' ? doc.querySelector(selector) : null;
+        if (!node) return;
+        var hasContent = !!node.firstElementChild;
+        var observer = new win.MutationObserver(function () {
+          if (destroyed || reduced()) return;
+          var children = node.children;
+          if (!children || !children.length) return;
+          if (hasContent) applyStagger(node, childSelector);
+          hasContent = true;
+        });
+        observer.observe(node, { childList: true });
+        observers.push(observer);
+      }
+      watch('#recordList', '.row');
+      watch('#pendingPlanList', '.plan-item');
+      watch('#donePlanList', '.plan-item');
+      watch('#planProgressChain', '.progress-item');
+    }
+
+    /* ---------- 滚动进度：顶部 2px 光条，滚动时 rAF 节流 ---------- */
+    function bindScrollProgress() {
+      if (scrollProgressBound || destroyed) return;
+      scrollProgressBound = true;
+      scrollProgressEl = doc.getElementById ? doc.getElementById('scrollProgress')
+        : (typeof doc.querySelector === 'function' ? doc.querySelector('#scrollProgress') : null);
+      if (!scrollProgressEl) return;
+      var ticking = false;
+      function update() {
+        ticking = false;
+        var docEl = doc.documentElement;
+        var scrollTop = (win.pageYOffset || (docEl && docEl.scrollTop) || 0);
+        var scrollHeight = docEl ? docEl.scrollHeight - (win.innerHeight || 0) : 0;
+        var ratio = scrollHeight > 40 ? Math.max(0, Math.min(1, scrollTop / scrollHeight)) : 0;
+        scrollProgressEl.style.setProperty('--fx-progress', ratio.toFixed(4));
+        if (scrollHeight > 40) scrollProgressEl.classList.add('is-on');
+        else scrollProgressEl.classList.remove('is-on');
+      }
+      function schedule() {
+        if (ticking) return;
+        ticking = true;
+        scrollFrame = safeRaf(update);
+      }
+      listen(win, 'scroll', schedule, true);
+      listen(win, 'resize', schedule, true);
+      update();
+    }
+
+    /* ---------- 低电量/低帧率检测：连续低于 40fps 时开启降级 ---------- */
+    function watchFrameBudget() {
+      if (lowPowerChecked || destroyed) return;
+      lowPowerChecked = true;
+      if (typeof win.requestAnimationFrame !== 'function') return;
+      var samples = 0;
+      var slow = 0;
+      var last = 0;
+      var rafId = 0;
+      function tick(timestamp) {
+        if (destroyed) return;
+        if (last) {
+          var delta = timestamp - last;
+          // 跳过从后台切回或标签页隐藏后的异常大间隔
+          if (delta < 400) {
+            samples++;
+            if (delta > 24) slow++;
+          }
+          if (samples >= 30) {
+            // 近半帧都慢于 ~42fps：判定为低性能环境，一次性关闭常驻装饰动画
+            if (slow > samples * 0.4) root.classList.add('fx-low-power');
+            return;
+          }
+        }
+        last = timestamp;
+        rafId = safeRaf(tick);
+      }
+      rafId = safeRaf(tick);
+      addCleanup(function () { if (rafId) safeCancel(rafId); });
+    }
+
+    /* ---------- 主题切换圆形揭幕：由主题界面在切换时调用 ---------- */
+    function playThemeReveal(originX, originY) {
+      if (reduced() || destroyed) return;
+      var reveal = typeof doc.querySelector === 'function' ? doc.querySelector('#themeReveal') : null;
+      if (!reveal || !reveal.classList) return;
+      reveal.style.setProperty('--fx-reveal-x', (originX || win.innerWidth / 2) + 'px');
+      reveal.style.setProperty('--fx-reveal-y', (originY || 28) + 'px');
+      reveal.classList.remove('is-playing');
+      safeRaf(function () {
+        if (destroyed) return;
+        reveal.classList.add('is-playing');
+      });
+      var timer = win.setTimeout(function () { reveal.classList.remove('is-playing'); }, 600);
+      addCleanup(function () { win.clearTimeout(timer); });
     }
 
     function addRipple(event) {
@@ -8843,57 +9750,103 @@ html.is-dark .field select { color-scheme: dark; }
     }
 
     var nextNodeId = 0;
+    var NUMBER_BY_ID = Object.create(null);
+
+    function registerNumberNode(node) {
+      if (!node) return null;
+      if (!node.__tallyNodeId) node.__tallyNodeId = ++nextNodeId;
+      var id = node.__tallyNodeId;
+      var existing = NUMBER_BY_ID[id];
+      if (existing && existing.node === node) return existing;
+      var text = String(node.textContent == null ? '' : node.textContent);
+      var parsed = readNumberText(text);
+      var entry = {
+        id: id,
+        node: node,
+        state: {
+          text: text,
+          value: parsed ? parsed.value : 0,
+          valid: !!parsed && !!node.parentNode
+        }
+      };
+      NUMBER_BY_ID[id] = entry;
+      animatedNumbers[id] = entry.state;
+      node.__fxNumberValue = parsed ? parsed.value : 0;
+      numberStateList.push(entry);
+      return entry;
+    }
+
+    function handleNumberMutation(entry) {
+      if (!entry || destroyed) return;
+      var node = entry.node;
+      var state = entry.state;
+      if (!node || !node.parentNode || !state) return;
+      var nextText = String(node.textContent == null ? '' : node.textContent);
+      if (state.text === nextText) return;
+      if (node.__fxNumberRunning) {
+        state.pendingText = nextText;
+        return;
+      }
+      var nextParsed = readNumberText(nextText);
+      if (!nextParsed || !isFinite(nextParsed.value)) {
+        state.text = nextText;
+        state.valid = false;
+        node.__fxNumberValue = 0;
+        return;
+      }
+      if (state.valid && state.value !== nextParsed.value) {
+        node.__fxNumberValue = state.value;
+        animateNumber(node);
+        state.text = nextText;
+        state.value = nextParsed.value;
+        state.valid = true;
+      } else {
+        state.text = nextText;
+        state.value = nextParsed.value;
+        state.valid = true;
+        node.__fxNumberValue = nextParsed.value;
+      }
+    }
+
     function observeNumbers() {
       if (destroyed) return;
       var nodes = doc.querySelectorAll(NUMBER_SELECTOR);
+      var found = [];
       Array.prototype.slice.call(nodes).forEach(function (node) {
-        if (!node.__tallyNodeId) node.__tallyNodeId = ++nextNodeId;
-        var text = String(node.textContent == null ? '' : node.textContent);
-        var parsed = readNumberText(text);
-        if (!animatedNumbers[node.__tallyNodeId]) {
-          animatedNumbers[node.__tallyNodeId] = {
-            text: text,
-            value: parsed ? parsed.value : 0,
-            valid: !!parsed && !!node.parentNode
-          };
-          node.__fxNumberValue = parsed ? parsed.value : 0;
-        }
-        if (numberNodes && numberNodes.has(node)) return;
-        if (numberNodes) numberNodes.add(node);
-        if (typeof win.MutationObserver !== 'function') return;
-        var observer = new win.MutationObserver(function () {
-          if (destroyed) return;
-          var state = animatedNumbers[node.__tallyNodeId];
-          if (!state) return;
-          var nextText = String(node.textContent == null ? '' : node.textContent);
-          if (node.__fxNumberRunning) {
-            state.pendingText = nextText;
-            return;
-          }
-          var nextParsed = readNumberText(nextText);
-          if (!nextParsed || !isFinite(nextParsed.value)) {
-            state.text = nextText;
-            state.valid = false;
-            node.__fxNumberValue = 0;
-            return;
-          }
-          if (state.valid && state.value !== nextParsed.value) {
-            node.__fxNumberValue = state.value;
-            animateNumber(node);
-            var animState = animatedNumbers[node.__tallyNodeId];
-            animState.text = nextText;
-            animState.value = nextParsed.value;
-            animState.valid = true;
-          } else {
-            state.text = nextText;
-            state.value = nextParsed.value;
-            state.valid = true;
-            node.__fxNumberValue = nextParsed.value;
-          }
-        });
-        observer.observe(node, { childList: true, characterData: true, subtree: true });
-        observers.push(observer);
+        var entry = registerNumberNode(node);
+        if (entry) found.push(entry);
       });
+      // 清理已经从 DOM 移除的节点记录，避免长期持有引用
+      for (var i = numberStateList.length - 1; i >= 0; i--) {
+        var item = numberStateList[i];
+        if (!item.node || !item.node.parentNode) {
+          numberStateList.splice(i, 1);
+          if (NUMBER_BY_ID[item.id] === item) delete NUMBER_BY_ID[item.id];
+          delete animatedNumbers[item.id];
+        }
+      }
+      if (numberTreeObserver || typeof win.MutationObserver !== 'function') return;
+      var target = doc.body || doc.documentElement;
+      if (!target) return;
+      numberTreeObserver = new win.MutationObserver(function (mutations) {
+        if (destroyed) return;
+        var seen = null;
+        for (var m = 0; m < mutations.length; m++) {
+          var mutation = mutations[m];
+          var changed = mutation.target;
+          if (changed && changed.nodeType === 3) changed = changed.parentNode;
+          var host = changed && changed.closest ? changed.closest(NUMBER_SELECTOR) : null;
+          if (!host) continue;
+          var entry = NUMBER_BY_ID[host.__tallyNodeId];
+          if (!entry || entry.node !== host) continue;
+          if (!seen) seen = [];
+          if (seen.indexOf(entry) < 0) seen.push(entry);
+        }
+        if (!seen) return;
+        for (var k = 0; k < seen.length; k++) handleNumberMutation(seen[k]);
+      });
+      numberTreeObserver.observe(target, { childList: true, characterData: true, subtree: true });
+      observers.push(numberTreeObserver);
     }
 
     function findOverlayCard(overlay) {
@@ -9124,6 +10077,7 @@ html.is-dark .field select { color-scheme: dark; }
       if (!pointerFine()) unbindTilt();
       else bindTilt();
       if (reduced()) {
+        if (tabThumb) updateTabThumb(false);
         finishAllNumbers();
         runCleanups();
         Object.keys(exitEntries).forEach(function (key) {
@@ -9135,6 +10089,13 @@ html.is-dark .field select { color-scheme: dark; }
           var host = parent && parent.closest ? parent.closest('.fx-ripple-host') : null;
           if (host) host.classList.remove('fx-ripple-host');
         });
+        removeDecorations();
+      } else {
+        decorateHero();
+        insertParticles();
+        bindTabThumb();
+        observeStagger();
+        watchFrameBudget();
       }
     }
 
@@ -9184,6 +10145,22 @@ html.is-dark .field select { color-scheme: dark; }
         else if (!tiltState) bindTilt();
         else resetTilt();
       }, true);
+      bindCardSpotlight();
+      if (!reduced()) {
+        decorateHero();
+        insertParticles();
+        bindTabThumb();
+        observeStagger();
+        watchFrameBudget();
+      }
+      bindScrollProgress();
+      listen(doc, 'pointerdown', addSpark, true);
+      listen(doc, 'keydown', function (event) {
+        if (event && event.key === 'Escape') {
+          var reveal = typeof doc.querySelector === 'function' ? doc.querySelector('#themeReveal') : null;
+          if (reveal) reveal.classList.remove('is-playing');
+        }
+      }, true);
       bindTilt();
       observeNumbers();
       observeModals();
@@ -9211,6 +10188,23 @@ html.is-dark .field select { color-scheme: dark; }
     function refresh() {
       observeNumbers();
       observeModals();
+      bindCardSpotlight();
+      if (!reduced()) decorateHero();
+      if (tabThumb) updateTabThumb(false);
+    }
+
+    function removeDecorations() {
+      var nodes = typeof doc.querySelectorAll === 'function'
+        ? doc.querySelectorAll('.bg-particles, .fx-hero-aura, .fx-sparkles, .fx-spark, .tab-thumb')
+        : [];
+      Array.prototype.slice.call(nodes).forEach(function (node) {
+        if (node && node.parentNode) node.parentNode.removeChild(node);
+      });
+      tabThumb = null;
+      tabThumbBound = false;
+      particlesInserted = false;
+      heroDecorated = false;
+      staggerBound = false;
     }
 
     function destroy() {
@@ -9226,6 +10220,8 @@ html.is-dark .field select { color-scheme: dark; }
       observers.length = 0;
       removeListeners();
       cleanupBound = false;
+      removeDecorations();
+      root.classList.remove('fx-low-power');
       root.classList.remove('fx-enabled', 'fx-motion-ok', 'fx-solid-exits');
     }
 
@@ -9239,6 +10235,8 @@ html.is-dark .field select { color-scheme: dark; }
       cancel: cancelDismiss,
       cancelDismiss: cancelDismiss,
       reduced: reduced,
+      playThemeReveal: playThemeReveal,
+      updateTabThumb: updateTabThumb,
       destroy: destroy,
       get bound() { return cleanupBound; }
     };
@@ -10029,6 +11027,15 @@ html.is-dark .field select { color-scheme: dark; }
       cancelOverlay: motionCancel,
       getStorage: browserLocalStorage,
       getComputedStyle: function (node) { return window.getComputedStyle(node); },
+      onThemeReveal: function () {
+        if (!motionView || typeof motionView.playThemeReveal !== 'function') return;
+        var origin = null;
+        if (el.btnTheme && typeof el.btnTheme.getBoundingClientRect === 'function') {
+          var rect = el.btnTheme.getBoundingClientRect();
+          origin = { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+        }
+        motionView.playThemeReveal(origin ? origin.x : window.innerWidth / 2, origin ? origin.y : 28);
+      },
       console: console
     });
     return themeView.init();

@@ -609,6 +609,229 @@ test('动效控制器支持动态媒体切换、单波纹与退场层幂等清�
   assert.strictEqual(body.children.length, 0);
 });
 
+test('动效控制器新增聚光灯、星火、滚动进度与低帧率降级且再少动态下全部停用', function () {
+  function media(matches) {
+    var listeners = [];
+    return {
+      matches: matches,
+      addEventListener: function (name, handler) {
+        if (name === 'change') listeners.push(handler);
+      },
+      set: function (next) {
+        this.matches = next;
+        listeners.forEach(function (handler) { handler({ matches: next }); });
+      }
+    };
+  }
+  function makeClassList() {
+    var values = Object.create(null);
+    return {
+      add: function (name) { values[name] = true; },
+      remove: function (name) { delete values[name]; },
+      toggle: function (name, force) {
+        if (force) values[name] = true;
+        else delete values[name];
+      },
+      contains: function (name) { return !!values[name]; }
+    };
+  }
+  function makeNode(tagName) {
+    var listeners = Object.create(null);
+    var styleValues = Object.create(null);
+    var node = {
+      tagName: tagName || 'DIV',
+      children: [],
+      parentNode: null,
+      hidden: false,
+      className: '',
+      classList: makeClassList(),
+      style: {
+        setProperty: function (name, value) { styleValues[name] = String(value); },
+        removeProperty: function (name) { delete styleValues[name]; },
+        getPropertyValue: function (name) { return styleValues[name] || ''; },
+        transition: ''
+      },
+      appendChild: function (child) {
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore: function (child, before) {
+        child.parentNode = this;
+        var index = this.children.indexOf(before);
+        if (index < 0) this.children.push(child);
+        else this.children.splice(index, 0, child);
+        return child;
+      },
+      removeChild: function (child) {
+        var index = this.children.indexOf(child);
+        if (index >= 0) this.children.splice(index, 1);
+        child.parentNode = null;
+      },
+      setAttribute: function () {},
+      getAttribute: function () { return null; },
+      removeAttribute: function () {},
+      addEventListener: function (name, handler) {
+        (listeners[name] || (listeners[name] = [])).push(handler);
+      },
+      removeEventListener: function (name, handler) {
+        listeners[name] = (listeners[name] || []).filter(function (item) { return item !== handler; });
+      },
+      getBoundingClientRect: function () {
+        return { left: 0, top: 0, right: 120, bottom: 40, width: 120, height: 40 };
+      },
+      closest: function () { return null; },
+      querySelector: function () { return null; },
+      querySelectorAll: function () { return []; },
+      get firstChild() { return this.children[0] || null; },
+      get offsetWidth() { return 100; }
+    };
+    return node;
+  }
+
+  var root = makeNode('HTML');
+  root.scrollHeight = 2000;
+  var body = makeNode('BODY');
+  var bgScene = makeNode('SVG');
+  bgScene.className = 'bg-scene';
+  var hero = makeNode('SECTION');
+  var tabbar = makeNode('NAV');
+  var navLedger = makeNode('BUTTON');
+  navLedger.classList.add('tab-item', 'is-active');
+  tabbar.appendChild(navLedger);
+  var scrollProgress = makeNode('DIV');
+  scrollProgress.className = 'scroll-progress';
+  var themeReveal = makeNode('DIV');
+
+  var queryMap = {
+    '.bg-scene': bgScene,
+    '.hero': hero,
+    '#tabbar': tabbar,
+    '#scrollProgress': scrollProgress,
+    '#themeReveal': themeReveal
+  };
+  var docListeners = Object.create(null);
+  var doc = {
+    documentElement: root,
+    body: body,
+    hidden: false,
+    getElementById: function (id) {
+      if (id === 'scrollProgress') return scrollProgress;
+      return null;
+    },
+    querySelector: function (selector) {
+      if (selector === '.hero' && queryMap['.hero'].__removed) return null;
+      return queryMap[selector] || null;
+    },
+    querySelectorAll: function (selector) {
+      if (selector === '#tabbar .tab-item') return [navLedger];
+      if (selector === '.hero, .card, .plans-card') return [hero];
+      if (selector.indexOf('.bg-particles') >= 0) {
+        return [].concat(body.children, hero.children, tabbar.children).filter(function (node) {
+          return node.className === 'bg-particles' || node.className === 'fx-hero-aura' || node.className === 'fx-sparkles' || node.className === 'fx-spark' || node.className === 'tab-thumb';
+        });
+      }
+      if (selector.indexOf('.fx-ripple') >= 0) return [];
+      return [];
+    },
+    createElement: function (tag) { return makeNode(tag); },
+    addEventListener: function (name, handler) {
+      (docListeners[name] || (docListeners[name] = [])).push(handler);
+    },
+    removeEventListener: function (name, handler) {
+      docListeners[name] = (docListeners[name] || []).filter(function (item) { return item !== handler; });
+    }
+  };
+  var winListeners = Object.create(null);
+  var rafQueue = [];
+  function drainRaf(limit) {
+    var n = 0;
+    while (rafQueue.length && n < limit) { rafQueue.shift()(); n++; }
+  }
+  var win = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    pageYOffset: 0,
+    matchMedia: function (query) {
+      if (query.indexOf('reduce') >= 0) return reduceMedia;
+      return fineMedia;
+    },
+    setTimeout: function (fn) { return 1; },
+    clearTimeout: function () {},
+    requestAnimationFrame: function (fn) { rafQueue.push(fn); return rafQueue.length; },
+    cancelAnimationFrame: function () {},
+    addEventListener: function (name, handler) {
+      (winListeners[name] || (winListeners[name] = [])).push(handler);
+    },
+    removeEventListener: function (name, handler) {
+      winListeners[name] = (winListeners[name] || []).filter(function (item) { return item !== handler; });
+    }
+  };
+  var reduceMedia = media(false);
+  var fineMedia = media(true);
+
+  var view = motion.create({ window: win, document: doc });
+  assert.strictEqual(typeof view.playThemeReveal, 'function');
+  view.init();
+
+  // 卡片聚光灯：装饰层插入 hero，且不抢 3D 倾角元素
+  assert.strictEqual(hero.classList.contains('sp-card'), true);
+  assert.ok(hero.children.some(function (child) { return child.className === 'fx-hero-aura'; }));
+  assert.ok(hero.children.some(function (child) { return child.className === 'fx-sparkles'; }));
+
+  // 背景微粒：真实页面才注入
+  assert.ok(body.children.some(function (child) { return child.className === 'bg-particles'; }));
+
+  // 标签栏滑块：插入指示器并跟随激活项
+  assert.ok(tabbar.children.some(function (child) { return child.className === 'tab-thumb'; }));
+
+  // 滚动进度：滚动后写入比例
+  win.pageYOffset = 450;
+  (winListeners.scroll || []).forEach(function (handler) { handler({}); });
+  drainRaf(5);
+  assert.ok(Number(scrollProgress.style.getPropertyValue('--fx-progress')) > 0);
+  assert.strictEqual(scrollProgress.classList.contains('is-on'), true);
+
+  // 点击星火：按下主按钮生成 6 条光线，定时器回调后清理
+  var sparkButton = makeNode('BUTTON');
+  sparkButton.className = 'btn btn-primary';
+  sparkButton.closest = function (selector) {
+    return String(selector).split(/\s*,\s*/).indexOf('.btn-primary') >= 0 ? sparkButton : null;
+  };
+  (docListeners.pointerdown || []).forEach(function (handler) {
+    handler({ button: 0, clientX: 200, clientY: 120, pointerType: 'mouse', target: sparkButton, defaultPrevented: false, isPrimary: true });
+  });
+  assert.ok(body.children.some(function (child) { return child.className === 'fx-spark'; }));
+
+  // 主题揭幕：写入起点并挂上播放 class
+  view.playThemeReveal(320, 64);
+  drainRaf(5);
+  assert.strictEqual(themeReveal.style.getPropertyValue('--fx-reveal-x'), '320px');
+  assert.strictEqual(themeReveal.style.getPropertyValue('--fx-reveal-y'), '64px');
+  assert.strictEqual(themeReveal.classList.contains('is-playing'), true);
+
+  // 低帧率降级：连续慢帧后挂上 fx-low-power
+  // 连续慢帧：直接调用已入队的帧预算回调（每帧间隔 50ms > 24ms 阈值）
+  var watcher = rafQueue.pop();
+  var stamp = 0;
+  for (var f = 0; f < 40; f++) {
+    stamp += 50;
+    var next = rafQueue.pop();
+    watcher(stamp);
+    watcher = next || watcher;
+    if (root.classList.contains('fx-low-power')) break;
+  }
+  assert.strictEqual(root.classList.contains('fx-low-power'), true);
+
+  // 减少动态：所有新装饰停止且不创建
+  reduceMedia.set(true);
+  assert.strictEqual(root.classList.contains('fx-motion-ok'), false);
+  view.destroy();
+  assert.strictEqual(root.classList.contains('fx-enabled'), false);
+  assert.strictEqual(root.classList.contains('fx-low-power'), false);
+  assert.strictEqual(body.children.filter(function (child) { return child.className === 'bg-particles'; }).length, 0);
+});
+
 test('主题界面工厂显式接线面板、键盘、系统变化与平台同步', function () {
   function eventTarget() {
     var listeners = {};

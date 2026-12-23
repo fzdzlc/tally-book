@@ -62,6 +62,20 @@
     var cleanupBound = false;
     var destroyed = false;
 
+    var cardSpotBound = false;
+    var tabThumbBound = false;
+    var tabThumb = null;
+    var scrollProgressBound = false;
+    var scrollProgressEl = null;
+    var scrollFrame = 0;
+    var particlesInserted = false;
+    var heroDecorated = false;
+    var staggerBound = false;
+    var lowPowerChecked = false;
+    var revealListenerBound = false;
+    var numberTreeObserver = null;
+    var numberStateList = [];
+
     root.classList.add('fx-enabled');
     if (motionQuery) root.classList.toggle('fx-motion-ok', !motionQuery.matches);
     if (transparencyQuery) root.classList.toggle('fx-solid-exits', transparencyQuery.matches);
@@ -137,6 +151,351 @@
         catch (error) { return null; }
       }
       return null;
+    }
+
+
+    /* ---------- 卡片聚光灯：指针位置写入 CSS 变量，由 CSS 做径向渐变 ---------- */
+    function bindCardSpotlight() {
+      if (cardSpotBound || destroyed) return;
+      cardSpotBound = true;
+      var cards = typeof doc.querySelectorAll === 'function'
+        ? Array.prototype.slice.call(doc.querySelectorAll('.hero, .card, .plans-card'))
+        : [];
+      cards.forEach(function (card) {
+        if (!card || !card.classList) return;
+        card.classList.add('sp-card');
+        var lastX = 0;
+        var lastY = 0;
+        var pending = false;
+        function apply() {
+          pending = false;
+          if (destroyed || !card.style) return;
+          card.style.setProperty('--mx', lastX.toFixed(1) + '%');
+          card.style.setProperty('--my', lastY.toFixed(1) + '%');
+        }
+        function onMove(event) {
+          if (reduced() || !event || event.pointerType !== 'mouse') return;
+          if (!pointerFine()) return;
+          var rect;
+          try { rect = card.getBoundingClientRect(); }
+          catch (error) { return; }
+          if (!rect || !rect.width || !rect.height) return;
+          lastX = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+          lastY = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+          if (!pending) {
+            pending = true;
+            safeRaf(apply);
+          }
+        }
+        function onLeave() {
+          if (card.style) {
+            card.style.removeProperty('--mx');
+            card.style.removeProperty('--my');
+          }
+        }
+        listen(card, 'pointermove', onMove, true);
+        listen(card, 'pointerenter', onMove, true);
+        listen(card, 'pointerleave', onLeave, true);
+        listen(card, 'pointercancel', onLeave, true);
+      });
+    }
+
+    /* ---------- Hero 装饰：流动极光光球 + 角标星点（纯装饰，aria-hidden） ---------- */
+    function decorateHero() {
+      if (heroDecorated || destroyed) return;
+      heroDecorated = true;
+      var hero = typeof doc.querySelector === 'function' ? doc.querySelector('.hero') : null;
+      if (!hero || typeof doc.createElement !== 'function') return;
+      if (!hero.querySelector('.fx-hero-aura')) {
+        var aura = doc.createElement('span');
+        aura.className = 'fx-hero-aura';
+        aura.setAttribute('aria-hidden', 'true');
+        for (var i = 0; i < 3; i++) aura.appendChild(doc.createElement('i'));
+        var anchor = hero.firstChild || null;
+        if (anchor && typeof hero.insertBefore === 'function') hero.insertBefore(aura, anchor);
+        else hero.appendChild(aura);
+      }
+      if (!hero.querySelector('.fx-sparkles')) {
+        var sparkles = doc.createElement('span');
+        sparkles.className = 'fx-sparkles';
+        sparkles.setAttribute('aria-hidden', 'true');
+        var spots = [
+          [82, 22, 11, 5.2, 0], [91, 64, 8, 6.4, -1.8], [70, 78, 7, 5.8, -3.2],
+          [46, 16, 6, 7.1, -4.4], [97, 34, 6, 6.1, -2.6]
+        ];
+        spots.forEach(function (s) {
+          var dot = doc.createElement('i');
+          dot.style.setProperty('--sx', s[0] + '%');
+          dot.style.setProperty('--sy', s[1] + '%');
+          dot.style.setProperty('--ss', s[2] + 'px');
+          dot.style.setProperty('--sd', s[3] + 's');
+          dot.style.setProperty('--sdel', s[4] + 's');
+          sparkles.appendChild(dot);
+        });
+        hero.appendChild(sparkles);
+      }
+    }
+
+    /* ---------- 背景微粒：少量浮游光点（只在细指针且允许动态时插入） ---------- */
+    function insertParticles() {
+      if (particlesInserted || destroyed) return;
+      particlesInserted = true;
+      if (typeof doc.createElement !== 'function' || !doc.body || typeof doc.body.appendChild !== 'function') return;
+      // 只有真实页面（存在背景景片）才注入微粒，测试桩 DOM 不做装饰
+      if (typeof doc.querySelector !== 'function' || !doc.querySelector('.bg-scene')) return;
+      if (!pointerFine()) return;
+      var host = doc.createElement('div');
+      host.className = 'bg-particles';
+      host.setAttribute('aria-hidden', 'true');
+      var seeds = [
+        [8, 30, 5, 18, 0, 34, -28], [18, 72, 4, 21, -3, -22, -36],
+        [30, 18, 6, 16, -6, 28, 34], [42, 84, 4, 23, -9, 30, -24],
+        [56, 12, 5, 20, -4, -26, 30], [66, 68, 6, 17, -1, 24, -38],
+        [78, 26, 4, 22, -7, -30, 26], [88, 78, 5, 19, -5, 32, -30],
+        [94, 46, 4, 24, -2, -18, 36], [12, 52, 3, 25, -11, 20, 30],
+        [50, 46, 3, 19, -8, -28, -26], [72, 90, 4, 21, -13, 22, 34]
+      ];
+      seeds.forEach(function (s) {
+        var dot = doc.createElement('i');
+        dot.style.setProperty('--px', s[0] + '%');
+        dot.style.setProperty('--py', s[1] + '%');
+        dot.style.setProperty('--pd', s[2] + 'px');
+        dot.style.setProperty('--pt', s[3] + 's');
+        dot.style.setProperty('--pdel', s[4] + 's');
+        dot.style.setProperty('--px2', s[5] + 'px');
+        dot.style.setProperty('--py2', s[6] + 'px');
+        dot.style.setProperty('--po', '0.42');
+        host.appendChild(dot);
+      });
+      doc.body.appendChild(host);
+    }
+
+    /* ---------- 标签栏：滑动胶囊指示 ---------- */
+    function updateTabThumb(animate) {
+      if (!tabThumb || destroyed) return;
+      var tabbar = tabThumb.parentNode;
+      if (!tabbar || typeof tabbar.querySelector !== 'function') return;
+      var active = tabbar.querySelector('.tab-item.is-active');
+      if (!active) {
+        tabThumb.classList.remove('is-ready');
+        return;
+      }
+      if (!animate) tabThumb.style.transition = 'none';
+      var barRect, btnRect;
+      try {
+        barRect = tabbar.getBoundingClientRect();
+        btnRect = active.getBoundingClientRect();
+      } catch (error) { return; }
+      if (!barRect || !btnRect || !btnRect.width) return;
+      var x = btnRect.left - barRect.left;
+      var w = btnRect.width;
+      tabThumb.style.setProperty('--tt-x', x.toFixed(1) + 'px');
+      tabThumb.style.setProperty('--tt-w', w.toFixed(1) + 'px');
+      tabThumb.style.width = w.toFixed(1) + 'px';
+      tabThumb.style.transform = 'translate3d(' + x.toFixed(1) + 'px, 0, 0)';
+      tabThumb.classList.add('is-ready');
+      if (!animate) {
+        // 无动画定位时临时关掉过渡，下一帧再恢复，避免闪现滑动
+        tabThumb.style.transition = 'none';
+        safeRaf(function () {
+          if (tabThumb) tabThumb.style.transition = '';
+        });
+      }
+    }
+
+    function bindTabThumb() {
+      if (tabThumbBound || destroyed) return;
+      tabThumbBound = true;
+      var tabbar = typeof doc.querySelector === 'function' ? doc.querySelector('#tabbar') : null;
+      if (!tabbar || typeof doc.createElement !== 'function') return;
+      tabThumb = doc.createElement('span');
+      tabThumb.className = 'tab-thumb';
+      tabThumb.setAttribute('aria-hidden', 'true');
+      tabbar.insertBefore(tabThumb, tabbar.firstChild || null);
+      updateTabThumb(false);
+      // 标签激活状态变化通过点击和视图切换触发
+      listen(tabbar, 'click', function () {
+        win.setTimeout(function () { updateTabThumb(true); }, 0);
+      }, true);
+      var pendingFrame = 0;
+      listen(win, 'resize', function () {
+        if (pendingFrame) safeCancel(pendingFrame);
+        pendingFrame = safeRaf(function () {
+          pendingFrame = 0;
+          updateTabThumb(false);
+        });
+      }, true);
+      if (typeof win.MutationObserver === 'function') {
+        var observer = new win.MutationObserver(function () {
+          updateTabThumb(true);
+        });
+        var buttons = typeof tabbar.querySelectorAll === 'function'
+          ? tabbar.querySelectorAll('.tab-item')
+          : [];
+        Array.prototype.slice.call(buttons).forEach(function (button) {
+          observer.observe(button, { attributes: true, attributeFilter: ['class'] });
+        });
+        observers.push(observer);
+      }
+    }
+
+    /* ---------- 点击星火：按钮按下时从点击点射出 6 条短光线 ---------- */
+    var SPARK_SELECTOR = '.btn-primary, .tab-item, .chip, .cat-chip, .cat-pick, .month-step, .confirm-btn, .sound-preset';
+    function addSpark(event) {
+      if (reduced() || !event || event.defaultPrevented) return;
+      if (event.button !== undefined && event.button !== 0) return;
+      if (event.isPrimary === false) return;
+      if (!pointerFine()) return;
+      var target = selectorMatches(event.target, SPARK_SELECTOR);
+      if (!target || target.disabled) return;
+      if (target.closest && target.closest('.danger-text, .action-confirm-card.is-danger')) return;
+      var x = typeof event.clientX === 'number' && event.clientX > 0 ? event.clientX : 0;
+      var y = typeof event.clientY === 'number' && event.clientY > 0 ? event.clientY : 0;
+      if (!x && !y) return;
+      var host = doc.createElement('span');
+      host.className = 'fx-spark';
+      host.setAttribute('aria-hidden', 'true');
+      host.style.left = x + 'px';
+      host.style.top = y + 'px';
+      var total = 6;
+      for (var i = 0; i < total; i++) {
+        var ray = doc.createElement('i');
+        ray.style.setProperty('--fx-a', ((360 / total) * i + (Math.random() * 16 - 8)).toFixed(1) + 'deg');
+        ray.style.setProperty('--fx-d', (16 + Math.random() * 10).toFixed(1) + 'px');
+        ray.style.setProperty('--fx-delay', ((i % 3) * 12) + 'ms');
+        host.appendChild(ray);
+      }
+      doc.body.appendChild(host);
+      var timer = win.setTimeout(function () {
+        if (host.parentNode) host.parentNode.removeChild(host);
+      }, 640);
+      addCleanup(function () {
+        win.clearTimeout(timer);
+        if (host.parentNode) host.parentNode.removeChild(host);
+      });
+    }
+
+    /* ---------- 交错入场：列表重绘后给子项写入索引，错峰出现 ---------- */
+    function applyStagger(container, selector) {
+      if (!container || !selector || destroyed) return;
+      if (reduced()) return;
+      var items = typeof container.querySelectorAll === 'function'
+        ? container.querySelectorAll(selector)
+        : [];
+      if (!items || !items.length) return;
+      // 序号写入 CSS 变量即可，不读布局、不强制回流。
+      // 列表重绘时给每一项按位置拍一张「快照」，之后每次重绘只播放一次 800ms 的入场。
+      var limit = Math.min(items.length, 14);
+      for (var i = 0; i < limit; i++) {
+        var node = items[i];
+        if (node && node.style) node.style.setProperty('--fx-i', String(Math.min(i, 10)));
+      }
+      if (container.__fxStaggerTimer) win.clearTimeout(container.__fxStaggerTimer);
+      container.classList.remove('is-staggering');
+      container.classList.add('is-staggering');
+      container.__fxStaggerTimer = win.setTimeout(function () {
+        container.__fxStaggerTimer = 0;
+        if (container && container.classList) container.classList.remove('is-staggering');
+      }, 900);
+    }
+
+    function observeStagger() {
+      if (staggerBound || destroyed) return;
+      staggerBound = true;
+      if (typeof win.MutationObserver !== 'function') return;
+      function watch(selector, childSelector) {
+        var node = typeof doc.querySelector === 'function' ? doc.querySelector(selector) : null;
+        if (!node) return;
+        var hasContent = !!node.firstElementChild;
+        var observer = new win.MutationObserver(function () {
+          if (destroyed || reduced()) return;
+          var children = node.children;
+          if (!children || !children.length) return;
+          if (hasContent) applyStagger(node, childSelector);
+          hasContent = true;
+        });
+        observer.observe(node, { childList: true });
+        observers.push(observer);
+      }
+      watch('#recordList', '.row');
+      watch('#pendingPlanList', '.plan-item');
+      watch('#donePlanList', '.plan-item');
+      watch('#planProgressChain', '.progress-item');
+    }
+
+    /* ---------- 滚动进度：顶部 2px 光条，滚动时 rAF 节流 ---------- */
+    function bindScrollProgress() {
+      if (scrollProgressBound || destroyed) return;
+      scrollProgressBound = true;
+      scrollProgressEl = doc.getElementById ? doc.getElementById('scrollProgress')
+        : (typeof doc.querySelector === 'function' ? doc.querySelector('#scrollProgress') : null);
+      if (!scrollProgressEl) return;
+      var ticking = false;
+      function update() {
+        ticking = false;
+        var docEl = doc.documentElement;
+        var scrollTop = (win.pageYOffset || (docEl && docEl.scrollTop) || 0);
+        var scrollHeight = docEl ? docEl.scrollHeight - (win.innerHeight || 0) : 0;
+        var ratio = scrollHeight > 40 ? Math.max(0, Math.min(1, scrollTop / scrollHeight)) : 0;
+        scrollProgressEl.style.setProperty('--fx-progress', ratio.toFixed(4));
+        if (scrollHeight > 40) scrollProgressEl.classList.add('is-on');
+        else scrollProgressEl.classList.remove('is-on');
+      }
+      function schedule() {
+        if (ticking) return;
+        ticking = true;
+        scrollFrame = safeRaf(update);
+      }
+      listen(win, 'scroll', schedule, true);
+      listen(win, 'resize', schedule, true);
+      update();
+    }
+
+    /* ---------- 低电量/低帧率检测：连续低于 40fps 时开启降级 ---------- */
+    function watchFrameBudget() {
+      if (lowPowerChecked || destroyed) return;
+      lowPowerChecked = true;
+      if (typeof win.requestAnimationFrame !== 'function') return;
+      var samples = 0;
+      var slow = 0;
+      var last = 0;
+      var rafId = 0;
+      function tick(timestamp) {
+        if (destroyed) return;
+        if (last) {
+          var delta = timestamp - last;
+          // 跳过从后台切回或标签页隐藏后的异常大间隔
+          if (delta < 400) {
+            samples++;
+            if (delta > 24) slow++;
+          }
+          if (samples >= 30) {
+            // 近半帧都慢于 ~42fps：判定为低性能环境，一次性关闭常驻装饰动画
+            if (slow > samples * 0.4) root.classList.add('fx-low-power');
+            return;
+          }
+        }
+        last = timestamp;
+        rafId = safeRaf(tick);
+      }
+      rafId = safeRaf(tick);
+      addCleanup(function () { if (rafId) safeCancel(rafId); });
+    }
+
+    /* ---------- 主题切换圆形揭幕：由主题界面在切换时调用 ---------- */
+    function playThemeReveal(originX, originY) {
+      if (reduced() || destroyed) return;
+      var reveal = typeof doc.querySelector === 'function' ? doc.querySelector('#themeReveal') : null;
+      if (!reveal || !reveal.classList) return;
+      reveal.style.setProperty('--fx-reveal-x', (originX || win.innerWidth / 2) + 'px');
+      reveal.style.setProperty('--fx-reveal-y', (originY || 28) + 'px');
+      reveal.classList.remove('is-playing');
+      safeRaf(function () {
+        if (destroyed) return;
+        reveal.classList.add('is-playing');
+      });
+      var timer = win.setTimeout(function () { reveal.classList.remove('is-playing'); }, 600);
+      addCleanup(function () { win.clearTimeout(timer); });
     }
 
     function addRipple(event) {
@@ -407,57 +766,103 @@
     }
 
     var nextNodeId = 0;
+    var NUMBER_BY_ID = Object.create(null);
+
+    function registerNumberNode(node) {
+      if (!node) return null;
+      if (!node.__tallyNodeId) node.__tallyNodeId = ++nextNodeId;
+      var id = node.__tallyNodeId;
+      var existing = NUMBER_BY_ID[id];
+      if (existing && existing.node === node) return existing;
+      var text = String(node.textContent == null ? '' : node.textContent);
+      var parsed = readNumberText(text);
+      var entry = {
+        id: id,
+        node: node,
+        state: {
+          text: text,
+          value: parsed ? parsed.value : 0,
+          valid: !!parsed && !!node.parentNode
+        }
+      };
+      NUMBER_BY_ID[id] = entry;
+      animatedNumbers[id] = entry.state;
+      node.__fxNumberValue = parsed ? parsed.value : 0;
+      numberStateList.push(entry);
+      return entry;
+    }
+
+    function handleNumberMutation(entry) {
+      if (!entry || destroyed) return;
+      var node = entry.node;
+      var state = entry.state;
+      if (!node || !node.parentNode || !state) return;
+      var nextText = String(node.textContent == null ? '' : node.textContent);
+      if (state.text === nextText) return;
+      if (node.__fxNumberRunning) {
+        state.pendingText = nextText;
+        return;
+      }
+      var nextParsed = readNumberText(nextText);
+      if (!nextParsed || !isFinite(nextParsed.value)) {
+        state.text = nextText;
+        state.valid = false;
+        node.__fxNumberValue = 0;
+        return;
+      }
+      if (state.valid && state.value !== nextParsed.value) {
+        node.__fxNumberValue = state.value;
+        animateNumber(node);
+        state.text = nextText;
+        state.value = nextParsed.value;
+        state.valid = true;
+      } else {
+        state.text = nextText;
+        state.value = nextParsed.value;
+        state.valid = true;
+        node.__fxNumberValue = nextParsed.value;
+      }
+    }
+
     function observeNumbers() {
       if (destroyed) return;
       var nodes = doc.querySelectorAll(NUMBER_SELECTOR);
+      var found = [];
       Array.prototype.slice.call(nodes).forEach(function (node) {
-        if (!node.__tallyNodeId) node.__tallyNodeId = ++nextNodeId;
-        var text = String(node.textContent == null ? '' : node.textContent);
-        var parsed = readNumberText(text);
-        if (!animatedNumbers[node.__tallyNodeId]) {
-          animatedNumbers[node.__tallyNodeId] = {
-            text: text,
-            value: parsed ? parsed.value : 0,
-            valid: !!parsed && !!node.parentNode
-          };
-          node.__fxNumberValue = parsed ? parsed.value : 0;
-        }
-        if (numberNodes && numberNodes.has(node)) return;
-        if (numberNodes) numberNodes.add(node);
-        if (typeof win.MutationObserver !== 'function') return;
-        var observer = new win.MutationObserver(function () {
-          if (destroyed) return;
-          var state = animatedNumbers[node.__tallyNodeId];
-          if (!state) return;
-          var nextText = String(node.textContent == null ? '' : node.textContent);
-          if (node.__fxNumberRunning) {
-            state.pendingText = nextText;
-            return;
-          }
-          var nextParsed = readNumberText(nextText);
-          if (!nextParsed || !isFinite(nextParsed.value)) {
-            state.text = nextText;
-            state.valid = false;
-            node.__fxNumberValue = 0;
-            return;
-          }
-          if (state.valid && state.value !== nextParsed.value) {
-            node.__fxNumberValue = state.value;
-            animateNumber(node);
-            var animState = animatedNumbers[node.__tallyNodeId];
-            animState.text = nextText;
-            animState.value = nextParsed.value;
-            animState.valid = true;
-          } else {
-            state.text = nextText;
-            state.value = nextParsed.value;
-            state.valid = true;
-            node.__fxNumberValue = nextParsed.value;
-          }
-        });
-        observer.observe(node, { childList: true, characterData: true, subtree: true });
-        observers.push(observer);
+        var entry = registerNumberNode(node);
+        if (entry) found.push(entry);
       });
+      // 清理已经从 DOM 移除的节点记录，避免长期持有引用
+      for (var i = numberStateList.length - 1; i >= 0; i--) {
+        var item = numberStateList[i];
+        if (!item.node || !item.node.parentNode) {
+          numberStateList.splice(i, 1);
+          if (NUMBER_BY_ID[item.id] === item) delete NUMBER_BY_ID[item.id];
+          delete animatedNumbers[item.id];
+        }
+      }
+      if (numberTreeObserver || typeof win.MutationObserver !== 'function') return;
+      var target = doc.body || doc.documentElement;
+      if (!target) return;
+      numberTreeObserver = new win.MutationObserver(function (mutations) {
+        if (destroyed) return;
+        var seen = null;
+        for (var m = 0; m < mutations.length; m++) {
+          var mutation = mutations[m];
+          var changed = mutation.target;
+          if (changed && changed.nodeType === 3) changed = changed.parentNode;
+          var host = changed && changed.closest ? changed.closest(NUMBER_SELECTOR) : null;
+          if (!host) continue;
+          var entry = NUMBER_BY_ID[host.__tallyNodeId];
+          if (!entry || entry.node !== host) continue;
+          if (!seen) seen = [];
+          if (seen.indexOf(entry) < 0) seen.push(entry);
+        }
+        if (!seen) return;
+        for (var k = 0; k < seen.length; k++) handleNumberMutation(seen[k]);
+      });
+      numberTreeObserver.observe(target, { childList: true, characterData: true, subtree: true });
+      observers.push(numberTreeObserver);
     }
 
     function findOverlayCard(overlay) {
@@ -688,6 +1093,7 @@
       if (!pointerFine()) unbindTilt();
       else bindTilt();
       if (reduced()) {
+        if (tabThumb) updateTabThumb(false);
         finishAllNumbers();
         runCleanups();
         Object.keys(exitEntries).forEach(function (key) {
@@ -699,6 +1105,13 @@
           var host = parent && parent.closest ? parent.closest('.fx-ripple-host') : null;
           if (host) host.classList.remove('fx-ripple-host');
         });
+        removeDecorations();
+      } else {
+        decorateHero();
+        insertParticles();
+        bindTabThumb();
+        observeStagger();
+        watchFrameBudget();
       }
     }
 
@@ -748,6 +1161,22 @@
         else if (!tiltState) bindTilt();
         else resetTilt();
       }, true);
+      bindCardSpotlight();
+      if (!reduced()) {
+        decorateHero();
+        insertParticles();
+        bindTabThumb();
+        observeStagger();
+        watchFrameBudget();
+      }
+      bindScrollProgress();
+      listen(doc, 'pointerdown', addSpark, true);
+      listen(doc, 'keydown', function (event) {
+        if (event && event.key === 'Escape') {
+          var reveal = typeof doc.querySelector === 'function' ? doc.querySelector('#themeReveal') : null;
+          if (reveal) reveal.classList.remove('is-playing');
+        }
+      }, true);
       bindTilt();
       observeNumbers();
       observeModals();
@@ -775,6 +1204,23 @@
     function refresh() {
       observeNumbers();
       observeModals();
+      bindCardSpotlight();
+      if (!reduced()) decorateHero();
+      if (tabThumb) updateTabThumb(false);
+    }
+
+    function removeDecorations() {
+      var nodes = typeof doc.querySelectorAll === 'function'
+        ? doc.querySelectorAll('.bg-particles, .fx-hero-aura, .fx-sparkles, .fx-spark, .tab-thumb')
+        : [];
+      Array.prototype.slice.call(nodes).forEach(function (node) {
+        if (node && node.parentNode) node.parentNode.removeChild(node);
+      });
+      tabThumb = null;
+      tabThumbBound = false;
+      particlesInserted = false;
+      heroDecorated = false;
+      staggerBound = false;
     }
 
     function destroy() {
@@ -790,6 +1236,8 @@
       observers.length = 0;
       removeListeners();
       cleanupBound = false;
+      removeDecorations();
+      root.classList.remove('fx-low-power');
       root.classList.remove('fx-enabled', 'fx-motion-ok', 'fx-solid-exits');
     }
 
@@ -803,6 +1251,8 @@
       cancel: cancelDismiss,
       cancelDismiss: cancelDismiss,
       reduced: reduced,
+      playThemeReveal: playThemeReveal,
+      updateTabThumb: updateTabThumb,
       destroy: destroy,
       get bound() { return cleanupBound; }
     };

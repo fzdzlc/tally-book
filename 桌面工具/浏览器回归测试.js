@@ -1741,7 +1741,110 @@ async function main() {
     await assertNoOverflow('桌面聚光灯');
     console.log('✓ 鼠标聚光灯跟随指针、失焦隐藏并在减少动态时关闭');
 
-    console.log('\n浏览器回归测试通过：20/20 组');
+    // ---- v1.8 精致动效层：滚动进度、主题揭幕、点击星火、交错入场与减少动态 ----
+    await send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+    });
+    await setViewport(1440, 900, false);
+    await delay(200);
+    assert.strictEqual(await evaluate(
+      'document.querySelector(".hero").classList.contains("sp-card") && ' +
+      '!!document.querySelector(".hero .fx-hero-aura") && ' +
+      '!!document.querySelector(".hero .fx-sparkles") && ' +
+      '!!document.querySelector("#tabbar .tab-thumb.is-ready") && ' +
+      'document.querySelectorAll(".bg-particles i").length > 0'
+    ), true);
+    await evaluate('window.scrollTo(0, 600)');
+    await delay(160);
+    var scrollFx = await evaluate('(function () {' +
+      'var node = document.querySelector("#scrollProgress");' +
+      'return {' +
+        'on: node.classList.contains("is-on"),' +
+        'progress: Number(node.style.getPropertyValue("--fx-progress")),' +
+        'bar: getComputedStyle(node.querySelector("i")).transform' +
+      '};' +
+    '})()');
+    assert.strictEqual(scrollFx.on, true);
+    assert.ok(scrollFx.progress > 0.1 && scrollFx.progress <= 1, '滚动进度应在 0–1 之间：' + scrollFx.progress);
+    await evaluate('window.scrollTo(0, 0)');
+    await delay(120);
+
+    await evaluate('document.querySelector("#btnTheme").click()');
+    await delay(120);
+    await evaluate('document.querySelector("#themePop [data-mode=dark]").click()');
+    await delay(60);
+    var revealFx = await evaluate('(function () {' +
+      'var node = document.querySelector("#themeReveal");' +
+      'return {' +
+        'playing: node.classList.contains("is-playing"),' +
+        'x: node.style.getPropertyValue("--fx-reveal-x"),' +
+        'y: node.style.getPropertyValue("--fx-reveal-y")' +
+      '};' +
+    '})()');
+    assert.strictEqual(revealFx.playing, true);
+    assert.ok(parseFloat(revealFx.x) > 0 && parseFloat(revealFx.y) >= 0);
+    await delay(640);
+    assert.strictEqual(await evaluate('document.querySelector("#themeReveal").classList.contains("is-playing")'), false);
+    await evaluate('window.TallyTheme.set("light")');
+    await delay(200);
+
+    var savePoint = await evaluate('(function () {' +
+      'var r = document.querySelector("#btnSaveEntry").getBoundingClientRect();' +
+      'return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };' +
+    '})()');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: savePoint.x, y: savePoint.y, button: 'none', pointerType: 'mouse' });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: savePoint.x, y: savePoint.y, button: 'left', clickCount: 1, pointerType: 'mouse' });
+    await delay(50);
+    var sparkFx = await evaluate('document.querySelectorAll(".fx-spark i").length');
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: savePoint.x, y: savePoint.y, button: 'left', clickCount: 1, pointerType: 'mouse' });
+    assert.ok(sparkFx >= 4 && sparkFx <= 8, '点击星火应为 4–8 条光线：' + sparkFx);
+    await delay(760);
+    assert.strictEqual(await evaluate('document.querySelectorAll(".fx-spark").length'), 0);
+
+    await evaluate('document.querySelector(".chip[data-range=all]").click()');
+    await delay(60);
+    var staggerFx = await evaluate('(function () {' +
+      'var list = document.querySelector("#recordList");' +
+      'var rows = list.querySelectorAll(".row");' +
+      'return {' +
+        'cls: list.classList.contains("is-staggering"),' +
+        'delay: rows.length ? getComputedStyle(rows[1]).animationDelay : ""' +
+      '};' +
+    '})()');
+    assert.strictEqual(staggerFx.cls, true);
+    assert.notStrictEqual(staggerFx.delay, '0s');
+    await delay(1000);
+    assert.strictEqual(await evaluate('document.querySelector("#recordList").classList.contains("is-staggering")'), false);
+
+    await send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+    });
+    await navigate();
+    await delay(260);
+    var reducedFx = await evaluate('(function () {' +
+      'var running = document.getAnimations().filter(function (a) { return a.playState === "running"; });' +
+      'return {' +
+        'particles: document.querySelectorAll(".bg-particles").length,' +
+        'decor: document.querySelectorAll(".fx-hero-aura, .fx-sparkles, .tab-thumb").length,' +
+        'reveal: getComputedStyle(document.querySelector("#themeReveal")).display,' +
+        'scroll: getComputedStyle(document.querySelector("#scrollProgress")).display,' +
+        'motionOk: document.documentElement.classList.contains("fx-motion-ok"),' +
+        'infiniteAnims: running.filter(function (a) { return a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming().iterations === Infinity; }).map(function (a) { return a.animationName || a.transitionProperty; })' +
+      '};' +
+    '})()');
+    assert.strictEqual(reducedFx.particles, 0);
+    assert.strictEqual(reducedFx.decor, 0);
+    assert.strictEqual(reducedFx.reveal, 'none');
+    assert.strictEqual(reducedFx.scroll, 'none');
+    assert.strictEqual(reducedFx.motionOk, false);
+    assert.deepStrictEqual(reducedFx.infiniteAnims, []);
+    await send('Emulation.setEmulatedMedia', { media: 'screen', features: [] });
+    await navigate();
+    console.log('✓ 精致动效层：滚动进度、主题揭幕、点击星火、交错入场正常，减少动态时全部停用');
+
+    console.log('\n浏览器回归测试通过：21/21 组');
   } finally {
     socket.close();
   }

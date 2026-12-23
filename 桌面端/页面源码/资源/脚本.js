@@ -773,6 +773,15 @@
       cancelOverlay: motionCancel,
       getStorage: browserLocalStorage,
       getComputedStyle: function (node) { return window.getComputedStyle(node); },
+      onThemeReveal: function () {
+        if (!motionView || typeof motionView.playThemeReveal !== 'function') return;
+        var origin = null;
+        if (el.btnTheme && typeof el.btnTheme.getBoundingClientRect === 'function') {
+          var rect = el.btnTheme.getBoundingClientRect();
+          origin = { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+        }
+        motionView.playThemeReveal(origin ? origin.x : window.innerWidth / 2, origin ? origin.y : 28);
+      },
       console: console
     });
     return themeView.init();

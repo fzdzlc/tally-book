@@ -243,11 +243,11 @@ html { -webkit-text-size-adjust: 100%; }
 .scn-sky-c { stop-color: color-mix(in srgb, var(--bg) 88%, var(--brand)); }
 
 /* 光晕：蓝 / 靛紫 / 暖橙三族大模糊光斑，越远越柔 */
-.scn-glow { fill: color-mix(in srgb, var(--accent) 14%, transparent); filter: blur(60px); }
-.scn-cloud { fill: color-mix(in srgb, var(--brand) 12%, transparent); filter: blur(52px); }
-.scn-aurora-a { fill: color-mix(in srgb, var(--brand) 14%, transparent); filter: blur(46px); }
-.scn-aurora-b { fill: color-mix(in srgb, var(--accent) 12%, transparent); filter: blur(50px); }
-.scn-aura-warm { fill: color-mix(in srgb, var(--warn) 7%, transparent); filter: blur(64px); }
+.scn-glow { fill: color-mix(in srgb, var(--accent) 14%, transparent); filter: blur(34px); }
+.scn-cloud { fill: color-mix(in srgb, var(--brand) 12%, transparent); filter: blur(32px); }
+.scn-aurora-a { fill: color-mix(in srgb, var(--brand) 14%, transparent); filter: blur(30px); }
+.scn-aurora-b { fill: color-mix(in srgb, var(--accent) 12%, transparent); filter: blur(32px); }
+.scn-aura-warm { fill: color-mix(in srgb, var(--warn) 7%, transparent); filter: blur(36px); }
 
 html.is-dark .scn-sky-a { stop-color: color-mix(in srgb, var(--bg) 88%, #fff); }
 html.is-dark .scn-sky-b { stop-color: var(--bg); }
@@ -321,14 +321,17 @@ html.fx-enabled .hero::after {
 html.fx-enabled .hero::before {
   animation: fx-rail 4.8s ease-in-out infinite alternate;
 }
-html.fx-enabled .scn-aurora-a,
-html.fx-enabled .scn-aurora-b,
-html.fx-enabled .scn-glow {
-  transform-origin: center;
-  animation: fx-aurora-a 16s ease-in-out infinite alternate;
+/* 背景光斑只对整个 SVG 做 transform 漂移（单个合成层，不再每帧重跑 5 个 blur），
+   周期拉长到 30s+，视觉上更接近苹果壁纸那种"几乎察觉不到在动"的呼吸感 */
+html.fx-enabled .bg-scene {
+  will-change: transform;
+  animation: fx-scene-drift 38s ease-in-out infinite alternate;
 }
-html.fx-enabled .scn-aurora-b { animation-name: fx-aurora-b; animation-duration: 20s; }
-html.fx-enabled .scn-glow { animation-duration: 24s; }
+@keyframes fx-scene-drift {
+  0% { transform: translate3d(-1.2%, -0.8%, 0) scale(1.04); }
+  50% { transform: translate3d(1.0%, 0.9%, 0) scale(1.07); }
+  100% { transform: translate3d(-0.6%, 1.2%, 0) scale(1.05); }
+}
 html.fx-enabled .card,
 html.fx-enabled .plans-card {
   transition: transform .34s var(--ease-spring), box-shadow .28s var(--ease),
@@ -693,6 +696,504 @@ html.fx-enabled .hero.is-tilting .hero-delta {
 @keyframes fx-number-overlay {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+
+/* ==========================================================================
+   精致动效层（v1.8）：参考 React Bits / Aceternity / Motion Primitives /
+   Cult UI / Animate UI / Libraries.dev 的高频签名效果，全部用纯 CSS + 少量 JS
+   离线实现。原则：
+   - 只动 transform / opacity / filter，绝不触发布局
+   - 常驻动画只在「细指针 + 允许动态」时开启；减少动态时全部关闭
+   - 所有装饰层 pointer-events: none，不改变任何原有尺寸与间距
+   ========================================================================== */
+
+/* ---------- 滚动进度：极细顶部光条 ---------- */
+.scroll-progress {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 2px;
+  z-index: 95;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s var(--ease);
+}
+.scroll-progress.is-on { opacity: 1; }
+.scroll-progress i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
+  transform: scaleX(var(--fx-progress, 0));
+  background: linear-gradient(90deg,
+    var(--brand) 0%,
+    var(--accent) 55%,
+    color-mix(in srgb, var(--brand) 70%, #fff) 100%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--brand) 70%, transparent),
+    0 0 2px color-mix(in srgb, var(--accent) 80%, transparent);
+  will-change: transform;
+}
+
+/* ---------- 主题切换：从按钮扩散的圆形揭幕（Animate UI / View Transition 同款） ---------- */
+.theme-reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%),
+    color-mix(in srgb, var(--brand) 26%, #fff) 0%,
+    color-mix(in srgb, var(--accent) 22%, #fff) 55%,
+    transparent 78%);
+  clip-path: circle(0% at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%));
+  will-change: clip-path, opacity;
+}
+html.is-dark .theme-reveal {
+  background: radial-gradient(circle at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%),
+    color-mix(in srgb, var(--brand) 48%, #000) 0%,
+    color-mix(in srgb, var(--accent) 40%, #000) 55%,
+    transparent 78%);
+}
+.theme-reveal.is-playing {
+  animation: fx-theme-reveal .52s var(--ease) both;
+}
+@keyframes fx-theme-reveal {
+  0% { opacity: 0; clip-path: circle(0% at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%)); }
+  22% { opacity: .9; }
+  100% { opacity: 0; clip-path: circle(150% at var(--fx-reveal-x, 50%) var(--fx-reveal-y, 50%)); }
+}
+
+/* ---------- 背景：极光带 + 微粒（React Bits Aurora / Aceternity） ---------- */
+.bg-scene .scn-ribbon {
+  fill: none;
+  stroke-linecap: round;
+  opacity: .5;
+  filter: blur(14px);
+  stroke-dasharray: 1400 600;
+  stroke-dashoffset: 0;
+}
+html.fx-enabled .bg-scene .scn-ribbon {
+  animation: fx-ribbon-drift 36s ease-in-out infinite alternate;
+}
+.bg-scene .scn-ribbon-a { stroke: color-mix(in srgb, var(--brand) 22%, transparent); }
+.bg-scene .scn-ribbon-b { stroke: color-mix(in srgb, var(--accent) 18%, transparent); }
+html.is-dark .bg-scene .scn-ribbon-a { stroke: color-mix(in srgb, var(--brand) 30%, transparent); }
+html.is-dark .bg-scene .scn-ribbon-b { stroke: color-mix(in srgb, var(--accent) 26%, transparent); }
+@keyframes fx-ribbon-drift {
+  from { transform: translate3d(-3%, 1%, 0); }
+  to { transform: translate3d(3%, -2%, 0); }
+}
+
+/* 浮游微粒：少量绝对定位小点，只动 transform 与 opacity */
+.bg-particles {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bg-particles i {
+  position: absolute;
+  left: var(--px, 50%);
+  top: var(--py, 50%);
+  width: var(--pd, 5px);
+  height: var(--pd, 5px);
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--brand) 55%, #fff) 0%, color-mix(in srgb, var(--brand) 30%, transparent) 60%, transparent 100%);
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  animation: fx-particle-drift var(--pt, 26s) ease-in-out var(--pdel, 0s) infinite alternate;
+  will-change: transform, opacity;
+}
+.bg-particles i:nth-child(3n) { background: color-mix(in srgb, var(--accent) 70%, #fff); }
+.bg-particles i:nth-child(2n) { animation-duration: calc(var(--pt, 18s) * 1.35); }
+.bg-particles i:nth-child(4n) { animation-direction: alternate-reverse; }
+@keyframes fx-particle-drift {
+  0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(.8); }
+  25% { opacity: var(--po, .5); }
+  75% { opacity: var(--po, .5); }
+  100% { opacity: 0; transform: translate3d(var(--px2, 26px), var(--py2, -30px), 0) scale(1.15); }
+}
+html.is-dark .bg-particles i { opacity: 0; box-shadow: 0 0 14px color-mix(in srgb, var(--brand) 80%, transparent); }
+
+/* ---------- 卡片：指针跟随聚光灯 + 极光描边（Aceternity Spotlight Card / Border Beam） ---------- */
+.hero, .card, .plans-card {
+  position: relative;
+}
+/* 卡片内层微高光：顶部 1px 渐变线在悬停时点亮（Cult UI TextureCard 的纸面质感） */
+html.fx-enabled .card.sp-card::after,
+html.fx-enabled .plans-card.sp-card::after {
+  transition: opacity .3s var(--ease), filter .3s var(--ease);
+}
+html.fx-enabled .sp-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(280px circle at var(--mx, 50%) var(--my, 0%),
+      color-mix(in srgb, #fff 26%, transparent) 0%,
+      color-mix(in srgb, var(--brand) 15%, transparent) 18%,
+      color-mix(in srgb, var(--accent) 11%, transparent) 42%,
+      transparent 70%);
+  transition: opacity .3s var(--ease);
+  will-change: opacity;
+}
+html.fx-enabled .sp-card:hover::before,
+html.fx-enabled .sp-card.is-pointer::before { opacity: 1; }
+html.fx-enabled .sp-card > :not(.fx-hero-aura):not(.fx-sparkles) { position: relative; z-index: 1; }
+
+/* 主卡与数据卡 / 统计卡 / 签到卡：悬停时极光描边亮起 */
+@media (hover: hover) and (pointer: fine) {
+  html.fx-enabled .card.sp-card::after,
+  html.fx-enabled .plans-card.sp-card::after {
+    background: var(--glass-ring);
+    transition: opacity .3s var(--ease);
+  }
+  html.fx-enabled .card.sp-card:hover::after,
+  html.fx-enabled .plans-card.sp-card:hover::after {
+    background:
+      linear-gradient(135deg,
+        color-mix(in srgb, var(--brand) 90%, transparent) 0%,
+        color-mix(in srgb, var(--accent) 80%, transparent) 30%,
+        color-mix(in srgb, #fff 70%, transparent) 52%,
+        color-mix(in srgb, var(--brand) 70%, transparent) 76%,
+        color-mix(in srgb, var(--accent) 90%, transparent) 100%);
+    background-size: 220% 220%;
+    animation: fx-border-pan 5.2s linear infinite;
+  }
+}
+@keyframes fx-border-pan {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* ---------- Hero：极光引擎 + 金额流光（React Bits ShinyText） ----------
+   金额文字用 background-clip:text 本身承载渐变：静止时品牌色只占 6% 的一小段，
+   看起来仍是实色墨字；高光带缓慢扫过时出现一道柔和的蓝紫亮边。
+   减少动态 / 低电量时回退为纯色，不会发虚。 */
+html.fx-enabled .hero .hero-amount {
+  /* 200% 宽的渐变：左右两侧全是实色墨字，中间一小段高光；
+     位移 0% / 100% 时高光都在可视区之外，只有动画过程里会扫过文字 */
+  background-image: linear-gradient(100deg,
+    var(--text) 0%,
+    var(--text) 40%,
+    color-mix(in srgb, var(--brand) 80%, #fff) 48%,
+    color-mix(in srgb, var(--accent) 70%, #fff) 51%,
+    var(--text) 59%,
+    var(--text) 100%);
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: fx-shiny-text 7.2s ease-in-out infinite;
+}
+html.is-dark.fx-enabled .hero .hero-amount {
+  background-image: linear-gradient(100deg,
+    var(--text) 0%,
+    var(--text) 40%,
+    color-mix(in srgb, var(--brand) 75%, #fff) 48%,
+    color-mix(in srgb, var(--accent) 68%, #fff) 51%,
+    var(--text) 59%,
+    var(--text) 100%);
+}
+@keyframes fx-shiny-text {
+  0%, 72%, 100% { background-position: 100% 0; }
+  32% { background-position: 0% 0; }
+}
+html.fx-low-power .hero .hero-amount { animation: none; background: none; -webkit-text-fill-color: currentColor; color: var(--text); }
+/* Hero 内部流动的极光光球：只动 transform，不触发布局 */
+html.fx-enabled .hero > .fx-hero-aura {
+  position: absolute;
+  inset: -40% -20%;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+  opacity: .85;
+}
+.fx-hero-aura i {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+  animation: fx-hero-orb-a 22s ease-in-out infinite alternate;
+}
+.fx-hero-aura i:nth-child(1) {
+  width: 46%; height: 70%;
+  left: 6%; top: 6%;
+  background: radial-gradient(circle at 50% 50%,
+    color-mix(in srgb, var(--brand) 30%, transparent) 0%,
+    color-mix(in srgb, var(--brand) 12%, transparent) 42%,
+    transparent 72%);
+}
+.fx-hero-aura i:nth-child(2) {
+  width: 40%; height: 62%;
+  right: 10%; top: -6%;
+  background: radial-gradient(circle at 50% 50%,
+    color-mix(in srgb, var(--accent) 28%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 11%, transparent) 42%,
+    transparent 72%);
+  animation-name: fx-hero-orb-b;
+  animation-duration: 26s;
+  animation-delay: -4s;
+}
+.fx-hero-aura i:nth-child(3) {
+  width: 34%; height: 54%;
+  left: 46%; bottom: -16%;
+  background: radial-gradient(circle at 50% 50%,
+    color-mix(in srgb, var(--warn) 15%, transparent) 0%,
+    color-mix(in srgb, var(--warn) 6%, transparent) 42%,
+    transparent 72%);
+  animation-name: fx-hero-orb-c;
+  animation-duration: 30s;
+  animation-delay: -8s;
+}
+@keyframes fx-hero-orb-a {
+  0% { transform: translate3d(-6%, 4%, 0) scale(1); }
+  100% { transform: translate3d(28%, 12%, 0) scale(1.18); }
+}
+@keyframes fx-hero-orb-b {
+  0% { transform: translate3d(10%, 0, 0) scale(1.05); }
+  100% { transform: translate3d(-26%, 18%, 0) scale(.92); }
+}
+@keyframes fx-hero-orb-c {
+  0% { transform: translate3d(0, 10%, 0) scale(.95); }
+  100% { transform: translate3d(22%, -18%, 0) scale(1.12); }
+}
+html.fx-enabled .hero > .hero-main,
+html.fx-enabled .hero > .hero-delta,
+html.fx-enabled .hero > .hero-metrics { position: relative; z-index: 1; }
+
+/* 角标星点闪烁（Cult UI / Aceternity Sparkles，纯 CSS） */
+.fx-sparkles {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.fx-sparkles i {
+  position: absolute;
+  left: var(--sx, 50%);
+  top: var(--sy, 50%);
+  width: var(--ss, 10px);
+  height: var(--ss, 10px);
+  background: color-mix(in srgb, var(--brand) 70%, #fff);
+  clip-path: polygon(50% 0%, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0% 50%, 40% 40%);
+  opacity: 0;
+  animation: fx-twinkle var(--sd, 5s) ease-in-out var(--sdel, 0s) infinite;
+  will-change: transform, opacity;
+}
+.fx-sparkles i:nth-child(even) {
+  background: color-mix(in srgb, var(--accent) 70%, #fff);
+  animation-delay: -2.2s;
+}
+@keyframes fx-twinkle {
+  0%, 100% { opacity: 0; transform: scale(.3) rotate(0deg); }
+  45%, 55% { opacity: .85; transform: scale(1) rotate(45deg); }
+}
+
+/* ---------- 记一笔：金额输入聚焦时的光斑涟漪（Motion Primitives 风格） ---------- */
+.amount-field { position: relative; }
+.amount-field::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--brand), var(--accent), transparent);
+  transform: scaleX(0);
+  transform-origin: 50% 50%;
+  opacity: 0;
+  transition: transform .36s var(--ease-spring), opacity .24s var(--ease);
+  pointer-events: none;
+}
+.amount-field:focus-within::after { transform: scaleX(1); opacity: 1; }
+html.fx-enabled .amount-field:focus-within {
+  box-shadow: none;
+}
+
+/* ---------- 标签栏：滑动胶囊指示（Motion Primitives AnimatedTabs / Animate UI） ---------- */
+html.fx-enabled .tabbar { position: fixed; }
+html.fx-enabled .tabbar .tab-thumb {
+  position: absolute;
+  z-index: 0;
+  top: 6px;
+  left: 0;
+  height: calc(100% - 12px);
+  width: var(--tt-w, 0px);
+  border-radius: var(--r-pill);
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 58%),
+    color-mix(in srgb, var(--brand) 15%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-sheen), inset 0 -1px 1px rgba(28, 28, 40, .06),
+    0 2px 8px -3px color-mix(in srgb, var(--brand) 34%, transparent);
+  transform: translate3d(var(--tt-x, 0px), 0, 0);
+  transition: transform .42s var(--ease-spring), width .42s var(--ease-spring);
+  will-change: transform, width;
+  opacity: 0;
+}
+html.fx-enabled .tabbar .tab-thumb.is-ready { opacity: 1; }
+html.fx-enabled .tab-item {
+  background: transparent !important;
+  z-index: 1;
+}
+html.fx-enabled .tab-item:hover { background: var(--fill) !important; }
+html.fx-enabled .tab-item.is-active { box-shadow: none; }
+html.fx-enabled .tab-item.is-active::after {
+  display: none;
+}
+html.is-dark.fx-enabled .tabbar .tab-thumb {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 58%),
+    color-mix(in srgb, var(--brand) 26%, transparent);
+}
+
+/* ---------- 明细 / 计划：交错入场（Motion Primitives AnimatedGroup / InView） ---------- */
+@keyframes fx-stagger-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+html.fx-enabled .record-list.is-staggering .row,
+html.fx-enabled .plan-list.is-staggering .plan-item,
+html.fx-enabled .progress-chain.is-staggering .progress-item {
+  animation: fx-stagger-in .46s var(--ease) both;
+  animation-delay: calc(var(--fx-i, 0) * 34ms);
+}
+html.fx-enabled .cat-picker .cat-pick,
+html.fx-enabled .cat-row .cat-chip { --fx-i: 0; }
+
+/* ---------- 按钮：点击星火（React Bits ClickSpark，轻量 DOM 实现） ---------- */
+.fx-spark {
+  position: fixed;
+  z-index: 96;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.fx-spark i {
+  position: absolute;
+  left: -1.5px;
+  top: -1.5px;
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--brand);
+  opacity: 0;
+  transform-origin: 50% 50%;
+  animation: fx-spark .52s var(--ease) var(--fx-delay, 0ms) forwards;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--brand) 70%, transparent);
+}
+.fx-spark i:nth-child(3n) { background: var(--accent); }
+.fx-spark i:nth-child(2n) { height: 8px; }
+@keyframes fx-spark {
+  0% { opacity: 1; transform: rotate(var(--fx-a, 0deg)) translateY(0) scaleY(.4); }
+  60% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--fx-a, 0deg)) translateY(calc(var(--fx-d, 22px) * -1)) scaleY(1); }
+}
+
+/* ---------- 计划完成：纸屑高光 + 光环（Motion Primitives Confetti / Aceternity Sparkles） ---------- */
+.fx-burst-host::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--brand) 75%, transparent);
+  pointer-events: none;
+  animation: fx-ring .62s var(--ease) forwards;
+  z-index: 7;
+}
+@keyframes fx-ring {
+  0% { opacity: .9; transform: scale(.4); }
+  100% { opacity: 0; transform: scale(4.4); }
+}
+
+/* ---------- 签到：今天格子呼吸光环（Cult UI GlowVariant 轻量版） ---------- */
+html.fx-enabled .ck-cell.is-today {
+  animation: fx-today-pulse 2.4s ease-in-out infinite;
+}
+@keyframes fx-today-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--brand), 0 0 0 3px transparent; }
+  50% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--brand), 0 0 0 7px color-mix(in srgb, var(--brand) 16%, transparent); }
+}
+
+/* ---------- 时间/日期选择器：当前格与今天高光 ---------- */
+html.fx-enabled .date-cell.is-today { position: relative; }
+
+/* ---------- 品牌标记：微弱呼吸光晕 ---------- */
+html.fx-enabled .brand-mark {
+  position: relative;
+  overflow: hidden;
+}
+html.fx-enabled .brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: -60% -100%;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .55) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: fx-brand-sheen 6.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes fx-brand-sheen {
+  0%, 66% { transform: translateX(-120%); }
+  82%, 100% { transform: translateX(120%); }
+}
+
+/* 低性能路径：与 reduced-motion 同等关停常驻动画（JS 检测到持续低帧率时启用） */
+html.fx-low-power .cat-pick[aria-checked="true"] { animation: none !important; }
+html.fx-low-power .progress-item.is-latest .progress-node { animation: none !important; }
+html.fx-enabled .progress-item.is-latest .progress-node::after { display: none !important; }
+
+/* ---------- 自适应降级 ---------- */
+/* 触屏 / 粗指针：关掉高开销的常驻光球与微粒动画，保留内容可读性 */
+@media (hover: none), (pointer: coarse) {
+  .bg-particles, .fx-sparkles { display: none; }
+  html.fx-enabled .hero > .fx-hero-aura { opacity: .5; }
+  html.fx-enabled .hero > .fx-hero-aura i { animation: none; }
+  html.fx-enabled .tabbar .tab-thumb { transition-duration: .26s; }
+}
+/* 低帧率设备的保底：由 JS 加上 fx-low-power 类 */
+html.fx-low-power .bg-particles,
+html.fx-low-power .fx-sparkles,
+html.fx-low-power .fx-hero-aura i,
+html.fx-low-power .brand-mark::after { display: none !important; animation: none !important; }
+html.fx-low-power .hero .hero-amount { animation: none !important; background: none !important; -webkit-text-fill-color: currentColor !important; color: var(--text) !important; }
+html.fx-low-power .bg-scene .scn-ribbon { animation: none !important; }
+html.fx-low-power .bg-scene { animation: none !important; }
+html.fx-low-power .scn-ribbon { animation: none !important; }
+html.fx-low-power .tab-item.is-active::after { animation: none !important; }
+html.fx-low-power .ck-cell.is-today { animation: none !important; }
+html.fx-low-power .hero > .fx-hero-aura { opacity: .45; }
+html.fx-low-power .hero::before { animation: none !important; }
+
+/* 减少动态：新特效层一并关停 */
+@media (prefers-reduced-motion: reduce) {
+  .scroll-progress { display: none !important; }
+  .theme-reveal { display: none !important; }
+  .bg-particles, .fx-sparkles, .fx-spark, .fx-hero-aura { display: none !important; }
+  html.fx-enabled .hero .hero-amount { animation: none !important; background: none !important; -webkit-text-fill-color: currentColor !important; color: var(--text) !important; }
+  html.fx-enabled .bg-scene .scn-ribbon { animation: none !important; }
+  html.fx-enabled .ck-cell.is-today { animation: none !important; }
+  html.fx-enabled .brand-mark::after { animation: none !important; }
+  html.fx-enabled .progress-item.is-latest .progress-node { animation: none !important; }
+  html.fx-enabled .cat-pick[aria-checked="true"] { animation: none !important; }
+  html.fx-enabled .card.sp-card:hover::after,
+  html.fx-enabled .plans-card.sp-card:hover::after { animation: none !important; }
 }
 
 body {
@@ -1638,6 +2139,13 @@ html.is-mobile-app .topbar {
     color-mix(in srgb, var(--brand) 38%, transparent),
     var(--brand));
 }
+html.fx-enabled .progress-item.is-latest .progress-node {
+  animation: fx-node-breathe 2.8s ease-in-out infinite;
+}
+@keyframes fx-node-breathe {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--brand) 8%, transparent), 0 0 18px 2px color-mix(in srgb, var(--brand) 35%, transparent); }
+}
 .plan-item.is-done .plan-timeline-line::after {
   content: '';
   position: absolute;
@@ -2166,6 +2674,12 @@ html.is-mobile-app .topbar {
   border-bottom-color: var(--brand);
   box-shadow: 0 2px 0 0 var(--brand);
 }
+html.fx-enabled .amount-field:focus-within input {
+  text-shadow: 0 0 22px color-mix(in srgb, var(--brand) 35%, transparent);
+}
+html.fx-enabled .amount-row input {
+  transition: text-shadow .35s var(--ease);
+}
 .amount-cur { font-size: 22px; color: var(--muted); font-weight: 500; }
 .amount-row input {
   flex: 1 1 auto;
@@ -2231,6 +2745,14 @@ html.is-mobile-app .topbar {
   color: var(--on-brand);
   font-weight: 600;
 }
+@keyframes fx-cat-pop {
+  0% { transform: scale(.94); }
+  55% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+html.fx-enabled .cat-pick[aria-checked="true"] { animation: fx-cat-pop .32s var(--ease-spring); }
+html.fx-enabled .cat-pick .dot { transition: transform .28s var(--ease-spring); }
+html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); box-shadow: 0 0 0 2px rgba(255,255,255,.4); }
 
 /* iOS 分组行：日期与备注各占一行，标签在左、控件在右，发丝线分隔 */
 .entry-row {
@@ -2539,6 +3061,12 @@ html.is-mobile-app .topbar {
 .row:hover { background: var(--fill); }
 .row:hover::before, .row:hover + .row::before { opacity: 0; }
 .row-dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: 0 0 auto; }
+/* 明细行悬停：左侧圆点亮起光圈、整行轻抬（只动 transform/opacity，不触发布局） */
+html.fx-enabled .row .row-dot { transition: transform .24s var(--ease-spring), box-shadow .24s var(--ease); }
+html.fx-enabled .row:hover .row-dot {
+  transform: scale(1.35);
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent), 0 0 12px 1px color-mix(in srgb, currentColor 50%, transparent);
+}
 .row-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2665,8 +3193,10 @@ html.is-mobile-app .topbar {
 
 .donut-wrap { display: flex; align-items: center; gap: 16px; margin: 10px 0 2px; }
 #donut { flex: 0 0 auto; }
-#donut .seg { transition: opacity var(--dur) var(--ease); }
-#donut .seg:hover { opacity: .78; }
+/* 不设 transform-origin：SVG 圆自身用 transform="rotate(-90 70 70)" 绕中心旋转，
+   CSS transform-origin 会把它改成另一个支点导致圆环整体偏离可见区域 */
+#donut .seg { transition: opacity var(--dur) var(--ease), stroke-width var(--dur) var(--ease-spring); }
+#donut .seg:hover { opacity: 1; stroke-width: 20; }
 .donut-center-1 { font-size: 19px; font-weight: 600; fill: var(--text); }
 .donut-center-2 { font-size: var(--fs-2xs); fill: var(--muted); }
 
@@ -4063,6 +4593,8 @@ html.is-dark .field select { color-scheme: dark; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  /* 无限循环动画不能用 .01ms 结束（仍会无限重播），必须显式 none */
+  *, *::before, *::after { animation-iteration-count: 1 !important; }
   .spotlight { display: none; }
   html.fx-enabled .hero,
   html.fx-enabled .hero.is-tilting {
@@ -4072,6 +4604,13 @@ html.is-dark .field select { color-scheme: dark; }
   html.fx-enabled .scn-aurora-a,
   html.fx-enabled .scn-aurora-b,
   html.fx-enabled .scn-glow,
+  html.fx-enabled .bg-scene,
+  html.fx-enabled .bg-scene .scn-ribbon,
+  html.fx-enabled .ck-cell.is-today,
+  html.fx-enabled .brand-mark::after,
+  html.fx-enabled .progress-item.is-latest .progress-node,
+  html.fx-enabled .cat-pick[aria-checked="true"],
+  html.fx-enabled .tab-thumb,
   .tab-item.is-active::after,
   .seg,
   .bar i {

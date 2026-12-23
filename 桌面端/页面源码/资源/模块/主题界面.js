@@ -176,10 +176,15 @@
     function setThemeMode(mode) {
       var normalized = preferences.normalizeMode(mode);
       if (!normalized) return state.mode;
+      var previousDark = preferences.isDark(state.mode, systemDark());
       state.mode = normalized;
+      var nextDark = preferences.isDark(state.mode, systemDark());
       applyTheme();
       saveTheme();
       syncThemeUI();
+      if (previousDark !== nextDark && typeof settings.onThemeReveal === 'function') {
+        settings.onThemeReveal();
+      }
       return state.mode;
     }
 

@@ -1758,13 +1758,15 @@
       el.pendingPlanList.innerHTML = pending.length
         ? pending.map(planItemMarkup).join('')
         : '<li class="plan-empty">' +
-            (state.plans.length ? '待完成的事都处理完了。' : '还没有计划，先添加第一件事吧。') +
+            (state.plans.length
+              ? '<strong>今天都处理完了</strong><span>想做的事，随时记在上面。</span>'
+              : '<strong>今天还没有待完成的事</strong><span>在上面写下一件想完成的事。</span>') +
           '</li>';
     }
     if (el.donePlanList) {
       el.donePlanList.innerHTML = done.length
         ? done.map(planItemMarkup).join('')
-        : '<li class="plan-empty">勾选完成的事项会移到这里。</li>';
+        : '<li class="plan-empty"><strong>还没有完成记录</strong><span>完成后，事情会收在这里。</span></li>';
     }
     renderPlanProgress();
   }

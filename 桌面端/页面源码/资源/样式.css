@@ -2160,9 +2160,11 @@ html.fx-enabled .progress-item.is-latest .progress-node {
 }
 .plan-empty {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 64px;
+  gap: 4px;
+  min-height: 88px;
   padding: 18px 14px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-sm);
@@ -2171,6 +2173,11 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   font-size: var(--fs-xs);
   line-height: 1.65;
   text-align: center;
+}
+.plan-empty strong {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
 }
 .plan-group-done .plan-group-head h2 { color: var(--text-2); }
 
@@ -4571,39 +4578,30 @@ html.is-dark .field select { color-scheme: dark; }
   .card { padding: 20px 22px; }
   .hero { padding: 24px 30px 22px 32px; }
 
-  /* 计划页：整页锁定高度，左输入 + 右清单 */
+  /* 计划页：顶部轻量输入，下方双栏清单按内容生长 */
   #plansMainView {
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - 160px);
   }
   .plans-card {
-    flex: 1;
-    display: grid;
-    grid-template-columns: 380px minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr;
-    column-gap: 28px;
-    min-height: 0;
+    display: block;
     padding-bottom: 24px;
   }
-  .plans-card .card-head { grid-column: 1; grid-row: 1; }
-  .plans-card .plan-form { grid-column: 1; grid-row: 2; }
-  .plans-card .plan-form-tip { grid-column: 1; grid-row: 3; align-self: start; }
+  .plans-card .card-head { margin-bottom: 10px; }
   .plan-groups {
-    grid-column: 2;
-    grid-row: 1 / span 3;
-    margin-top: 0;
-    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 16px;
+    margin-top: 14px;
   }
   .plan-group {
     display: flex;
-    flex: 1 1 0;
     flex-direction: column;
     min-height: 0;
   }
   .plan-list {
-    flex: 1 1 auto;
-    min-height: 0;
+    max-height: min(48dvh, 560px);
     overflow-y: auto;
     padding-right: 4px;
     scrollbar-width: thin;
@@ -4614,7 +4612,7 @@ html.is-dark .field select { color-scheme: dark; }
     background: var(--line-strong);
     border-radius: var(--r-pill);
   }
-  .plan-list .plan-empty { margin-block: auto; }
+  .plan-group-done .plan-empty { min-height: 88px; }
 
   /* 账本明细随窗口长高，仍保持内部滚动 */
   .records { max-height: clamp(856px, calc(100dvh - 320px), 1200px); }
@@ -4639,15 +4637,10 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   .card { padding: 22px 26px; }
-  .plans-card {
-    grid-template-columns: 420px minmax(0, 1fr);
-    column-gap: 32px;
-  }
   .plan-groups {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
+    gap: 20px;
   }
+  .plan-list { max-height: min(54dvh, 680px); }
 }
 
 @media (min-width: 2400px) {
@@ -4657,7 +4650,7 @@ html.is-dark .field select { color-scheme: dark; }
     --side-col: 440px;
   }
 
-  .plans-card { grid-template-columns: 440px minmax(0, 1fr); }
+  .plan-groups { gap: 24px; }
 }
 
 /* 触屏命中区统一到 44×44（桌面鼠标不受影响） */

@@ -256,25 +256,20 @@ async function main() {
     var plans2560 = await evaluate('(function () {' +
       'var card = document.querySelector(".plans-card");' +
       'var groups = document.querySelector(".plan-groups");' +
-      'var cols = getComputedStyle(card).gridTemplateColumns.split(" ");' +
       'return {' +
         'plans: Math.round(document.querySelector("#plansView").getBoundingClientRect().width),' +
         'cardDisplay: getComputedStyle(card).display,' +
-        'leftCol: parseFloat(cols[0]),' +
         'groupsDisplay: getComputedStyle(groups).display,' +
         'groupCols: getComputedStyle(groups).gridTemplateColumns.split(" ").length,' +
         'listOverflow: getComputedStyle(document.querySelector(".plan-list")).overflowY,' +
-        'cardHeight: Math.round(card.getBoundingClientRect().height),' +
         'overflowX: document.documentElement.scrollWidth > window.innerWidth' +
       '};' +
     '})()');
     assertNear(plans2560.plans, 1600, '2560 计划页宽度');
-    assert.strictEqual(plans2560.cardDisplay, 'grid');
-    assertNear(plans2560.leftCol, 440, '2560 计划左栏');
+    assert.strictEqual(plans2560.cardDisplay, 'block');
     assert.strictEqual(plans2560.groupsDisplay, 'grid');
     assert.strictEqual(plans2560.groupCols, 2);
     assert.strictEqual(plans2560.listOverflow, 'auto');
-    assert.ok(plans2560.cardHeight > 900);
     assert.strictEqual(plans2560.overflowX, false);
 
     await setViewport(1920, 1080, false);
@@ -292,15 +287,12 @@ async function main() {
     assertNear(wide1920.checkin, 528, '1920 每日签到宽度');
     await evaluate('document.querySelector("#navPlans").click()');
     var plans1920 = await evaluate('(function () {' +
-      'var cols = getComputedStyle(document.querySelector(".plans-card")).gridTemplateColumns.split(" ");' +
       'return {' +
         'plans: Math.round(document.querySelector("#plansView").getBoundingClientRect().width),' +
-        'leftCol: parseFloat(cols[0]),' +
         'groupCols: getComputedStyle(document.querySelector(".plan-groups")).gridTemplateColumns.split(" ").length' +
       '};' +
     '})()');
     assertNear(plans1920.plans, 1440, '1920 计划页宽度');
-    assertNear(plans1920.leftCol, 420, '1920 计划左栏');
     assert.strictEqual(plans1920.groupCols, 2);
 
     await setViewport(1440, 900, false);
@@ -319,18 +311,17 @@ async function main() {
     await evaluate('document.querySelector("#navPlans").click()');
     var plans1440 = await evaluate('(function () {' +
       'var card = document.querySelector(".plans-card");' +
-      'var cols = getComputedStyle(card).gridTemplateColumns.split(" ");' +
       'return {' +
         'plans: Math.round(document.querySelector("#plansView").getBoundingClientRect().width),' +
         'cardDisplay: getComputedStyle(card).display,' +
-        'leftCol: parseFloat(cols[0]),' +
-        'groupsDisplay: getComputedStyle(document.querySelector(".plan-groups")).display' +
+        'groupsDisplay: getComputedStyle(document.querySelector(".plan-groups")).display,' +
+        'groupCols: getComputedStyle(document.querySelector(".plan-groups")).gridTemplateColumns.split(" ").length' +
       '};' +
     '})()');
     assertNear(plans1440.plans, 1200, '1440 计划页宽度');
-    assert.strictEqual(plans1440.cardDisplay, 'grid');
-    assertNear(plans1440.leftCol, 380, '1440 计划左栏');
-    assert.strictEqual(plans1440.groupsDisplay, 'flex');
+    assert.strictEqual(plans1440.cardDisplay, 'block');
+    assert.strictEqual(plans1440.groupsDisplay, 'grid');
+    assert.strictEqual(plans1440.groupCols, 2);
 
     await setViewport(1280, 860, false);
     await assertNoOverflow('1280 账本');
@@ -347,13 +338,13 @@ async function main() {
     assert.strictEqual(base1280.cardDisplay, 'block');
     await assertNoOverflow('1280 桌面');
     await setViewport(1440, 900, false);
-    console.log('✓ 大屏三档自适应：上方功能卡三张等宽分配，数据横跨整行，计划页保持原样');
+    console.log('✓ 大屏三档自适应：上方功能卡三张等宽分配，数据横跨整行，计划页顶部添加与双栏清单正常');
 
     await evaluate('document.querySelector("#navPlans").click()');
     assert.strictEqual(await evaluate('document.querySelector("#ledgerView").hidden'), true);
     assert.strictEqual(await evaluate('document.querySelector("#plansView").hidden'), false);
     assert.strictEqual(await evaluate('document.querySelector("#navPlans").getAttribute("aria-current")'), 'page');
-    assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList .plan-empty").textContent.includes("第一件事")'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#pendingPlanList .plan-empty").textContent.includes("写下一件想完成的事")'), true);
 
     var beforeEmpty = await evaluate('localStorage.getItem(' + KEY_JSON + ')');
     await evaluate('(function () {' +

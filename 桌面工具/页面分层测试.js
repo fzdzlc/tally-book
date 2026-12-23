@@ -695,6 +695,7 @@ test('动效控制器新增聚光灯、星火、滚动进度与低帧率降级�
   var bgScene = makeNode('SVG');
   bgScene.className = 'bg-scene';
   var hero = makeNode('SECTION');
+  var plansHero = makeNode('SECTION');
   var tabbar = makeNode('NAV');
   var navLedger = makeNode('BUTTON');
   navLedger.classList.add('tab-item', 'is-active');
@@ -706,6 +707,7 @@ test('动效控制器新增聚光灯、星火、滚动进度与低帧率降级�
   var queryMap = {
     '.bg-scene': bgScene,
     '.hero': hero,
+    '.hero, .card, .plans-card': [hero, plansHero],
     '#tabbar': tabbar,
     '#scrollProgress': scrollProgress,
     '#themeReveal': themeReveal
@@ -725,7 +727,8 @@ test('动效控制器新增聚光灯、星火、滚动进度与低帧率降级�
     },
     querySelectorAll: function (selector) {
       if (selector === '#tabbar .tab-item') return [navLedger];
-      if (selector === '.hero, .card, .plans-card') return [hero];
+      if (selector === '.hero') return [hero, plansHero];
+      if (selector === '.hero, .card, .plans-card') return [hero, plansHero];
       if (selector.indexOf('.bg-particles') >= 0) {
         return [].concat(body.children, hero.children, tabbar.children).filter(function (node) {
           return node.className === 'bg-particles' || node.className === 'fx-hero-aura' || node.className === 'fx-sparkles' || node.className === 'fx-spark' || node.className === 'tab-thumb';
@@ -774,10 +777,14 @@ test('动效控制器新增聚光灯、星火、滚动进度与低帧率降级�
   assert.strictEqual(typeof view.playThemeReveal, 'function');
   view.init();
 
-  // 卡片聚光灯：装饰层插入 hero，且不抢 3D 倾角元素
+  // 卡片高光：装饰层插入 hero，但不会给文字节点写入 3D 倾角状态
   assert.strictEqual(hero.classList.contains('sp-card'), true);
+  assert.strictEqual(plansHero.classList.contains('sp-card'), true);
   assert.ok(hero.children.some(function (child) { return child.className === 'fx-hero-aura'; }));
   assert.ok(hero.children.some(function (child) { return child.className === 'fx-sparkles'; }));
+  assert.ok(plansHero.children.some(function (child) { return child.className === 'fx-hero-aura'; }));
+  assert.ok(plansHero.children.some(function (child) { return child.className === 'fx-sparkles'; }));
+  assert.strictEqual(hero.classList.contains('is-tilting'), false);
 
   // 背景微粒：真实页面才注入
   assert.ok(body.children.some(function (child) { return child.className === 'bg-particles'; }));
@@ -830,6 +837,17 @@ test('动效控制器新增聚光灯、星火、滚动进度与低帧率降级�
   assert.strictEqual(root.classList.contains('fx-enabled'), false);
   assert.strictEqual(root.classList.contains('fx-low-power'), false);
   assert.strictEqual(body.children.filter(function (child) { return child.className === 'bg-particles'; }).length, 0);
+});
+
+test('悬浮清晰度规则禁止文字继承 3D、裁切和缩放', function () {
+  var css = fs.readFileSync(path.join(
+    __dirname, '..', '桌面端', '页面源码', '资源', '样式.css'), 'utf8');
+  var motionSource = fs.readFileSync(path.join(
+    __dirname, '..', '桌面端', '页面源码', '资源', '模块', '动效.js'), 'utf8');
+  assert.strictEqual(/\.hero\.is-tilting|translateZ\(|background-clip:\s*text|-webkit-text-fill-color:\s*transparent/.test(css), false);
+  assert.strictEqual(/\.hero:hover\s+\.hero-chip\s*\{[^}]*transform/.test(css), false);
+  assert.strictEqual(/\.stats:hover,[\s\S]*?\.checkin:hover\s*\{[^}]*transform/.test(css), false);
+  assert.strictEqual(/\bTILT_SELECTOR\b|is-tilting|--fx-rx|--fx-ry/.test(motionSource), false);
 });
 
 test('主题界面工厂显式接线面板、键盘、系统变化与平台同步', function () {

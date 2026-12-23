@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.8.0","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"1.8.1","platform":"android"};</script>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -313,18 +313,9 @@ html.is-dark .scn-aura-warm { fill: color-mix(in srgb, var(--warn) 5%, transpare
 }
 
 /* ---------- 精致流光：动效层 ---------- */
+/* 含文字的卡片保持平面清晰；悬停只改变背景、描边与阴影。 */
 html.fx-enabled .hero {
-  transform: perspective(900px) rotateX(var(--fx-rx, 0deg)) rotateY(var(--fx-ry, 0deg));
-  transform-style: preserve-3d;
-  transition: transform .38s var(--ease-spring), box-shadow .28s var(--ease);
-  will-change: transform;
-}
-html.fx-enabled .hero.is-tilting {
-  transition-duration: .12s;
-  box-shadow:
-    0 48px 110px -34px color-mix(in srgb, var(--brand) 48%, transparent),
-    0 18px 44px -18px color-mix(in srgb, var(--accent) 62%, transparent),
-    var(--glass-shadow);
+  transition: box-shadow .28s var(--ease);
 }
 html.fx-enabled .hero::after {
   background:
@@ -350,14 +341,12 @@ html.fx-enabled .bg-scene {
 }
 html.fx-enabled .card,
 html.fx-enabled .plans-card {
-  transition: transform .34s var(--ease-spring), box-shadow .28s var(--ease),
-    border-color var(--dur) var(--ease);
+  transition: box-shadow .28s var(--ease), border-color var(--dur) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
   html.fx-enabled .stats:hover,
   html.fx-enabled .plans-card:hover,
   html.fx-enabled .checkin:hover {
-    transform: translateY(-2px);
     box-shadow:
       0 32px 70px -36px color-mix(in srgb, var(--brand) 30%, transparent),
       var(--glass-shadow);
@@ -426,14 +415,6 @@ html.fx-enabled .confirm-btn {
   overflow: hidden;
   isolation: isolate;
 }
-html.fx-enabled .btn-primary,
-html.fx-enabled .chip,
-html.fx-enabled .cat-chip,
-html.fx-enabled .cat-pick,
-html.fx-enabled .progress-add-btn,
-html.fx-enabled .confirm-btn {
-  transform: translateZ(0);
-}
 html.fx-enabled .btn-primary:active,
 html.fx-enabled .chip:active,
 html.fx-enabled .cat-chip:active,
@@ -475,20 +456,6 @@ html.fx-enabled .confirm-btn:active {
 }
 
 .fx-number-pop { animation: fx-number-pop .36s var(--ease-spring); }
-.hero-chip { transition: transform var(--dur) var(--ease-spring); }
-.hero:hover .hero-chip { transform: translateY(-1px) scale(1.025); }
-.hero-amount, .hero-metrics, .hero-chip, .hero-delta {
-  transition: transform .38s var(--ease-spring), text-shadow .3s var(--ease);
-}
-html.fx-enabled .hero.is-tilting .hero-amount {
-  transform: translateZ(38px) scale(1.025);
-  text-shadow: 0 16px 36px color-mix(in srgb, var(--brand) 38%, transparent);
-}
-html.fx-enabled .hero.is-tilting .hero-metrics,
-html.fx-enabled .hero.is-tilting .hero-chip,
-html.fx-enabled .hero.is-tilting .hero-delta {
-  transform: translateZ(22px);
-}
 
 /* 数据图形只对真实重绘做柔和展开，避免加载态与整屏晃动 */
 .seg { animation: fx-chart-in .5s var(--ease) both; }
@@ -841,7 +808,7 @@ html.is-dark .bg-particles i { opacity: 0; box-shadow: 0 0 14px color-mix(in srg
 /* 卡片内层微高光：顶部 1px 渐变线在悬停时点亮（Cult UI TextureCard 的纸面质感） */
 html.fx-enabled .card.sp-card::after,
 html.fx-enabled .plans-card.sp-card::after {
-  transition: opacity .3s var(--ease), filter .3s var(--ease);
+  transition: opacity .3s var(--ease);
 }
 html.fx-enabled .sp-card::before {
   content: "";
@@ -864,15 +831,13 @@ html.fx-enabled .sp-card:hover::before,
 html.fx-enabled .sp-card.is-pointer::before { opacity: 1; }
 html.fx-enabled .sp-card > :not(.fx-hero-aura):not(.fx-sparkles) { position: relative; z-index: 1; }
 
-/* 主卡与数据卡 / 统计卡 / 签到卡：悬停时极光描边亮起 */
+/* 所有功能卡（含两类 Hero）：悬停时使用同一套极光描边。 */
 @media (hover: hover) and (pointer: fine) {
-  html.fx-enabled .card.sp-card::after,
-  html.fx-enabled .plans-card.sp-card::after {
+  html.fx-enabled .sp-card::after {
     background: var(--glass-ring);
     transition: opacity .3s var(--ease);
   }
-  html.fx-enabled .card.sp-card:hover::after,
-  html.fx-enabled .plans-card.sp-card:hover::after {
+  html.fx-enabled .sp-card:hover::after {
     background:
       linear-gradient(135deg,
         color-mix(in srgb, var(--brand) 90%, transparent) 0%,
@@ -890,41 +855,9 @@ html.fx-enabled .sp-card > :not(.fx-hero-aura):not(.fx-sparkles) { position: rel
   100% { background-position: 0% 50%; }
 }
 
-/* ---------- Hero：极光引擎 + 金额流光（React Bits ShinyText） ----------
-   金额文字用 background-clip:text 本身承载渐变：静止时品牌色只占 6% 的一小段，
-   看起来仍是实色墨字；高光带缓慢扫过时出现一道柔和的蓝紫亮边。
-   减少动态 / 低电量时回退为纯色，不会发虚。 */
-html.fx-enabled .hero .hero-amount {
-  /* 200% 宽的渐变：左右两侧全是实色墨字，中间一小段高光；
-     位移 0% / 100% 时高光都在可视区之外，只有动画过程里会扫过文字 */
-  background-image: linear-gradient(100deg,
-    var(--text) 0%,
-    var(--text) 40%,
-    color-mix(in srgb, var(--brand) 80%, #fff) 48%,
-    color-mix(in srgb, var(--accent) 70%, #fff) 51%,
-    var(--text) 59%,
-    var(--text) 100%);
-  background-size: 260% 100%;
-  background-position: 100% 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: fx-shiny-text 7.2s ease-in-out infinite;
-}
-html.is-dark.fx-enabled .hero .hero-amount {
-  background-image: linear-gradient(100deg,
-    var(--text) 0%,
-    var(--text) 40%,
-    color-mix(in srgb, var(--brand) 75%, #fff) 48%,
-    color-mix(in srgb, var(--accent) 68%, #fff) 51%,
-    var(--text) 59%,
-    var(--text) 100%);
-}
-@keyframes fx-shiny-text {
-  0%, 72%, 100% { background-position: 100% 0; }
-  32% { background-position: 0% 0; }
-}
-html.fx-low-power .hero .hero-amount { animation: none; background: none; -webkit-text-fill-color: currentColor; color: var(--text); }
+/* ---------- Hero：极光引擎 ----------
+   金额保持普通实色字，避免透明渐变文字在 Windows Chromium 下重采样发虚。 */
+html.fx-enabled .hero .hero-amount { color: var(--text); }
 /* Hero 内部流动的极光光球：只动 transform，不触发布局 */
 html.fx-enabled .hero > .fx-hero-aura {
   position: absolute;
@@ -1188,7 +1121,6 @@ html.fx-low-power .bg-particles,
 html.fx-low-power .fx-sparkles,
 html.fx-low-power .fx-hero-aura i,
 html.fx-low-power .brand-mark::after { display: none !important; animation: none !important; }
-html.fx-low-power .hero .hero-amount { animation: none !important; background: none !important; -webkit-text-fill-color: currentColor !important; color: var(--text) !important; }
 html.fx-low-power .bg-scene .scn-ribbon { animation: none !important; }
 html.fx-low-power .bg-scene { animation: none !important; }
 html.fx-low-power .scn-ribbon { animation: none !important; }
@@ -1202,14 +1134,12 @@ html.fx-low-power .hero::before { animation: none !important; }
   .scroll-progress { display: none !important; }
   .theme-reveal { display: none !important; }
   .bg-particles, .fx-sparkles, .fx-spark, .fx-hero-aura { display: none !important; }
-  html.fx-enabled .hero .hero-amount { animation: none !important; background: none !important; -webkit-text-fill-color: currentColor !important; color: var(--text) !important; }
   html.fx-enabled .bg-scene .scn-ribbon { animation: none !important; }
   html.fx-enabled .ck-cell.is-today { animation: none !important; }
   html.fx-enabled .brand-mark::after { animation: none !important; }
   html.fx-enabled .progress-item.is-latest .progress-node { animation: none !important; }
   html.fx-enabled .cat-pick[aria-checked="true"] { animation: none !important; }
-  html.fx-enabled .card.sp-card:hover::after,
-  html.fx-enabled .plans-card.sp-card:hover::after { animation: none !important; }
+  html.fx-enabled .sp-card:hover::after { animation: none !important; }
 }
 
 body {
@@ -2598,12 +2528,11 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
-    transform var(--dur) var(--ease);
+    box-shadow var(--dur) var(--ease);
 }
 .progress-add-btn:hover {
   border-color: color-mix(in srgb, var(--brand) 48%, var(--line));
   background: color-mix(in srgb, var(--brand-soft) 56%, transparent);
-  transform: translateY(-1px);
 }
 .progress-add-btn:active { transform: translateY(0) scale(.99); }
 .progress-add-icon {
@@ -2690,11 +2619,8 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   border-bottom-color: var(--brand);
   box-shadow: 0 2px 0 0 var(--brand);
 }
-html.fx-enabled .amount-field:focus-within input {
-  text-shadow: 0 0 22px color-mix(in srgb, var(--brand) 35%, transparent);
-}
-html.fx-enabled .amount-row input {
-  transition: text-shadow .35s var(--ease);
+html.fx-enabled .amount-field:focus-within::after {
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--brand) 35%, transparent));
 }
 .amount-cur { font-size: 22px; color: var(--muted); font-weight: 500; }
 .amount-row input {
@@ -3077,10 +3003,9 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
 .row:hover { background: var(--fill); }
 .row:hover::before, .row:hover + .row::before { opacity: 0; }
 .row-dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: 0 0 auto; }
-/* 明细行悬停：左侧圆点亮起光圈、整行轻抬（只动 transform/opacity，不触发布局） */
-html.fx-enabled .row .row-dot { transition: transform .24s var(--ease-spring), box-shadow .24s var(--ease); }
+/* 明细行悬停：左侧圆点亮起光圈，不改变文字所在行的几何位置。 */
+html.fx-enabled .row .row-dot { transition: box-shadow .24s var(--ease); }
 html.fx-enabled .row:hover .row-dot {
-  transform: scale(1.35);
   box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent), 0 0 12px 1px color-mix(in srgb, currentColor 50%, transparent);
 }
 .row-open {
@@ -4612,8 +4537,7 @@ html.is-dark .field select { color-scheme: dark; }
   /* 无限循环动画不能用 .01ms 结束（仍会无限重播），必须显式 none */
   *, *::before, *::after { animation-iteration-count: 1 !important; }
   .spotlight { display: none; }
-  html.fx-enabled .hero,
-  html.fx-enabled .hero.is-tilting {
+  html.fx-enabled .hero {
     transform: none !important;
   }
   html.fx-enabled .hero::before,
@@ -8996,7 +8920,6 @@ html.is-dark .field select { color-scheme: dark; }
     '.sound-preset',
     '.month-step'
   ].join(',');
-  var TILT_SELECTOR = '.hero';
   var NUMBER_SELECTOR = [
     '#heroAmount',
     '#heroCount',
@@ -9041,7 +8964,6 @@ html.is-dark .field select { color-scheme: dark; }
     var observers = [];
     var exitEntries = Object.create(null);
     var exitSequence = 0;
-    var tiltState = null;
     var observed = typeof WeakSet === 'function' ? new WeakSet() : null;
     var cleanupBound = false;
     var destroyed = false;
@@ -9138,7 +9060,7 @@ html.is-dark .field select { color-scheme: dark; }
     }
 
 
-    /* ---------- 卡片聚光灯：指针位置写入 CSS 变量，由 CSS 做径向渐变 ---------- */
+    /* ---------- 卡片高光：指针位置写入 CSS 变量，文字始终留在平面 ---------- */
     function bindCardSpotlight() {
       if (cardSpotBound || destroyed) return;
       cardSpotBound = true;
@@ -9188,36 +9110,45 @@ html.is-dark .field select { color-scheme: dark; }
     function decorateHero() {
       if (heroDecorated || destroyed) return;
       heroDecorated = true;
-      var hero = typeof doc.querySelector === 'function' ? doc.querySelector('.hero') : null;
-      if (!hero || typeof doc.createElement !== 'function') return;
-      if (!hero.querySelector('.fx-hero-aura')) {
-        var aura = doc.createElement('span');
-        aura.className = 'fx-hero-aura';
-        aura.setAttribute('aria-hidden', 'true');
-        for (var i = 0; i < 3; i++) aura.appendChild(doc.createElement('i'));
-        var anchor = hero.firstChild || null;
-        if (anchor && typeof hero.insertBefore === 'function') hero.insertBefore(aura, anchor);
-        else hero.appendChild(aura);
+      var heroes = typeof doc.querySelectorAll === 'function'
+        ? Array.prototype.slice.call(doc.querySelectorAll('.hero'))
+        : [];
+      if (!heroes.length && typeof doc.querySelector === 'function') {
+        var fallback = doc.querySelector('.hero');
+        if (fallback) heroes = [fallback];
       }
-      if (!hero.querySelector('.fx-sparkles')) {
-        var sparkles = doc.createElement('span');
-        sparkles.className = 'fx-sparkles';
-        sparkles.setAttribute('aria-hidden', 'true');
-        var spots = [
-          [82, 22, 11, 5.2, 0], [91, 64, 8, 6.4, -1.8], [70, 78, 7, 5.8, -3.2],
-          [46, 16, 6, 7.1, -4.4], [97, 34, 6, 6.1, -2.6]
-        ];
-        spots.forEach(function (s) {
-          var dot = doc.createElement('i');
-          dot.style.setProperty('--sx', s[0] + '%');
-          dot.style.setProperty('--sy', s[1] + '%');
-          dot.style.setProperty('--ss', s[2] + 'px');
-          dot.style.setProperty('--sd', s[3] + 's');
-          dot.style.setProperty('--sdel', s[4] + 's');
-          sparkles.appendChild(dot);
-        });
-        hero.appendChild(sparkles);
-      }
+      if (!heroes.length || typeof doc.createElement !== 'function') return;
+      heroes.forEach(function (hero) {
+        if (!hero || typeof hero.querySelector !== 'function') return;
+        if (!hero.querySelector('.fx-hero-aura')) {
+          var aura = doc.createElement('span');
+          aura.className = 'fx-hero-aura';
+          aura.setAttribute('aria-hidden', 'true');
+          for (var i = 0; i < 3; i++) aura.appendChild(doc.createElement('i'));
+          var anchor = hero.firstChild || null;
+          if (anchor && typeof hero.insertBefore === 'function') hero.insertBefore(aura, anchor);
+          else hero.appendChild(aura);
+        }
+        if (!hero.querySelector('.fx-sparkles')) {
+          var sparkles = doc.createElement('span');
+          sparkles.className = 'fx-sparkles';
+          sparkles.setAttribute('aria-hidden', 'true');
+          var spots = [
+            [82, 22, 11, 5.2, 0], [91, 64, 8, 6.4, -1.8], [70, 78, 7, 5.8, -3.2],
+            [46, 16, 6, 7.1, -4.4], [97, 34, 6, 6.1, -2.6]
+          ];
+          spots.forEach(function (s) {
+            var dot = doc.createElement('i');
+            dot.style.setProperty('--sx', s[0] + '%');
+            dot.style.setProperty('--sy', s[1] + '%');
+            dot.style.setProperty('--ss', s[2] + 'px');
+            dot.style.setProperty('--sd', s[3] + 's');
+            dot.style.setProperty('--sdel', s[4] + 's');
+            sparkles.appendChild(dot);
+          });
+          hero.appendChild(sparkles);
+        }
+      });
     }
 
     /* ---------- 背景微粒：少量浮游光点（只在细指针且允许动态时插入） ---------- */
@@ -9956,115 +9887,6 @@ html.is-dark .field select { color-scheme: dark; }
       cleanups.push(cleanup);
     }
 
-    function resetTilt() {
-      if (!tiltState) return;
-      tiltState.active = false;
-      if (tiltState.frame) {
-        safeCancel(tiltState.frame);
-        tiltState.frame = 0;
-      }
-      var target = tiltState.target;
-      if (!target) return;
-      target.classList.remove('is-tilting');
-      target.style.removeProperty('--fx-rx');
-      target.style.removeProperty('--fx-ry');
-      target.style.removeProperty('--fx-glow-x');
-      target.style.removeProperty('--fx-glow-y');
-      tiltState.pointer.x = 0;
-      tiltState.pointer.y = 0;
-    }
-
-    function updateTilt() {
-      if (!tiltState) return;
-      tiltState.frame = 0;
-      if (!pointerFine() || !tiltState.active || !tiltState.target.parentNode) {
-        resetTilt();
-        return;
-      }
-      var target = tiltState.target;
-      var rect = target.getBoundingClientRect();
-      if (!rect || !rect.width || !rect.height) {
-        resetTilt();
-        return;
-      }
-      var alongX = (tiltState.pointer.x - rect.left) / rect.width;
-      var alongY = (tiltState.pointer.y - rect.top) / rect.height;
-      var x = Math.max(0, Math.min(1, alongX));
-      var y = Math.max(0, Math.min(1, alongY));
-      var maxTilt = 6;
-      target.style.setProperty('--fx-rx', ((0.5 - y) * maxTilt).toFixed(2) + 'deg');
-      target.style.setProperty('--fx-ry', ((x - 0.5) * maxTilt).toFixed(2) + 'deg');
-      target.style.setProperty('--fx-glow-x', (x * 100).toFixed(1) + '%');
-      target.style.setProperty('--fx-glow-y', (y * 100).toFixed(1) + '%');
-      target.classList.add('is-tilting');
-    }
-
-    function scheduleTilt() {
-      if (!tiltState || tiltState.frame) return;
-      tiltState.frame = safeRaf(updateTilt);
-    }
-
-    function removeTiltListeners() {
-      if (!tiltState || !tiltState.listeners) return;
-      tiltState.listeners.forEach(function (entry) {
-        try {
-          if (typeof entry.target.removeEventListener === 'function') {
-            entry.target.removeEventListener(entry.eventName, entry.handler, entry.options);
-          }
-        } catch (error) {}
-      });
-      tiltState.listeners.length = 0;
-    }
-
-    function unbindTilt() {
-      if (!tiltState) return;
-      resetTilt();
-      removeTiltListeners();
-      tiltState = null;
-    }
-
-    function addTiltListener(target, eventName, handler, passive) {
-      if (!target || !tiltState) return;
-      var options = passive ? { passive: true } : undefined;
-      target.addEventListener(eventName, handler, options);
-      tiltState.listeners.push({
-        target: target,
-        eventName: eventName,
-        handler: handler,
-        options: options
-      });
-    }
-
-    function bindTilt() {
-      unbindTilt();
-      if (!pointerFine()) return;
-      var target = doc.querySelector(TILT_SELECTOR);
-      if (!target) return;
-      tiltState = {
-        target: target,
-        frame: 0,
-        active: false,
-        pointer: { x: 0, y: 0 },
-        listeners: []
-      };
-      addTiltListener(target, 'pointerenter', function (event) {
-        if (!event || event.pointerType !== 'mouse' || !pointerFine()) return;
-        tiltState.active = true;
-        tiltState.pointer.x = event.clientX;
-        tiltState.pointer.y = event.clientY;
-        scheduleTilt();
-      }, true);
-      addTiltListener(target, 'pointermove', function (event) {
-        if (!event || event.pointerType !== 'mouse' || !pointerFine()) return;
-        tiltState.active = true;
-        tiltState.pointer.x = event.clientX;
-        tiltState.pointer.y = event.clientY;
-        scheduleTilt();
-      }, true);
-      addTiltListener(target, 'pointerleave', resetTilt, true);
-      addTiltListener(target, 'pointercancel', resetTilt, true);
-    }
-
     function finishAllNumbers() {
       var nodes = doc.querySelectorAll(NUMBER_SELECTOR);
       Array.prototype.slice.call(nodes).forEach(function (node) {
@@ -10074,8 +9896,6 @@ html.is-dark .field select { color-scheme: dark; }
 
     function handleMediaChange() {
       root.classList.toggle('fx-motion-ok', !reduced());
-      if (!pointerFine()) unbindTilt();
-      else bindTilt();
       if (reduced()) {
         if (tabThumb) updateTabThumb(false);
         finishAllNumbers();
@@ -10140,11 +9960,6 @@ html.is-dark .field select { color-scheme: dark; }
           target.classList.remove(name);
         });
       }, true);
-      listen(win, 'resize', function () {
-        if (!pointerFine()) unbindTilt();
-        else if (!tiltState) bindTilt();
-        else resetTilt();
-      }, true);
       bindCardSpotlight();
       if (!reduced()) {
         decorateHero();
@@ -10161,14 +9976,11 @@ html.is-dark .field select { color-scheme: dark; }
           if (reveal) reveal.classList.remove('is-playing');
         }
       }, true);
-      bindTilt();
       observeNumbers();
       observeModals();
-      listen(win, 'blur', resetTilt);
-      listen(win, 'pagehide', function () { resetTilt(); finishAllNumbers(); });
+      listen(win, 'pagehide', finishAllNumbers);
       listen(doc, 'visibilitychange', function () {
         if (doc.hidden) {
-          resetTilt();
           finishAllNumbers();
         }
       });
@@ -10210,7 +10022,6 @@ html.is-dark .field select { color-scheme: dark; }
     function destroy() {
       if (destroyed) return;
       destroyed = true;
-      unbindTilt();
       finishAllNumbers();
       runCleanups();
       Object.keys(exitEntries).forEach(function (key) {

@@ -12,7 +12,6 @@
     '.sound-preset',
     '.month-step'
   ].join(',');
-  var TILT_SELECTOR = '.hero';
   var NUMBER_SELECTOR = [
     '#heroAmount',
     '#heroCount',
@@ -57,7 +56,6 @@
     var observers = [];
     var exitEntries = Object.create(null);
     var exitSequence = 0;
-    var tiltState = null;
     var observed = typeof WeakSet === 'function' ? new WeakSet() : null;
     var cleanupBound = false;
     var destroyed = false;
@@ -154,7 +152,7 @@
     }
 
 
-    /* ---------- 卡片聚光灯：指针位置写入 CSS 变量，由 CSS 做径向渐变 ---------- */
+    /* ---------- 卡片高光：指针位置写入 CSS 变量，文字始终留在平面 ---------- */
     function bindCardSpotlight() {
       if (cardSpotBound || destroyed) return;
       cardSpotBound = true;
@@ -204,36 +202,45 @@
     function decorateHero() {
       if (heroDecorated || destroyed) return;
       heroDecorated = true;
-      var hero = typeof doc.querySelector === 'function' ? doc.querySelector('.hero') : null;
-      if (!hero || typeof doc.createElement !== 'function') return;
-      if (!hero.querySelector('.fx-hero-aura')) {
-        var aura = doc.createElement('span');
-        aura.className = 'fx-hero-aura';
-        aura.setAttribute('aria-hidden', 'true');
-        for (var i = 0; i < 3; i++) aura.appendChild(doc.createElement('i'));
-        var anchor = hero.firstChild || null;
-        if (anchor && typeof hero.insertBefore === 'function') hero.insertBefore(aura, anchor);
-        else hero.appendChild(aura);
+      var heroes = typeof doc.querySelectorAll === 'function'
+        ? Array.prototype.slice.call(doc.querySelectorAll('.hero'))
+        : [];
+      if (!heroes.length && typeof doc.querySelector === 'function') {
+        var fallback = doc.querySelector('.hero');
+        if (fallback) heroes = [fallback];
       }
-      if (!hero.querySelector('.fx-sparkles')) {
-        var sparkles = doc.createElement('span');
-        sparkles.className = 'fx-sparkles';
-        sparkles.setAttribute('aria-hidden', 'true');
-        var spots = [
-          [82, 22, 11, 5.2, 0], [91, 64, 8, 6.4, -1.8], [70, 78, 7, 5.8, -3.2],
-          [46, 16, 6, 7.1, -4.4], [97, 34, 6, 6.1, -2.6]
-        ];
-        spots.forEach(function (s) {
-          var dot = doc.createElement('i');
-          dot.style.setProperty('--sx', s[0] + '%');
-          dot.style.setProperty('--sy', s[1] + '%');
-          dot.style.setProperty('--ss', s[2] + 'px');
-          dot.style.setProperty('--sd', s[3] + 's');
-          dot.style.setProperty('--sdel', s[4] + 's');
-          sparkles.appendChild(dot);
-        });
-        hero.appendChild(sparkles);
-      }
+      if (!heroes.length || typeof doc.createElement !== 'function') return;
+      heroes.forEach(function (hero) {
+        if (!hero || typeof hero.querySelector !== 'function') return;
+        if (!hero.querySelector('.fx-hero-aura')) {
+          var aura = doc.createElement('span');
+          aura.className = 'fx-hero-aura';
+          aura.setAttribute('aria-hidden', 'true');
+          for (var i = 0; i < 3; i++) aura.appendChild(doc.createElement('i'));
+          var anchor = hero.firstChild || null;
+          if (anchor && typeof hero.insertBefore === 'function') hero.insertBefore(aura, anchor);
+          else hero.appendChild(aura);
+        }
+        if (!hero.querySelector('.fx-sparkles')) {
+          var sparkles = doc.createElement('span');
+          sparkles.className = 'fx-sparkles';
+          sparkles.setAttribute('aria-hidden', 'true');
+          var spots = [
+            [82, 22, 11, 5.2, 0], [91, 64, 8, 6.4, -1.8], [70, 78, 7, 5.8, -3.2],
+            [46, 16, 6, 7.1, -4.4], [97, 34, 6, 6.1, -2.6]
+          ];
+          spots.forEach(function (s) {
+            var dot = doc.createElement('i');
+            dot.style.setProperty('--sx', s[0] + '%');
+            dot.style.setProperty('--sy', s[1] + '%');
+            dot.style.setProperty('--ss', s[2] + 'px');
+            dot.style.setProperty('--sd', s[3] + 's');
+            dot.style.setProperty('--sdel', s[4] + 's');
+            sparkles.appendChild(dot);
+          });
+          hero.appendChild(sparkles);
+        }
+      });
     }
 
     /* ---------- 背景微粒：少量浮游光点（只在细指针且允许动态时插入） ---------- */
@@ -972,115 +979,6 @@
       cleanups.push(cleanup);
     }
 
-    function resetTilt() {
-      if (!tiltState) return;
-      tiltState.active = false;
-      if (tiltState.frame) {
-        safeCancel(tiltState.frame);
-        tiltState.frame = 0;
-      }
-      var target = tiltState.target;
-      if (!target) return;
-      target.classList.remove('is-tilting');
-      target.style.removeProperty('--fx-rx');
-      target.style.removeProperty('--fx-ry');
-      target.style.removeProperty('--fx-glow-x');
-      target.style.removeProperty('--fx-glow-y');
-      tiltState.pointer.x = 0;
-      tiltState.pointer.y = 0;
-    }
-
-    function updateTilt() {
-      if (!tiltState) return;
-      tiltState.frame = 0;
-      if (!pointerFine() || !tiltState.active || !tiltState.target.parentNode) {
-        resetTilt();
-        return;
-      }
-      var target = tiltState.target;
-      var rect = target.getBoundingClientRect();
-      if (!rect || !rect.width || !rect.height) {
-        resetTilt();
-        return;
-      }
-      var alongX = (tiltState.pointer.x - rect.left) / rect.width;
-      var alongY = (tiltState.pointer.y - rect.top) / rect.height;
-      var x = Math.max(0, Math.min(1, alongX));
-      var y = Math.max(0, Math.min(1, alongY));
-      var maxTilt = 6;
-      target.style.setProperty('--fx-rx', ((0.5 - y) * maxTilt).toFixed(2) + 'deg');
-      target.style.setProperty('--fx-ry', ((x - 0.5) * maxTilt).toFixed(2) + 'deg');
-      target.style.setProperty('--fx-glow-x', (x * 100).toFixed(1) + '%');
-      target.style.setProperty('--fx-glow-y', (y * 100).toFixed(1) + '%');
-      target.classList.add('is-tilting');
-    }
-
-    function scheduleTilt() {
-      if (!tiltState || tiltState.frame) return;
-      tiltState.frame = safeRaf(updateTilt);
-    }
-
-    function removeTiltListeners() {
-      if (!tiltState || !tiltState.listeners) return;
-      tiltState.listeners.forEach(function (entry) {
-        try {
-          if (typeof entry.target.removeEventListener === 'function') {
-            entry.target.removeEventListener(entry.eventName, entry.handler, entry.options);
-          }
-        } catch (error) {}
-      });
-      tiltState.listeners.length = 0;
-    }
-
-    function unbindTilt() {
-      if (!tiltState) return;
-      resetTilt();
-      removeTiltListeners();
-      tiltState = null;
-    }
-
-    function addTiltListener(target, eventName, handler, passive) {
-      if (!target || !tiltState) return;
-      var options = passive ? { passive: true } : undefined;
-      target.addEventListener(eventName, handler, options);
-      tiltState.listeners.push({
-        target: target,
-        eventName: eventName,
-        handler: handler,
-        options: options
-      });
-    }
-
-    function bindTilt() {
-      unbindTilt();
-      if (!pointerFine()) return;
-      var target = doc.querySelector(TILT_SELECTOR);
-      if (!target) return;
-      tiltState = {
-        target: target,
-        frame: 0,
-        active: false,
-        pointer: { x: 0, y: 0 },
-        listeners: []
-      };
-      addTiltListener(target, 'pointerenter', function (event) {
-        if (!event || event.pointerType !== 'mouse' || !pointerFine()) return;
-        tiltState.active = true;
-        tiltState.pointer.x = event.clientX;
-        tiltState.pointer.y = event.clientY;
-        scheduleTilt();
-      }, true);
-      addTiltListener(target, 'pointermove', function (event) {
-        if (!event || event.pointerType !== 'mouse' || !pointerFine()) return;
-        tiltState.active = true;
-        tiltState.pointer.x = event.clientX;
-        tiltState.pointer.y = event.clientY;
-        scheduleTilt();
-      }, true);
-      addTiltListener(target, 'pointerleave', resetTilt, true);
-      addTiltListener(target, 'pointercancel', resetTilt, true);
-    }
-
     function finishAllNumbers() {
       var nodes = doc.querySelectorAll(NUMBER_SELECTOR);
       Array.prototype.slice.call(nodes).forEach(function (node) {
@@ -1090,8 +988,6 @@
 
     function handleMediaChange() {
       root.classList.toggle('fx-motion-ok', !reduced());
-      if (!pointerFine()) unbindTilt();
-      else bindTilt();
       if (reduced()) {
         if (tabThumb) updateTabThumb(false);
         finishAllNumbers();
@@ -1156,11 +1052,6 @@
           target.classList.remove(name);
         });
       }, true);
-      listen(win, 'resize', function () {
-        if (!pointerFine()) unbindTilt();
-        else if (!tiltState) bindTilt();
-        else resetTilt();
-      }, true);
       bindCardSpotlight();
       if (!reduced()) {
         decorateHero();
@@ -1177,14 +1068,11 @@
           if (reveal) reveal.classList.remove('is-playing');
         }
       }, true);
-      bindTilt();
       observeNumbers();
       observeModals();
-      listen(win, 'blur', resetTilt);
-      listen(win, 'pagehide', function () { resetTilt(); finishAllNumbers(); });
+      listen(win, 'pagehide', finishAllNumbers);
       listen(doc, 'visibilitychange', function () {
         if (doc.hidden) {
-          resetTilt();
           finishAllNumbers();
         }
       });
@@ -1226,7 +1114,6 @@
     function destroy() {
       if (destroyed) return;
       destroyed = true;
-      unbindTilt();
       finishAllNumbers();
       runCleanups();
       Object.keys(exitEntries).forEach(function (key) {

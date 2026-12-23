@@ -1755,6 +1755,54 @@ async function main() {
       '!!document.querySelector("#tabbar .tab-thumb.is-ready") && ' +
       'document.querySelectorAll(".bg-particles i").length > 0'
     ), true);
+
+    var heroBefore = await evaluate('(function () {' +
+      'var hero = document.querySelector(".hero");' +
+      'var amount = document.querySelector("#heroAmount");' +
+      'var chip = document.querySelector("#heroTopCat");' +
+      'var rect = chip.getBoundingClientRect();' +
+      'return {' +
+        'x: Math.round(rect.left + rect.width / 2),' +
+        'y: Math.round(rect.top + rect.height / 2),' +
+        'transform: getComputedStyle(hero).transform,' +
+        'amountTransform: getComputedStyle(amount).transform,' +
+        'chipTransform: getComputedStyle(chip).transform,' +
+        'clip: getComputedStyle(amount).backgroundClip || getComputedStyle(amount).webkitBackgroundClip,' +
+        'chipRect: [rect.left, rect.top, rect.width, rect.height]' +
+      '};' +
+    '})()');
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x: heroBefore.x, y: heroBefore.y, button: 'none', pointerType: 'mouse'
+    });
+    await delay(180);
+    var heroHover = await evaluate('(function () {' +
+      'var hero = document.querySelector(".hero");' +
+      'var amount = document.querySelector("#heroAmount");' +
+      'var chip = document.querySelector("#heroTopCat");' +
+      'var rect = chip.getBoundingClientRect();' +
+      'return {' +
+        'tilting: hero.classList.contains("is-tilting"),' +
+        'rx: hero.style.getPropertyValue("--fx-rx"),' +
+        'transform: getComputedStyle(hero).transform,' +
+        'amountTransform: getComputedStyle(amount).transform,' +
+        'chipTransform: getComputedStyle(chip).transform,' +
+        'clip: getComputedStyle(amount).backgroundClip || getComputedStyle(amount).webkitBackgroundClip,' +
+        'fill: getComputedStyle(amount).webkitTextFillColor,' +
+        'chipRect: [rect.left, rect.top, rect.width, rect.height]' +
+      '};' +
+    '})()');
+    assert.strictEqual(heroBefore.transform, 'none');
+    assert.strictEqual(heroBefore.amountTransform, 'none');
+    assert.strictEqual(heroBefore.chipTransform, 'none');
+    assert.strictEqual(heroHover.tilting, false);
+    assert.strictEqual(heroHover.rx, '');
+    assert.strictEqual(heroHover.transform, 'none');
+    assert.strictEqual(heroHover.amountTransform, 'none');
+    assert.strictEqual(heroHover.chipTransform, 'none');
+    assert.notStrictEqual(heroHover.clip, 'text');
+    assert.notStrictEqual(heroHover.fill, 'rgba(0, 0, 0, 0)');
+    assert.deepStrictEqual(heroHover.chipRect, heroBefore.chipRect);
+
     await evaluate('window.scrollTo(0, 600)');
     await delay(160);
     var scrollFx = await evaluate('(function () {' +

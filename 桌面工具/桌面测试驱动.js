@@ -124,6 +124,55 @@ async function runSmokeTest(window, context) {
       '  };',
       '})()'
     ].join('\n'), true);
+    var nativeDialogReady = await contents.executeJavaScript([
+      '(function () {',
+      '  var dialog = document.createElement("dialog");',
+      '  var pop = document.createElement("div");',
+      '  pop.setAttribute("popover", "manual");',
+      '  document.body.appendChild(dialog);',
+      '  document.body.appendChild(pop);',
+      '  dialog.showModal();',
+      '  var modalOpen = dialog.open;',
+      '  dialog.close();',
+      '  pop.showPopover();',
+      '  var popoverOpen = pop.matches(":popover-open");',
+      '  pop.hidePopover();',
+      '  dialog.remove();',
+      '  pop.remove();',
+      '  return modalOpen && popoverOpen;',
+      '})()'
+    ].join('\n'), true);
+    if (!nativeDialogReady) throw new Error('Electron 原生 dialog/popover 能力不可用');
+    var customSelectReady = await contents.executeJavaScript([
+      '(function () {',
+      '  return !!(window.CSS && CSS.supports("appearance", "base-select") && CSS.supports("selector(::picker(select))"));',
+      '})()'
+    ].join('\n'), true);
+    if (!customSelectReady) throw new Error('Electron 可定制原生 select 能力不可用');
+    var dialogRestored = await contents.executeJavaScript([
+      '(async function () {',
+      '  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }',
+      '  var first = document.querySelector("#modal");',
+      '  first.showModal();',
+      '  first.close();',
+      '  await wait(20);',
+      '  document.querySelector("#navLedger").click();',
+      '  var row = document.querySelector("#recordList .row");',
+      '  if (!row) return { ok: false, reason: "no-row" };',
+      '  row.querySelector("[data-row-edit]").click();',
+      '  await wait(40);',
+      '  var dialog = document.querySelector("#modal");',
+      '  var opened = dialog.open && !dialog.hidden && dialog.contains(document.activeElement);',
+      '  var select = document.querySelector("#mCategory");',
+      '  var selected = select.value;',
+      '  dialog.close();',
+      '  await wait(30);',
+      '  return { ok: opened && selected === "food", dialogOpen: dialog.open, hidden: dialog.hidden, selected: selected };',
+      '})()'
+    ].join('\n'), true);
+    if (!dialogRestored || !dialogRestored.ok) {
+      throw new Error('原生 dialog 与可定制 select 冒烟失败：' + JSON.stringify(dialogRestored));
+    }
 
     var firstBook = await waitForBookSnapshot(bookStore, function (snapshot) {
       return snapshot.exists && snapshot.book &&
@@ -467,6 +516,10 @@ async function runCloseUiTest(window, context) {
       '  };',
       '})()'
     ].join('\n'), true);
+    if (await contents.executeJavaScript(
+      '!document.querySelector("#settingsPop").matches(":popover-open")', true)) {
+      throw new Error('设置弹层未进入原生 popover 顶层');
+    }
     if (settingsPanel.hidden || settingsPanel.width <= 0 || settingsPanel.height <= 0) {
       throw new Error('左下角设置弹层未显示：' + JSON.stringify(settingsPanel));
     }
@@ -627,6 +680,10 @@ async function runCloseUiTest(window, context) {
       '  };',
       '})()'
     ].join('\n'), true);
+    if (!await contents.executeJavaScript(
+      'document.querySelector("#closeConfirmModal").open', true)) {
+      throw new Error('关闭确认框未使用原生 dialog 模态状态');
+    }
     if (!prompted.visible || prompted.settingsOpen) throw new Error('点关闭后未显示主题确认框');
     if (prompted.display === 'none' || prompted.opacity === '0' || prompted.width <= 0 || prompted.height <= 0) {
       throw new Error('关闭确认框不可见：' + JSON.stringify(prompted));

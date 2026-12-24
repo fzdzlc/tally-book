@@ -1883,7 +1883,177 @@ async function main() {
     await navigate();
     console.log('✓ 精致动效层：滚动进度、主题揭幕、点击星火、交错入场正常，减少动态时全部停用');
 
-    console.log('\n浏览器回归测试通过：21/21 组');
+    await setViewport(1440, 900, false);
+    var nativeSeed = JSON.stringify({
+      v: 4,
+      entries: [{
+        id: 'native-entry', amount: 12, date: '2026-10-05',
+        category: 'food', note: '原生控件', createdAt: 1
+      }],
+      checkins: ['2026-10-05'],
+      plans: []
+    });
+    await seed(nativeSeed);
+    await evaluate('document.querySelector(".chip[data-range=all]").click()');
+    await delay(80);
+    var nativeControls = await evaluate('(function () {' +
+      'var ids = ["modal", "importModal", "shareModal", "updateModal", "closeConfirmModal", "actionConfirmModal"];' +
+      'var modalsNative = ids.every(function (id) { return document.querySelector("#" + id).tagName === "DIALOG"; });' +
+      'var innerRoles = ids.every(function (id) {' +
+        'var card = document.querySelector("#" + id + " .modal-card");' +
+        'return !card.getAttribute("role") && !card.hasAttribute("aria-modal");' +
+      '});' +
+      'var popIds = ["themePop", "settingsPop"];' +
+      'var popoversNative = popIds.every(function (id) {' +
+        'var node = document.querySelector("#" + id);' +
+        'return node.getAttribute("popover") === "manual" && typeof node.showPopover === "function";' +
+      '});' +
+      'document.querySelector(".row[data-id=native-entry] [data-row-edit]").click();' +
+      'var select = document.querySelector("#mCategory");' +
+      'return {' +
+        'modalsNative: modalsNative,' +
+        'innerRoles: innerRoles,' +
+        'popoversNative: popoversNative,' +
+        'customSelect: CSS.supports("appearance", "base-select") && !!select.querySelector("button selectedcontent"),' +
+        'oldTriggerGone: document.querySelector("#mCategoryTrigger") === null,' +
+        'oldCategoryPopGone: document.querySelector("#categoryPop") === null' +
+      '};' +
+    '})()');
+    assert.deepStrictEqual(nativeControls, {
+      modalsNative: true,
+      innerRoles: true,
+      popoversNative: true,
+      customSelect: true,
+      oldTriggerGone: true,
+      oldCategoryPopGone: true
+    });
+    await evaluate('document.querySelector("#modal [data-close]").click()');
+    await delay(60);
+
+    await evaluate('document.querySelector("#btnTheme").click()');
+    await delay(40);
+    assert.strictEqual(await evaluate(
+      'document.querySelector("#themePop").matches(":popover-open")'), true);
+    await send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown', key: 'Escape', code: 'Escape',
+      windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27
+    });
+    await send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'Escape', code: 'Escape',
+      windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27
+    });
+    await delay(50);
+    assert.strictEqual(await evaluate('document.querySelector("#themePop").hidden'), true);
+
+    await evaluate('document.querySelector(".row[data-id=native-entry] [data-row-edit]").click()');
+    await delay(80);
+    var nativeDialogState = await evaluate('(function () {' +
+      'var dialog = document.querySelector("#modal");' +
+      'return {' +
+        'open: dialog.open,' +
+        'popoverOpen: dialog.matches(":popover-open"),' +
+        'hidden: dialog.hidden,' +
+        'focusInside: dialog.contains(document.activeElement),' +
+        'selectTag: document.querySelector("#mCategory").tagName,' +
+        'selected: document.querySelector("#mCategory").value' +
+      '};' +
+    '})()');
+    assert.deepStrictEqual(nativeDialogState, {
+      open: true,
+      popoverOpen: false,
+      hidden: false,
+      focusInside: true,
+      selectTag: 'SELECT',
+      selected: 'food'
+    });
+    var categoryChangeCount = await evaluate('(function () {' +
+      'var select = document.querySelector("#mCategory");' +
+      'var count = 0;' +
+      'function onChange() { count++; }' +
+      'select.addEventListener("change", onChange);' +
+      'select.value = "transport";' +
+      'select.dispatchEvent(new Event("change", { bubbles: true }));' +
+      'select.removeEventListener("change", onChange);' +
+      'return { count: count, value: select.value };' +
+    '})()');
+    assert.deepStrictEqual(categoryChangeCount, { count: 1, value: 'transport' });
+    await evaluate('document.querySelector(".modal [data-close]").click()');
+    await delay(50);
+    var datePopoverState = await evaluate('(function () {' +
+      'document.querySelector(".row[data-id=native-entry] [data-row-edit]").click();' +
+      'var input = document.querySelector("#mDate");' +
+      'input.closest(".date-wrap").querySelector(".date-trigger").click();' +
+      'var pop = document.querySelector("#datePop");' +
+      'return { open: pop.matches(":popover-open"), hidden: pop.hidden };' +
+    '})()');
+    assert.deepStrictEqual(datePopoverState, { open: true, hidden: false });
+    await evaluate('document.querySelector("#datePop .date-cell, #datePop button").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
+    await delay(50);
+    assert.strictEqual(await evaluate('document.querySelector("#datePop").hidden'), true);
+    await evaluate('document.querySelector(".modal [data-close]").click()');
+    await delay(50);
+    await send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown', key: 'Escape', code: 'Escape',
+      windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27
+    });
+    await send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'Escape', code: 'Escape',
+      windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27
+    });
+    await delay(80);
+    assert.strictEqual(await evaluate('document.querySelector("#modal").open'), false);
+    assert.strictEqual(await evaluate('document.querySelector("#modal").hidden'), true);
+    await navigate();
+    console.log('✓ Open UI 原生层：dialog、popover 与可定制 select 语义、Esc 和焦点保持正确');
+
+    await setViewport(1440, 900, false);
+    await evaluate('document.querySelector(".chip[data-range=all]").click()');
+    await delay(80);
+    var visualAudit = await evaluate('(function () {' +
+      'var numbers = ["#heroAmount", "#heroCount", "#heroAvg", "#heroMax", "#statsTotal", ' +
+        '"#statsCount", "#checkinStreak", "#ckTotal", ".plan-group-count"];' +
+      'var numericCovered = numbers.every(function (selector) {' +
+        'var node = document.querySelector(selector);' +
+        'if (!node) return false;' +
+        'return getComputedStyle(node).fontVariantNumeric === "tabular-nums";' +
+      '});' +
+      'var balanceSelectors = [".plans-title", ".plan-progress-title", ".card-head h2", ' +
+        '".modal-head h2", ".settings-section-head h3"];' +
+      'var balanceCovered = balanceSelectors.every(function (selector) {' +
+        'var node = document.querySelector(selector);' +
+        'return !node || getComputedStyle(node).textWrap === "balance";' +
+      '});' +
+      'var prettySelectors = [".plans-sub", ".card-sub", ".import-note", ".share-intro", ' +
+        '".settings-hint"];' +
+      'var prettyCovered = prettySelectors.every(function (selector) {' +
+        'var node = document.querySelector(selector);' +
+        'return !node || getComputedStyle(node).textWrap === "pretty";' +
+      '});' +
+      'var card = document.querySelector(".card");' +
+      'var cardStyle = card && getComputedStyle(card);' +
+      'return {' +
+        'numericCovered: numericCovered,' +
+        'balanceCovered: balanceCovered,' +
+        'prettyCovered: prettyCovered,' +
+        'cardBorder: cardStyle ? cardStyle.borderTopWidth : "none",' +
+        'cardShadow: cardStyle ? cardStyle.boxShadow : "none"' +
+      '};' +
+    '})()');
+    assert.strictEqual(visualAudit.numericCovered, true, JSON.stringify(visualAudit));
+    assert.strictEqual(visualAudit.balanceCovered, true);
+    assert.strictEqual(visualAudit.prettyCovered, true);
+    assert.strictEqual(visualAudit.cardBorder, '0px');
+    assert.ok(visualAudit.cardShadow !== 'none' && visualAudit.cardShadow.indexOf('rgb') >= 0);
+    await assertNoOverflow('桌面视觉细节');
+    await setViewport(390, 844, true);
+    await assertNoOverflow('手机视觉细节');
+    assert.strictEqual(await evaluate(
+      'document.querySelector(".plans-title").scrollWidth <= ' +
+      'document.querySelector(".plans-title").clientWidth + 1'), true);
+    await navigate();
+    console.log('✓ 视觉细节：等宽数字、标题换行、同心阴影与窄屏布局保持正确');
+
+    console.log('\n浏览器回归测试通过：23/23 组');
   } finally {
     socket.close();
   }

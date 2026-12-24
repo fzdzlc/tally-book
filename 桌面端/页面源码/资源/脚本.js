@@ -102,6 +102,84 @@
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
+  function isNativeDialog(node) {
+    return !!(node && node.tagName === 'DIALOG' &&
+      typeof node.showModal === 'function' && typeof node.close === 'function');
+  }
+
+  function isNativePopover(node) {
+    if (!node || typeof node.hasAttribute !== 'function' || !node.hasAttribute('popover')) return false;
+    if (typeof node.showPopover !== 'function' || typeof node.hidePopover !== 'function' ||
+        typeof node.matches !== 'function') return false;
+    try { return CSS.supports('selector(:popover-open)'); }
+    catch (error) { return false; }
+  }
+
+  function isLayerOpen(node) {
+    if (!node) return false;
+    if (isNativeDialog(node)) return node.open;
+    if (isNativePopover(node)) return node.matches(':popover-open');
+    return !node.hidden;
+  }
+
+  function showNativeLayer(node) {
+    if (!node) return false;
+    if (isNativeDialog(node)) {
+      if (node.open) return true;
+      node.hidden = false;
+      try { node.showModal(); }
+      catch (error) {
+        node.hidden = true;
+        return false;
+      }
+      return true;
+    }
+    if (isNativePopover(node)) {
+      if (node.matches(':popover-open')) return true;
+      node.hidden = false;
+      if (!node.matches(':popover-open')) {
+        try { node.showPopover(); }
+        catch (error) {
+          node.hidden = true;
+          return false;
+        }
+      }
+      return true;
+    }
+    node.hidden = false;
+    return true;
+  }
+
+  function hideNativeLayer(node) {
+    if (!node) return false;
+    var wasOpen = isLayerOpen(node) || !node.hidden;
+    node.hidden = true;
+    if (isNativeDialog(node) && node.open) {
+      try { node.close(); }
+      catch (error) {}
+    } else if (isNativePopover(node) && node.matches(':popover-open')) {
+      try { node.hidePopover(); }
+      catch (error) {}
+    }
+    return wasOpen;
+  }
+
+  function bindNativeDialogCancel(node, onCancel) {
+    if (!isNativeDialog(node) || typeof node.addEventListener !== 'function') return;
+    node.addEventListener('cancel', function (event) {
+      event.preventDefault();
+      onCancel();
+    });
+  }
+
+  function bindNativePopoverToggle(node, onOpen, onClose) {
+    if (!isNativePopover(node) || typeof node.addEventListener !== 'function') return;
+    node.addEventListener('toggle', function (event) {
+      if (event.newState === 'open') onOpen();
+      else if (event.newState === 'closed') onClose();
+    });
+  }
+
   function trapFocusWithin(container, event) {
     if (!container) return;
     var selector = 'button:not([disabled]):not([hidden]), [href], input:not([disabled]):not([type="hidden"]), ' +
@@ -235,6 +313,26 @@
   var editorRemoteChanged = false;
   var editorFocusBefore = null;
   var editorFocusRowId = '';
+
+  function restoreEditorFocus() {
+    var focusId = editorFocusRowId;
+    var focusBefore = editorFocusBefore;
+    editorFocusRowId = '';
+    editorFocusBefore = null;
+    if (focusId && el.recordList) {
+      var rows = el.recordList.querySelectorAll('.row');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute('data-id') === focusId) {
+          rows[i].focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+    if (focusBefore && typeof document.contains === 'function' &&
+        document.contains(focusBefore)) {
+      focusBefore.focus({ preventScroll: true });
+    }
+  }
   var editorSaveToken = 0;
   var importFocusBefore = null;
   var shareUiState = null;
@@ -660,7 +758,7 @@
     'barsTitle', 'checkinCard', 'checkinBadge', 'checkinHint', 'checkinStreak', 'checkinGrid',
     'ckTotal', 'ckMonth', 'ckBest', 'importModal', 'importModalBody', 'importModalTitle',
     'importRun', 'modal', 'mAmount', 'mNote', 'mDate', 'mTime',
-    'mCategory', 'mCategoryTrigger', 'mCategoryValue', 'mCategoryDot', 'mSave', 'mDelete',
+    'mCategory', 'mSave', 'mDelete',
     'toastWrap', 'spotlight', 'navLedger', 'navPlans', 'planNavCount', 'ledgerView',
     'plansView', 'planForm', 'planInput', 'planFormTip', 'plansPendingCount', 'plansDoneCount',
     'pendingGroupCount', 'doneGroupCount', 'pendingPlanList', 'donePlanList', 'plansMainView', 'planProgressView',
@@ -755,8 +853,13 @@
     if (themeView) return themeView.closePop();
   }
 
+  function isThemePopOpen() {
+    return !!(el.themePop && isLayerOpen(el.themePop));
+  }
+
   function initTheme() {
     if (!window.TallyThemePreference || !window.TallyThemeView) return;
+    var themePop = el.themePop;
     themeView = window.TallyThemeView.createThemeView({
       window: window,
       document: document,
@@ -770,19 +873,34 @@
       debounce: debounce,
       closeSettingsPop: closeSettingsPop,
       dismissOverlay: motionDismiss,
+      isOpen: function (node) { return isLayerOpen(node); },
+      showOverlay: function (node) { return showNativeLayer(node); },
+      hideOverlay: function (node) {
+        var wasOpen = isLayerOpen(node);
+        hideNativeLayer(node);
+        return wasOpen;
+      },
+      onOpen: positionThemePop,
       cancelOverlay: motionCancel,
       getStorage: browserLocalStorage,
       getComputedStyle: function (node) { return window.getComputedStyle(node); },
       onThemeReveal: function () {
-        if (!motionView || typeof motionView.playThemeReveal !== 'function') return;
         var origin = null;
         if (el.btnTheme && typeof el.btnTheme.getBoundingClientRect === 'function') {
           var rect = el.btnTheme.getBoundingClientRect();
           origin = { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
         }
-        motionView.playThemeReveal(origin ? origin.x : window.innerWidth / 2, origin ? origin.y : 28);
+        if (motionView && typeof motionView.playThemeReveal === 'function') {
+          motionView.playThemeReveal(origin ? origin.x : window.innerWidth / 2, origin ? origin.y : 28);
+        }
       },
       console: console
+    });
+    bindNativePopoverToggle(themePop, function () {
+      positionThemePop();
+      if (el.btnTheme) el.btnTheme.setAttribute('aria-expanded', 'true');
+    }, function () {
+      if (el.btnTheme) el.btnTheme.setAttribute('aria-expanded', 'false');
     });
     return themeView.init();
   }
@@ -809,7 +927,12 @@
       escapeHTML: escapeHTML,
       dismissOverlay: motionDismiss,
       cancelOverlay: motionCancel,
-      createEvent: function (type, eventOptions) { return new Event(type, eventOptions); }
+      createEvent: function (type, eventOptions) { return new Event(type, eventOptions); },
+      layer: {
+        show: showNativeLayer,
+        hide: hideNativeLayer,
+        isOpen: isLayerOpen
+      }
     });
     return pickerModule;
   }
@@ -2423,8 +2546,18 @@
 
   function catOptions(selected) {
     return CATS.map(function (c) {
-      return '<option value="' + c.id + '"' + (c.id === selected ? ' selected' : '') + '>' + c.name + '</option>';
+      var rich = supportsCustomSelect();
+      return '<option value="' + c.id + '"' + (c.id === selected ? ' selected' : '') + '>' +
+        (rich
+          ? '<span class="select-option-dot" aria-hidden="true" style="background:' + c.color + '"></span><span>' + c.name + '</span>'
+          : c.name) + '</option>';
     }).join('');
+  }
+
+  function supportsCustomSelect() {
+    if (!window.CSS || typeof window.CSS.supports !== 'function') return false;
+    return window.CSS.supports('appearance', 'base-select') &&
+      window.CSS.supports('selector(::picker(select))');
   }
 
   function openEditor(id) {
@@ -2438,7 +2571,10 @@
     editorFocusBefore = document.activeElement;
     editorFocusRowId = id;
 
-    el.mCategory.innerHTML = catOptions(entry.category);
+    el.mCategory.innerHTML = (supportsCustomSelect()
+      ? '<button type="button"><selectedcontent></selectedcontent></button>'
+      : '') + catOptions(entry.category);
+    el.mCategory.value = entry.category;
     syncCategoryDisplay();
     el.mAmount.value = entry.amount;
     el.mNote.value = entry.note || '';
@@ -2446,7 +2582,7 @@
     el.mTime.value = entry.time || '';
 
     motionCancel(el.modal);
-    el.modal.hidden = false;
+    showNativeLayer(el.modal);
     el.mAmount.focus();
     el.mAmount.select();
   }
@@ -2454,28 +2590,15 @@
   function closeEditor() {
     closeCategoryPop(false);
     closeTimePop(false);
-    if (el.modal.hidden) return;
+    if (!isLayerOpen(el.modal)) return;
     motionDismiss(el.modal);
-    el.modal.hidden = true;
+    hideNativeLayer(el.modal);
     state.editingId = null;
     editorBaseId = '';
     editorRemoteChanged = false;
     editorSaveToken++;
-    var focusId = editorFocusRowId;
-    var focusBefore = editorFocusBefore;
-    editorFocusRowId = '';
-    editorFocusBefore = null;
     setTimeout(function () {
-      var target = null;
-      if (focusId && el.recordList) {
-        var rows = el.recordList.querySelectorAll('.row');
-        for (var i = 0; i < rows.length; i++) {
-          if (rows[i].getAttribute('data-id') === focusId) { target = rows[i]; break; }
-        }
-      }
-      if (!target && focusBefore && typeof document.contains === 'function' &&
-          document.contains(focusBefore)) target = focusBefore;
-      if (target) target.focus({ preventScroll: true });
+      restoreEditorFocus();
     }, 0);
   }
 
@@ -2746,15 +2869,15 @@
     el.importRun.disabled = !r.added && !r.plansAdded;
     el.importRun.textContent = el.importRun.disabled ? '没有可合并内容' : '确认合并';
     motionCancel(el.importModal);
-    el.importModal.hidden = false;
+    showNativeLayer(el.importModal);
     if (!el.importRun.disabled) el.importRun.focus();
     else $('[data-import-close]', el.importModal).focus();
   }
 
   function closeImport() {
-    if (!el.importModal || el.importModal.hidden) return;
+    if (!el.importModal || !isLayerOpen(el.importModal)) return;
     motionDismiss(el.importModal);
-    el.importModal.hidden = true;
+    hideNativeLayer(el.importModal);
     pendingImport = null;
     var target = importFocusBefore;
     importFocusBefore = null;
@@ -3008,6 +3131,8 @@
     $$('[data-close]', el.modal).forEach(function (b) {
       b.addEventListener('click', closeEditor);
     });
+    bindNativeDialogCancel(el.modal, closeEditor);
+    bindNativeDialogCancel(el.importModal, closeImport);
     el.modal.addEventListener('click', function (e) {
       if (e.target === el.modal) closeEditor();
     });
@@ -3016,6 +3141,13 @@
     el.actionConfirmModal.addEventListener('click', function (e) {
       if (e.target === el.actionConfirmModal) closeActionConfirm(false);
     });
+    bindNativeDialogCancel(el.actionConfirmModal, function () { closeActionConfirm(false); });
+    bindNativePopoverToggle(el.settingsPop, function () {
+      if (el.btnSettings) el.btnSettings.setAttribute('aria-expanded', 'true');
+    }, function () {
+      el.settingsPop.hidden = true;
+      if (el.btnSettings) el.btnSettings.setAttribute('aria-expanded', 'false');
+    });
     document.addEventListener('keydown', function (e) {
       if (!el.actionConfirmModal.hidden) {
         if (e.key === 'Escape') {
@@ -3023,7 +3155,7 @@
           closeActionConfirm(false);
           return;
         }
-        if (e.key === 'Tab') {
+        if (e.key === 'Tab' && !isNativeDialog(el.actionConfirmModal)) {
           var confirmButtons = [el.btnActionConfirmCancel, el.btnActionConfirmOk];
           var confirmIndex = confirmButtons.indexOf(document.activeElement);
           e.preventDefault();
@@ -3033,36 +3165,41 @@
           return;
         }
       }
-      if (e.key === 'Tab') {
+      if (e.key === 'Tab' && !isNativeDialog(el.modal)) {
         var activeModal = null;
-        if (el.modal && !el.modal.hidden) activeModal = el.modal;
-        else if (el.importModal && !el.importModal.hidden) activeModal = el.importModal;
-        else if (el.updateModal && !el.updateModal.hidden) activeModal = el.updateModal;
-        else if (el.shareModal && !el.shareModal.hidden) activeModal = el.shareModal;
-        else if (el.closeConfirmModal && !el.closeConfirmModal.hidden) activeModal = el.closeConfirmModal;
+        if (el.modal && isLayerOpen(el.modal)) activeModal = el.modal;
+        else if (el.importModal && isLayerOpen(el.importModal)) activeModal = el.importModal;
+        else if (el.updateModal && isLayerOpen(el.updateModal)) activeModal = el.updateModal;
+        else if (el.shareModal && isLayerOpen(el.shareModal)) activeModal = el.shareModal;
+        else if (el.closeConfirmModal && isLayerOpen(el.closeConfirmModal)) activeModal = el.closeConfirmModal;
         if (activeModal) {
           trapFocusWithin(activeModal, e);
           return;
         }
       }
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
-      if (e.key === '/' && el.modal.hidden && el.importModal.hidden &&
-          el.updateModal.hidden && el.shareModal.hidden && el.closeConfirmModal.hidden &&
-          el.actionConfirmModal.hidden &&
-          (!el.settingsPop || el.settingsPop.hidden) &&
+      if (e.key === '/' && !isLayerOpen(el.modal) && !isLayerOpen(el.importModal) &&
+          !isLayerOpen(el.updateModal) && !isLayerOpen(el.shareModal) && !isLayerOpen(el.closeConfirmModal) &&
+          !isLayerOpen(el.actionConfirmModal) &&
+          (!el.settingsPop || !isLayerOpen(el.settingsPop)) &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
         e.preventDefault();
         el.searchInput.focus();
         return;
       }
-      if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
-      if (e.key === 'Escape' && !el.importModal.hidden) closeImport();
-      if (e.key === 'Escape' && !el.updateModal.hidden) closeUpdateModal();
-      if (e.key === 'Escape' && !el.shareModal.hidden) closeShareModal(true);
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
+      if (e.key === 'Escape' && isLayerOpen(el.modal)) closeEditor();
+      if (e.key === 'Escape' && isLayerOpen(el.importModal)) closeImport();
+      if (e.key === 'Escape' && isLayerOpen(el.updateModal)) closeUpdateModal();
+      if (e.key === 'Escape' && isLayerOpen(el.shareModal)) closeShareModal(true);
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && isLayerOpen(el.modal)) saveEditor();
     });
     el.mSave.addEventListener('click', saveEditor);
     el.mDelete.addEventListener('click', function () { deleteEntry(); });
+    if (el.mCategory) {
+      el.mCategory.addEventListener('change', function () {
+        syncCategoryDisplay();
+      });
+    }
 
     // ---- 数据 ----
     $('#btnExport').addEventListener('click', exportData);
@@ -3570,21 +3707,43 @@
     el.settingsPop.style.maxHeight = Math.max(160, window.innerHeight - top - 12) + 'px';
   }
 
+  function positionThemePop() {
+    if (!el.themePop || !el.btnTheme) return;
+    var rect = el.btnTheme.getBoundingClientRect();
+    var width = Math.min(318, window.innerWidth - 24);
+    var left = Math.min(Math.max(12, rect.right - width), window.innerWidth - width - 12);
+    var top = Math.min(rect.bottom + 10, window.innerHeight - 88);
+    el.themePop.style.width = width + 'px';
+    el.themePop.style.left = left + 'px';
+    el.themePop.style.top = top + 'px';
+  }
+
   function openSettingsPop() {
     if (!el.settingsPop || !el.btnSettings) return;
     closeThemePop();
     positionSettingsPop();
     motionCancel(el.settingsPop);
-    el.settingsPop.hidden = false;
+    showNativeLayer(el.settingsPop);
     el.btnSettings.setAttribute('aria-expanded', 'true');
     refreshStartupState();
     if (el.settingClosePrompt) el.settingClosePrompt.focus();
   }
 
+  function bindDialogLayerBindings() {
+    bindNativePopoverToggle(el.themePop, function () {
+      positionThemePop();
+    }, function () {
+      el.themePop.hidden = true;
+    });
+    window.addEventListener('resize', function () {
+      if (isThemePopOpen()) positionThemePop();
+    });
+  }
+
   function closeSettingsPop(restoreFocus) {
-    if (!el.settingsPop || el.settingsPop.hidden) return;
+    if (!el.settingsPop || !isLayerOpen(el.settingsPop)) return;
+    hideNativeLayer(el.settingsPop);
     motionDismiss(el.settingsPop);
-    el.settingsPop.hidden = true;
     if (el.btnSettings) {
       el.btnSettings.setAttribute('aria-expanded', 'false');
       if (restoreFocus) el.btnSettings.focus();
@@ -3607,7 +3766,7 @@
     el.btnActionConfirmOk.textContent = opts.okText || '确定';
     el.actionConfirmCard.classList.toggle('is-danger', !!opts.danger);
     motionCancel(el.actionConfirmModal);
-    el.actionConfirmModal.hidden = false;
+    showNativeLayer(el.actionConfirmModal);
     if (el.btnActionConfirmCancel) el.btnActionConfirmCancel.focus();
     return new Promise(function (resolve) { actionConfirmResolve = resolve; });
   }
@@ -3617,7 +3776,7 @@
     var resolve = actionConfirmResolve;
     actionConfirmResolve = null;
     motionDismiss(el.actionConfirmModal);
-    el.actionConfirmModal.hidden = true;
+    hideNativeLayer(el.actionConfirmModal);
     var back = actionConfirmLastFocus;
     actionConfirmLastFocus = null;
     if (!ok && back && typeof back.focus === 'function' && document.contains(back)) {
@@ -3628,20 +3787,20 @@
   }
 
   function openCloseConfirm() {
-    if (!el.closeConfirmModal || !el.closeConfirmModal.hidden) return;
+    if (!el.closeConfirmModal || isLayerOpen(el.closeConfirmModal)) return;
     closeThemePop();
     closeSettingsPop(false);
     if (el.closeRemember) el.closeRemember.checked = false;
     closeFocusBefore = document.activeElement;
     motionCancel(el.closeConfirmModal);
-    el.closeConfirmModal.hidden = false;
+    showNativeLayer(el.closeConfirmModal);
     if (el.btnCloseMinimize) el.btnCloseMinimize.focus();
   }
 
   function closeCloseConfirm(notifyMain, restoreFocus) {
-    if (!el.closeConfirmModal || el.closeConfirmModal.hidden) return;
+    if (!el.closeConfirmModal || !isLayerOpen(el.closeConfirmModal)) return;
     motionDismiss(el.closeConfirmModal);
-    el.closeConfirmModal.hidden = true;
+    hideNativeLayer(el.closeConfirmModal);
     if (notifyMain && desktopBridge && typeof desktopBridge.cancelCloseWindow === 'function') {
       desktopBridge.cancelCloseWindow();
     }
@@ -3675,6 +3834,7 @@
   function bindCloseUi() {
     if (closeUiBound || !desktopBridge) return;
     closeUiBound = true;
+    bindNativeDialogCancel(el.closeConfirmModal, function () { closeCloseConfirm(true, true); });
     closePreference = loadClosePreference();
     soundPreference = loadSoundPreference();
     syncCloseSettingUI();
@@ -3685,7 +3845,7 @@
       el.btnSettings.hidden = false;
       el.btnSettings.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (el.settingsPop && el.settingsPop.hidden) openSettingsPop();
+        if (el.settingsPop && !isLayerOpen(el.settingsPop)) openSettingsPop();
         else closeSettingsPop(false);
       });
     }
@@ -3764,12 +3924,12 @@
 
     document.addEventListener('click', function () { closeSettingsPop(false); });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && el.settingsPop && !el.settingsPop.hidden) {
+      if (e.key === 'Escape' && el.settingsPop && isLayerOpen(el.settingsPop)) {
         closeSettingsPop(true);
       }
     });
     window.addEventListener('resize', function () {
-      if (el.settingsPop && !el.settingsPop.hidden) positionSettingsPop();
+      if (el.settingsPop && isLayerOpen(el.settingsPop)) positionSettingsPop();
     });
     if (typeof desktopBridge.onCloseRequested === 'function') {
       desktopBridge.onCloseRequested(handleDesktopCloseRequest);
@@ -3929,10 +4089,10 @@
   }
 
   function closeShareModal(restoreFocus) {
-    if (!el.shareModal || el.shareModal.hidden) return;
+    if (!el.shareModal || !isLayerOpen(el.shareModal)) return;
     shareSession++;
     motionDismiss(el.shareModal);
-    el.shareModal.hidden = true;
+    hideNativeLayer(el.shareModal);
     pendingPairing = null;
     pairingBusy = false;
     mobileAddressEditing = false;
@@ -4585,7 +4745,7 @@
     mobileAddressEditing = false;
     mobileAddressDraft = '';
     motionCancel(el.shareModal);
-    el.shareModal.hidden = false;
+    showNativeLayer(el.shareModal);
     if (bookSession.mode === 'desktop') {
       renderDesktopShare();
       await refreshDesktopShareState();
@@ -4603,6 +4763,7 @@
     if (shareUiBound || !el.btnShare || !el.shareModal) return;
     if (!desktopBridge && !nativePlugins()) return;
     shareUiBound = true;
+    bindNativeDialogCancel(el.shareModal, function () { closeShareModal(true); });
     el.btnShare.hidden = false;
     el.btnShare.addEventListener('click', function () {
       openShareModal().catch(function () {});
@@ -4717,7 +4878,7 @@
   function openUpdateModal() {
     if (!el.updateModal) return;
     motionCancel(el.updateModal);
-    el.updateModal.hidden = false;
+    showNativeLayer(el.updateModal);
     if (el.btnUpdate) el.btnUpdate.setAttribute('aria-expanded', 'true');
     syncUpdateButtons(updateUiState || { status: 'idle' });
     var preferred = updateUiState && updateUiState.status === 'available'
@@ -4729,9 +4890,9 @@
   }
 
   function closeUpdateModal() {
-    if (!el.updateModal || el.updateModal.hidden) return;
+    if (!el.updateModal || !isLayerOpen(el.updateModal)) return;
     motionDismiss(el.updateModal);
-    el.updateModal.hidden = true;
+    hideNativeLayer(el.updateModal);
     if (el.btnUpdate) {
       el.btnUpdate.setAttribute('aria-expanded', 'false');
       el.btnUpdate.focus();
@@ -4753,6 +4914,7 @@
   function bindUpdateUi() {
     if (updateUiBound || !el.btnUpdate || !el.updateModal) return;
     updateUiBound = true;
+    bindNativeDialogCancel(el.updateModal, closeUpdateModal);
 
     el.btnUpdate.addEventListener('click', function (e) {
       e.stopPropagation();
@@ -5097,14 +5259,14 @@
     if (isDatePickerOpen()) { closeDatePicker(true); return; }
     if (isTimePickerOpen()) { closeTimePop(true); return; }
     if (isCategoryPickerOpen()) { closeCategoryPop(true); return; }
-    if (el.themePop && !el.themePop.hidden) { closeThemePop(); return; }
-    if (el.settingsPop && !el.settingsPop.hidden) { closeSettingsPop(true); return; }
+    if (isThemePopOpen()) { closeThemePop(); return; }
+    if (el.settingsPop && isLayerOpen(el.settingsPop)) { closeSettingsPop(true); return; }
     if (actionConfirmResolve) { closeActionConfirm(false); return; }
-    if (el.modal && !el.modal.hidden) { closeEditor(); return; }
-    if (el.importModal && !el.importModal.hidden) { closeImport(); return; }
-    if (el.updateModal && !el.updateModal.hidden) { closeUpdateModal(); return; }
-    if (el.shareModal && !el.shareModal.hidden) { closeShareModal(true); return; }
-    if (el.closeConfirmModal && !el.closeConfirmModal.hidden) { closeCloseConfirm(true, true); return; }
+    if (el.modal && isLayerOpen(el.modal)) { closeEditor(); return; }
+    if (el.importModal && isLayerOpen(el.importModal)) { closeImport(); return; }
+    if (el.updateModal && isLayerOpen(el.updateModal)) { closeUpdateModal(); return; }
+    if (el.shareModal && isLayerOpen(el.shareModal)) { closeShareModal(true); return; }
+    if (el.closeConfirmModal && isLayerOpen(el.closeConfirmModal)) { closeCloseConfirm(true, true); return; }
     if (activePlanProgressId) { closePlanProgress(true); return; }
     var plugins = nativePlugins();
     if (plugins && plugins.App && typeof plugins.App.minimizeApp === 'function') {
@@ -5151,6 +5313,7 @@
 
   async function init() {
     cacheDom();
+    bindDialogLayerBindings();
     initTheme();
     initSpotlight();
     initMotion();
@@ -5182,6 +5345,9 @@
 
     if (el.entryDate) el.entryDate.value = todayISO();
     renderAll();
+    if (motionView && typeof motionView.staggerInitial === 'function') {
+      motionView.staggerInitial();
+    }
     exposeCheckinApi();
     watchDayRollover();
 

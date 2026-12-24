@@ -406,6 +406,18 @@
       }, 900);
     }
 
+    function staggerInitial() {
+      if (reduced() || destroyed) return;
+      [
+        ['#recordList', '.row'],
+        ['#pendingPlanList', '.plan-item'],
+        ['#donePlanList', '.plan-item'],
+        ['#planProgressChain', '.progress-item']
+      ].forEach(function (pair) {
+        applyStagger(doc.querySelector(pair[0]), pair[1]);
+      });
+    }
+
     function observeStagger() {
       if (staggerBound || destroyed) return;
       staggerBound = true;
@@ -413,7 +425,7 @@
       function watch(selector, childSelector) {
         var node = typeof doc.querySelector === 'function' ? doc.querySelector(selector) : null;
         if (!node) return;
-        var hasContent = !!node.firstElementChild;
+        var hasContent = false;
         var observer = new win.MutationObserver(function () {
           if (destroyed || reduced()) return;
           var children = node.children;
@@ -491,9 +503,12 @@
 
     /* ---------- 主题切换圆形揭幕：由主题界面在切换时调用 ---------- */
     function playThemeReveal(originX, originY) {
-      if (reduced() || destroyed) return;
       var reveal = typeof doc.querySelector === 'function' ? doc.querySelector('#themeReveal') : null;
       if (!reveal || !reveal.classList) return;
+      if (reduced() || destroyed) {
+        reveal.classList.remove('is-playing');
+        return;
+      }
       reveal.style.setProperty('--fx-reveal-x', (originX || win.innerWidth / 2) + 'px');
       reveal.style.setProperty('--fx-reveal-y', (originY || 28) + 'px');
       reveal.classList.remove('is-playing');
@@ -959,6 +974,8 @@
         node.setAttribute('aria-hidden', 'true');
         if ('disabled' in node) node.disabled = true;
       });
+      clone.removeAttribute('popover');
+      clone.removeAttribute('hidden');
       if (typeof clone.setAttribute === 'function') clone.setAttribute('inert', '');
       layer.appendChild(clone);
       doc.body.appendChild(layer);
@@ -1138,6 +1155,7 @@
       cancel: cancelDismiss,
       cancelDismiss: cancelDismiss,
       reduced: reduced,
+      staggerInitial: staggerInitial,
       playThemeReveal: playThemeReveal,
       updateTabThumb: updateTabThumb,
       destroy: destroy,

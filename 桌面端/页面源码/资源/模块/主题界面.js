@@ -85,6 +85,15 @@
     var cancelOverlay = typeof settings.cancelOverlay === 'function'
       ? settings.cancelOverlay
       : function () {};
+    var isOpen = typeof settings.isOpen === 'function'
+      ? settings.isOpen
+      : function (node) { return !!node && !node.hidden; };
+    var showOverlay = typeof settings.showOverlay === 'function'
+      ? settings.showOverlay
+      : function (node) { node.hidden = false; return true; };
+    var hideOverlay = typeof settings.hideOverlay === 'function'
+      ? settings.hideOverlay
+      : function (node) { node.hidden = true; return true; };
     var getStorage = typeof settings.getStorage === 'function'
       ? settings.getStorage
       : function () { return null; };
@@ -192,16 +201,17 @@
       if (!elements.themePop) return;
       closeSettingsPop(false);
       cancelOverlay(elements.themePop);
-      elements.themePop.hidden = false;
+      showOverlay(elements.themePop);
       if (elements.btnTheme) elements.btnTheme.setAttribute('aria-expanded', 'true');
       var active = queryOne(elements.themePop, '.theme-mode[aria-checked="true"]');
       if (active) active.focus();
     }
 
     function closeThemePop() {
-      if (!elements.themePop || elements.themePop.hidden) return;
-      dismissOverlay(elements.themePop);
-      elements.themePop.hidden = true;
+      var themePop = elements.themePop;
+      if (!themePop || themePop.hidden) return;
+      dismissOverlay(themePop);
+      hideOverlay(themePop);
       if (elements.btnTheme) elements.btnTheme.setAttribute('aria-expanded', 'false');
     }
 
@@ -216,7 +226,7 @@
 
       themeButton.addEventListener('click', function (event) {
         event.stopPropagation();
-        if (themePop.hidden) openThemePop(); else closeThemePop();
+        if (!isOpen(themePop)) openThemePop(); else closeThemePop();
       });
 
       queryAll(themePop, '.theme-mode').forEach(function (modeButton) {
@@ -243,11 +253,15 @@
       }
 
       themePop.addEventListener('click', function (event) { event.stopPropagation(); });
-      doc.addEventListener('click', closeThemePop);
+      doc.addEventListener('click', function (event) {
+        if (!isOpen(themePop)) return;
+        if (event && event.target === themeButton) return;
+        closeThemePop();
+        if (event && event.target !== doc) themeButton.focus();
+      });
       doc.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape' && !themePop.hidden) {
+        if (event.key === 'Escape' && isOpen(themePop)) {
           closeThemePop();
-          themeButton.focus();
         }
       });
 

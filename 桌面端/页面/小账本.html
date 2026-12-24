@@ -121,6 +121,12 @@
   --r-lg: 22px;
   --r-xl: 28px;
   --r-pill: 999px;
+  --r-inset-sm: max(8px, calc(var(--r-sm) - 4px));
+  --r-inset-md: max(10px, calc(var(--r-md) - 6px));
+  --r-inset-lg: max(12px, calc(var(--r-lg) - 8px));
+
+  /* 数字使用表格数字宽度，避免刷新、滚动和计数变化时左右跳动。 */
+  --numeric-features: "tnum" 1, "lnum" 1;
 
   /* ---- 字号：6 档 + 1 个流体展示数字 ---- */
   --fs-2xs: 11px;
@@ -350,6 +356,13 @@ html.fx-enabled .plans-card {
       0 32px 70px -36px color-mix(in srgb, var(--brand) 30%, transparent),
       var(--glass-shadow);
   }
+  html.fx-enabled .entry-card:hover,
+  html.fx-enabled .records:hover,
+  html.fx-enabled .data-card:hover {
+    box-shadow:
+      0 34px 76px -40px color-mix(in srgb, var(--brand) 24%, transparent),
+      var(--glass-shadow-lg);
+  }
 }
 
 html.fx-enabled,
@@ -509,7 +522,7 @@ html.fx-enabled .confirm-btn:active {
   max-height: calc(100dvh - 32px);
   margin: 0;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: fx-modal-out .16s var(--ease) both;
@@ -530,7 +543,7 @@ html.fx-enabled .confirm-btn:active {
   width: min(340px, calc(100vw - 36px));
   max-width: 340px;
   border-radius: var(--r-xl);
-  border-bottom: 1px solid var(--glass-edge);
+  border-bottom: 0;
   padding-bottom: 0;
   animation-name: fx-alert-out;
 }
@@ -1014,6 +1027,7 @@ html.is-dark.fx-enabled .tabbar .tab-thumb {
   to { opacity: 1; transform: none; }
 }
 html.fx-enabled .record-list.is-staggering .row,
+html.fx-enabled .record-list.is-staggering .day-group .row,
 html.fx-enabled .plan-list.is-staggering .plan-item,
 html.fx-enabled .progress-chain.is-staggering .progress-item {
   animation: fx-stagger-in .46s var(--ease) both;
@@ -1164,9 +1178,29 @@ img { display: block; max-width: 100%; }
   border-radius: var(--r-xs);
 }
 
-/* 数字统一等宽，避免跳动 */
+/* 数字统一使用等宽数字特性；不改变中文字体和页面整体排版。 */
 .num, .hero-amount, .stats-total strong, .row-amt, .checkin-streak strong,
-.ck-sum b, .checkin-stats b { font-variant-numeric: tabular-nums; }
+.ck-sum b, .checkin-stats b, .hd-value, .hero-metrics dd, .day-head .d-total,
+.legend .l-val, .bar span, .time-pop-preview, .date-cell, .time-cell,
+.month-current, .donut-center-1, .update-meta strong, .update-progress span,
+.progress-node, .plan-group-count, .settings-volume-value,
+.sound-volume-value, .amount-eq, .plan-progress-summary, .progress-summary-count,
+.stats-sub, .stats-count, .entryAmount, #entryAmount, #mAmount {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--numeric-features);
+}
+
+/* 短标题平衡换行，说明文字优先避免末行孤字。 */
+.plans-title, .plan-progress-title, .card-head h2, .plan-group-head h2,
+.modal-head h2, .settings-head-copy h2, .settings-section-head h3,
+.confirm-title, .plan-empty strong, .empty strong {
+  text-wrap: balance;
+}
+.plans-sub, .card-sub, .import-note, .share-intro, .share-hint,
+.settings-hint, .data-note, .update-privacy, .close-confirm-copy,
+.confirm-message {
+  text-wrap: pretty;
+}
 
 .wrap {
   width: 100%;
@@ -1400,7 +1434,7 @@ html.is-mobile-app .topbar {
   max-width: calc(100vw - 24px);
   padding: 14px;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
@@ -1507,10 +1541,11 @@ html.is-mobile-app .topbar {
 }
 .settings-section {
   padding: 12px 14px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border: 0;
+  border-radius: var(--r-inset-md);
   background: var(--glass-soft);
-  box-shadow: inset 0 1px 0 var(--glass-sheen);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 72%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .settings-section + .settings-section { margin-top: 10px; }
 .settings-section-head {
@@ -1683,7 +1718,7 @@ html.is-mobile-app .topbar {
   margin: var(--sp-4) 0;
   padding: 22px 28px 20px 30px;
   background: var(--glass-panel-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-xl);
   backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(var(--glass-sat));
@@ -1783,13 +1818,16 @@ html.is-mobile-app .topbar {
 .card {
   position: relative;
   background: var(--glass-panel-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen);
   padding: 18px 20px;
   min-width: 0;         /* 作为 flex 子项时能被压缩，内部滚动条才不会把页面撑宽 */
+}
+html.fx-enabled .card {
+  transition: box-shadow .28s var(--ease), border-color var(--dur) var(--ease);
 }
 /* 主任务卡略"抬"一点，和次要卡片分层 */
 .entry-card { box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen); }
@@ -1830,6 +1868,7 @@ html.is-mobile-app .topbar {
   color: var(--muted);
   font-size: var(--fs-sm);
   line-height: 1.7;
+  text-wrap: pretty;
 }
 .plans-summary {
   display: flex;
@@ -1839,9 +1878,11 @@ html.is-mobile-app .topbar {
 .plans-summary > div {
   min-width: 92px;
   padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border: 0;
+  border-radius: var(--r-inset-lg);
   background: var(--glass-control-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 78%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   text-align: center;
 }
 .plans-summary dt { color: var(--muted); font-size: var(--fs-2xs); }
@@ -1902,9 +1943,11 @@ html.is-mobile-app .topbar {
 .plan-group {
   min-width: 0;
   padding: 14px 16px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--glass-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glass-edge) 36%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .plan-group-head {
   display: flex;
@@ -1938,18 +1981,19 @@ html.is-mobile-app .topbar {
   gap: 6px;
   min-height: 52px;
   padding: 9px 8px 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border: 0;
+  border-radius: var(--r-inset-sm);
   background: var(--glass-control-bg);
-  box-shadow: inset 0 1px 0 var(--glass-sheen);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 68%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease),
     box-shadow var(--dur) var(--ease);
 }
 .plan-item:hover,
 .plan-item:focus-within {
-  border-color: color-mix(in srgb, var(--brand) 26%, var(--line));
   background: var(--glass-soft);
-  box-shadow: 0 8px 20px -18px color-mix(in srgb, var(--brand) 45%, transparent),
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, var(--line)),
+    0 8px 20px -18px color-mix(in srgb, var(--brand) 45%, transparent),
     inset 0 1px 0 var(--glass-sheen);
 }
 .plan-check {
@@ -1999,6 +2043,7 @@ html.is-mobile-app .topbar {
   font-size: var(--fs-base);
   line-height: 1.55;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
   word-break: break-word;
 }
 .plan-progress-link {
@@ -2285,6 +2330,7 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   letter-spacing: -.02em;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .plan-progress-title:focus { outline: none; }
 .plan-progress-card { padding-bottom: 18px; }
@@ -2390,18 +2436,21 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   gap: var(--sp-1) var(--sp-2);
   min-width: 0;
   padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
-  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  border-radius: var(--r-md);
+  border: 0;
+  border-radius: var(--r-inset-md);
   background: color-mix(in srgb, var(--panel) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 72%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
     box-shadow var(--dur) var(--ease);
 }
 .progress-item.is-latest .progress-card {
-  border-color: color-mix(in srgb, var(--brand) 28%, var(--line));
   background: linear-gradient(135deg,
     color-mix(in srgb, var(--brand-soft) 58%, transparent),
     color-mix(in srgb, var(--panel) 32%, transparent));
-  box-shadow: 0 14px 30px -26px color-mix(in srgb, var(--brand) 46%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 28%, var(--line)),
+    inset 0 1px 0 var(--glass-sheen),
+    0 14px 30px -26px color-mix(in srgb, var(--brand) 46%, transparent);
 }
 .progress-card-meta {
   grid-column: 1;
@@ -2417,6 +2466,8 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   font-size: var(--fs-2xs);
   font-weight: 600;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--numeric-features);
 }
 .progress-item.is-latest .progress-step-label { color: var(--brand-ink); }
 .progress-latest-badge {
@@ -2707,9 +2758,11 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
   display: flex;
   flex-direction: column;
   gap: 0;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 78%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   overflow: hidden;
 }
 .entry-row .field, .entry-row .field.grow {
@@ -2974,9 +3027,11 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
   padding: 2px 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--panel) 34%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 76%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .row {
   display: grid;
@@ -2984,7 +3039,7 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
   align-items: center;
   gap: 12px;
   padding: 10px 10px 10px 14px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-inset-md);
   cursor: pointer;
   border: 1px solid transparent;
   position: relative;
@@ -3276,9 +3331,11 @@ html.fx-enabled .row:hover .row-dot {
   gap: 8px;
   margin: 12px 0 4px;
   padding: 12px 10px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--glass-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 76%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .ck-sum div { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .ck-sum b { font-size: var(--fs-lg); font-weight: 600; }
@@ -3306,18 +3363,44 @@ html.fx-enabled .row:hover .row-dot {
   display: grid;
   place-items: center;
   padding: 16px;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
   background: rgba(10, 10, 18, .42);
   backdrop-filter: blur(8px) saturate(1.2);
   -webkit-backdrop-filter: blur(8px) saturate(1.2);
   overflow: auto;
+  color: var(--text);
 }
 .modal[hidden] { display: none; }
+.modal[open] { display: grid; }
+.modal::backdrop { background: transparent; }
+.theme-pop[popover],
+.settings-pop[popover],
+.date-pop[popover],
+.time-pop[popover],
+.select-pop[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: auto;
+}
+.theme-pop[popover]:not(:popover-open),
+.settings-pop[popover]:not(:popover-open),
+.date-pop[popover]:not(:popover-open),
+.time-pop[popover]:not(:popover-open),
+.select-pop[popover]:not(:popover-open) {
+  display: none;
+}
 .modal-card {
   width: 100%;
   max-width: 520px;
   background: var(--glass-pop-bg);
   border-radius: var(--r-lg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
@@ -3674,9 +3757,11 @@ html.fx-enabled .row:hover .row-dot {
   display: grid;
   grid-template-columns: 1fr;
   gap: 0;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 78%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   overflow: hidden;
 }
 .form-grid .field {
@@ -3803,7 +3888,7 @@ html.is-dark .field select { color-scheme: dark; }
   padding: 5px;
   overflow-y: auto;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-md);
   backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(var(--glass-sat));
@@ -3864,6 +3949,76 @@ html.is-dark .field select { color-scheme: dark; }
 }
 .select-option[aria-selected="true"] .select-check { opacity: 1; }
 
+.select-native-custom {
+  appearance: base-select;
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--glass-control-bg);
+  color: var(--text);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--glass-sheen);
+}
+.select-native-custom::picker(select) {
+  appearance: base-select;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-md);
+  background: var(--glass-pop-bg);
+  color: var(--text);
+  box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
+}
+.select-native-custom button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.select-native-custom button:focus-visible,
+.select-native-custom:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: inset 0 1px 0 var(--glass-sheen), 0 0 0 3px var(--brand-soft);
+}
+.select-native-custom selectedcontent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.select-native-custom option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  padding: 0 9px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.select-native-custom option:checked {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+.select-native-custom option::checkmark { display: none; }
+.select-native-custom::picker-icon { color: var(--muted); }
+.select-option-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  flex: 0 0 auto;
+}
+
 /* ---------- 日期选择器 ----------
    原生日期弹层由浏览器绘制，会固定成灰白/深灰，和玻璃主题脱节。
    这里在输入框上盖一层透明触发按钮，点开后面这套自绘玻璃日历。
@@ -3915,12 +4070,24 @@ html.is-dark .field select { color-scheme: dark; }
   padding: 12px;
   overflow-y: auto;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: datePopIn .16s var(--ease);
+}
+.date-pop[popover][hidden],
+.time-pop[popover][hidden],
+.theme-pop[popover][hidden],
+.settings-pop[popover][hidden] {
+  display: none;
+}
+.theme-pop[popover]:not(:popover-open),
+.settings-pop[popover]:not(:popover-open),
+.date-pop[popover]:not(:popover-open),
+.time-pop[popover]:not(:popover-open) {
+  display: none;
 }
 @keyframes datePopIn {
   from { opacity: 0; transform: translateY(-5px) scale(.985); }
@@ -4069,7 +4236,7 @@ html.is-dark .field select { color-scheme: dark; }
   padding: 12px;
   overflow: hidden;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
@@ -4474,7 +4641,7 @@ html.is-dark .field select { color-scheme: dark; }
     max-width: 340px;
     max-height: calc(100dvh - 48px);
     border-radius: var(--r-xl);
-    border-bottom: 1px solid var(--glass-edge);
+    border-bottom: 0;
     padding-bottom: 0;
     animation: alertIn .24s var(--ease);
   }
@@ -4960,7 +5127,7 @@ html.is-dark .field select { color-scheme: dark; }
       </button>
 
       <!-- 主题面板：不遮罩页面，点外面或 Esc 关闭 -->
-      <div class="theme-pop" id="themePop" hidden role="dialog" aria-label="主题设置">
+      <div class="theme-pop" id="themePop" popover="manual" hidden aria-label="主题设置">
         <p class="theme-title">主题</p>
 
         <div class="theme-modes" role="radiogroup" aria-label="主题模式">
@@ -5305,8 +5472,8 @@ html.is-dark .field select { color-scheme: dark; }
 </div>
 
 <!-- 编辑弹窗 -->
-<div class="modal" id="modal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+<dialog class="modal" id="modal" hidden aria-labelledby="modalTitle">
+  <div class="modal-card">
     <div class="modal-head">
       <h2 id="modalTitle">编辑条目</h2>
       <button type="button" class="icon-btn" data-close aria-label="关闭">&times;</button>
@@ -5337,19 +5504,9 @@ html.is-dark .field select { color-scheme: dark; }
           </span>
         </div>
         <div class="field">
-          <label for="mCategoryTrigger" id="mCategoryFieldLabel">分类</label>
+          <label for="mCategory" id="mCategoryFieldLabel">分类</label>
           <div class="select-wrap">
-            <select id="mCategory" class="select-native" tabindex="-1" aria-hidden="true"></select>
-            <button type="button" class="select-trigger" id="mCategoryTrigger"
-                    aria-haspopup="listbox" aria-expanded="false" aria-controls="categoryPop"
-                    aria-labelledby="mCategoryFieldLabel mCategoryValue">
-              <span class="select-dot" id="mCategoryDot" aria-hidden="true"></span>
-              <span class="select-value" id="mCategoryValue">选择分类</span>
-              <svg class="select-chev" viewBox="0 0 24 24" width="15" height="15" fill="none"
-                   stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <path d="m6 9 6 6 6-6"/>
-              </svg>
-            </button>
+            <select id="mCategory" class="select-native-custom" aria-labelledby="mCategoryFieldLabel"></select>
           </div>
         </div>
       </div>
@@ -5361,12 +5518,12 @@ html.is-dark .field select { color-scheme: dark; }
       <button type="button" class="btn btn-primary" id="mSave">保存</button>
     </div>
   </div>
-</div>
+</dialog>
 
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<div class="modal" id="importModal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+<dialog class="modal" id="importModal" hidden aria-labelledby="importModalTitle">
+  <div class="modal-card">
     <div class="modal-head">
       <h2 id="importModalTitle">导入备份 · 确认合并</h2>
       <button type="button" class="icon-btn" data-import-close aria-label="关闭">&times;</button>
@@ -5378,10 +5535,10 @@ html.is-dark .field select { color-scheme: dark; }
       <button type="button" class="btn btn-primary" id="importRun">确认合并</button>
     </div>
   </div>
-</div>
+</dialog>
 
-<div class="modal" id="shareModal" hidden>
-  <div class="modal-card share-card" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+<dialog class="modal" id="shareModal" hidden aria-labelledby="shareModalTitle">
+  <div class="modal-card share-card">
     <div class="modal-head">
       <h2 id="shareModalTitle">手机共用</h2>
       <button type="button" class="icon-btn" data-share-close aria-label="关闭">&times;</button>
@@ -5393,11 +5550,11 @@ html.is-dark .field select { color-scheme: dark; }
       <div class="share-foot-actions" id="shareModalActions"></div>
     </div>
   </div>
-</div>
+</dialog>
 
 <!-- 软件更新：Windows 桌面版和 Android 手机版共用 -->
-<div class="modal" id="updateModal" hidden>
-  <div class="modal-card update-card" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+<dialog class="modal" id="updateModal" hidden aria-labelledby="updateModalTitle">
+  <div class="modal-card update-card">
     <div class="modal-head">
       <h2 id="updateModalTitle">软件更新</h2>
       <button type="button" class="icon-btn" data-update-close aria-label="关闭">&times;</button>
@@ -5433,9 +5590,9 @@ html.is-dark .field select { color-scheme: dark; }
       <button type="button" class="btn btn-primary" id="updateInstallBtn" hidden>重启并安装</button>
     </div>
   </div>
-</div>
+</dialog>
 
-<div class="settings-pop theme-pop" id="settingsPop" hidden role="dialog" aria-label="设置">
+<div class="settings-pop theme-pop" id="settingsPop" popover="manual" hidden aria-label="设置">
   <div class="settings-head">
     <span class="settings-head-mark" aria-hidden="true">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -5528,9 +5685,9 @@ html.is-dark .field select { color-scheme: dark; }
   </section>
 </div>
 
-<div class="modal" id="closeConfirmModal" hidden>
-  <div class="modal-card close-confirm-card" role="alertdialog" aria-modal="true"
-       aria-labelledby="closeConfirmTitle" aria-describedby="closeConfirmDesc">
+<dialog class="modal" id="closeConfirmModal" hidden role="alertdialog"
+        aria-labelledby="closeConfirmTitle" aria-describedby="closeConfirmDesc">
+  <div class="modal-card close-confirm-card">
     <div class="modal-head">
       <h2 id="closeConfirmTitle">要退出小账本吗？</h2>
       <button type="button" class="icon-btn" data-close-confirm aria-label="取消关闭">&times;</button>
@@ -5549,12 +5706,12 @@ html.is-dark .field select { color-scheme: dark; }
       <button type="button" class="btn btn-primary" id="btnCloseExit">直接退出</button>
     </div>
   </div>
-</div>
+</dialog>
 
 <!-- 通用确认框：替换原生 window.confirm，统一玻璃 alert -->
-<div class="modal confirm-modal" id="actionConfirmModal" hidden>
-  <div class="modal-card action-confirm-card" role="alertdialog" aria-modal="true"
-       aria-labelledby="actionConfirmTitle" aria-describedby="actionConfirmMessage">
+<dialog class="modal confirm-modal" id="actionConfirmModal" hidden role="alertdialog"
+        aria-labelledby="actionConfirmTitle" aria-describedby="actionConfirmMessage">
+  <div class="modal-card action-confirm-card">
     <span class="confirm-icon" id="actionConfirmIcon" aria-hidden="true">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
            stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -5568,7 +5725,7 @@ html.is-dark .field select { color-scheme: dark; }
       <button type="button" class="confirm-btn confirm-ok" id="btnActionConfirmOk">确定</button>
     </div>
   </div>
-</div>
+</dialog>
 
 <p class="app-version" id="appVersion" hidden>v—</p>
 
@@ -7629,6 +7786,15 @@ html.is-dark .field select { color-scheme: dark; }
     var cancelOverlay = typeof settings.cancelOverlay === 'function'
       ? settings.cancelOverlay
       : function () {};
+    var isOpen = typeof settings.isOpen === 'function'
+      ? settings.isOpen
+      : function (node) { return !!node && !node.hidden; };
+    var showOverlay = typeof settings.showOverlay === 'function'
+      ? settings.showOverlay
+      : function (node) { node.hidden = false; return true; };
+    var hideOverlay = typeof settings.hideOverlay === 'function'
+      ? settings.hideOverlay
+      : function (node) { node.hidden = true; return true; };
     var getStorage = typeof settings.getStorage === 'function'
       ? settings.getStorage
       : function () { return null; };
@@ -7736,16 +7902,17 @@ html.is-dark .field select { color-scheme: dark; }
       if (!elements.themePop) return;
       closeSettingsPop(false);
       cancelOverlay(elements.themePop);
-      elements.themePop.hidden = false;
+      showOverlay(elements.themePop);
       if (elements.btnTheme) elements.btnTheme.setAttribute('aria-expanded', 'true');
       var active = queryOne(elements.themePop, '.theme-mode[aria-checked="true"]');
       if (active) active.focus();
     }
 
     function closeThemePop() {
-      if (!elements.themePop || elements.themePop.hidden) return;
-      dismissOverlay(elements.themePop);
-      elements.themePop.hidden = true;
+      var themePop = elements.themePop;
+      if (!themePop || themePop.hidden) return;
+      dismissOverlay(themePop);
+      hideOverlay(themePop);
       if (elements.btnTheme) elements.btnTheme.setAttribute('aria-expanded', 'false');
     }
 
@@ -7760,7 +7927,7 @@ html.is-dark .field select { color-scheme: dark; }
 
       themeButton.addEventListener('click', function (event) {
         event.stopPropagation();
-        if (themePop.hidden) openThemePop(); else closeThemePop();
+        if (!isOpen(themePop)) openThemePop(); else closeThemePop();
       });
 
       queryAll(themePop, '.theme-mode').forEach(function (modeButton) {
@@ -7787,11 +7954,15 @@ html.is-dark .field select { color-scheme: dark; }
       }
 
       themePop.addEventListener('click', function (event) { event.stopPropagation(); });
-      doc.addEventListener('click', closeThemePop);
+      doc.addEventListener('click', function (event) {
+        if (!isOpen(themePop)) return;
+        if (event && event.target === themeButton) return;
+        closeThemePop();
+        if (event && event.target !== doc) themeButton.focus();
+      });
       doc.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape' && !themePop.hidden) {
+        if (event.key === 'Escape' && isOpen(themePop)) {
           closeThemePop();
-          themeButton.focus();
         }
       });
 
@@ -7909,6 +8080,7 @@ html.is-dark .field select { color-scheme: dark; }
     var createEvent = typeof settings.createEvent === 'function'
       ? settings.createEvent
       : function (type, init) { return new win.Event(type, init); };
+    var layer = settings.layer || null;
 
     function query(selector, root) {
       if (typeof settings.query === 'function') return settings.query(selector, root);
@@ -7935,6 +8107,21 @@ html.is-dark .field select { color-scheme: dark; }
     }
     function timeText(hour, minute) {
       return formatTime(hour, minute, pad2);
+    }
+
+    function setOpenState(node, open) {
+      if (!layer) {
+        node.hidden = !open;
+        return;
+      }
+      if (open) layer.show(node);
+      else layer.hide(node);
+    }
+
+    function isOpenState(node) {
+      if (!node || node.hidden) return false;
+      if (layer && typeof layer.isOpen === 'function') return !!layer.isOpen(node);
+      return true;
     }
 
     var datePicker = {
@@ -7966,8 +8153,8 @@ html.is-dark .field select { color-scheme: dark; }
       pop.className = 'date-pop';
       pop.id = 'datePop';
       pop.hidden = true;
-      pop.setAttribute('role', 'dialog');
       pop.setAttribute('aria-label', '选择日期');
+      pop.setAttribute('popover', 'manual');
       pop.innerHTML =
         '<div class="date-pop-head">' +
           '<button type="button" class="date-nav" data-nav="-1" aria-label="上一个月">' + DATE_ICON_PREV + '</button>' +
@@ -8088,7 +8275,7 @@ html.is-dark .field select { color-scheme: dark; }
       closeCategoryPop(false);
       closeTimePop(false);
       buildDatePop();
-      if (datePicker.isOpen && datePicker.input !== input) closeDatePicker(false);
+      if (isOpenState(datePicker.pop) && datePicker.input !== input) closeDatePicker(false);
       cancelOverlay(datePicker.pop);
 
       var value = input.value;
@@ -8102,7 +8289,7 @@ html.is-dark .field select { color-scheme: dark; }
 
       input.setAttribute('aria-expanded', 'true');
       if (datePicker.wrap) datePicker.wrap.classList.add('is-open');
-      datePicker.pop.hidden = false;
+      setOpenState(datePicker.pop, true);
       renderDatePop();
       positionDatePop();
       focusDateCell(datePicker.focusIso);
@@ -8115,7 +8302,7 @@ html.is-dark .field select { color-scheme: dark; }
       var wrap = datePicker.wrap;
       dismissOverlay(datePicker.pop);
       datePicker.isOpen = false;
-      datePicker.pop.hidden = true;
+      setOpenState(datePicker.pop, false);
       datePicker.input = null;
       datePicker.wrap = null;
 
@@ -8271,14 +8458,15 @@ html.is-dark .field select { color-scheme: dark; }
     };
 
     function syncCategoryDisplay() {
-      if (!elements.mCategory || !elements.mCategoryTrigger) return;
-      var option = elements.mCategory.options[elements.mCategory.selectedIndex];
-      var name = option ? option.text : '选择分类';
-      var category = categoryMap[elements.mCategory.value];
-
-      if (elements.mCategoryValue) elements.mCategoryValue.textContent = name;
-      if (elements.mCategoryDot) {
-        elements.mCategoryDot.style.backgroundColor = category ? category.color : 'var(--muted)';
+      if (!elements.mCategory) return;
+      if (elements.mCategoryTrigger) {
+        var option = elements.mCategory.options[elements.mCategory.selectedIndex];
+        var name = option ? option.text : '选择分类';
+        var category = categoryMap[elements.mCategory.value];
+        if (elements.mCategoryValue) elements.mCategoryValue.textContent = name;
+        if (elements.mCategoryDot) {
+          elements.mCategoryDot.style.backgroundColor = category ? category.color : 'var(--muted)';
+        }
       }
     }
 
@@ -8289,8 +8477,8 @@ html.is-dark .field select { color-scheme: dark; }
       pop.className = 'select-pop';
       pop.id = 'categoryPop';
       pop.hidden = true;
-      pop.setAttribute('role', 'listbox');
       pop.setAttribute('aria-label', '选择分类');
+      pop.setAttribute('popover', 'manual');
       pop.innerHTML = categories.map(function (category) {
         return '<button type="button" class="select-option" role="option" data-cat="' + category.id + '"' +
           ' aria-selected="false" tabindex="-1">' +
@@ -8385,7 +8573,7 @@ html.is-dark .field select { color-scheme: dark; }
       categoryPicker.isOpen = true;
 
       elements.mCategoryTrigger.setAttribute('aria-expanded', 'true');
-      categoryPicker.pop.hidden = false;
+      setOpenState(categoryPicker.pop, true);
       renderCategoryOptions();
       positionCategoryPop();
       focusCategoryOption(elements.mCategory.value);
@@ -8397,7 +8585,7 @@ html.is-dark .field select { color-scheme: dark; }
       var trigger = categoryPicker.trigger;
       dismissOverlay(categoryPicker.pop);
       categoryPicker.isOpen = false;
-      categoryPicker.pop.hidden = true;
+      setOpenState(categoryPicker.pop, false);
       categoryPicker.trigger = null;
       categoryPicker.wrap = null;
 
@@ -8485,25 +8673,26 @@ html.is-dark .field select { color-scheme: dark; }
     }
 
     function initCategoryPicker() {
+      if (elements.mCategory && !elements.mCategoryTrigger) return;
       buildCategoryPop();
       syncCategoryDisplay();
       if (!elements.mCategoryTrigger) return;
 
       elements.mCategoryTrigger.addEventListener('click', function () {
-        if (categoryPicker.isOpen) closeCategoryPop(true);
+      if (isOpenState(categoryPicker.pop)) closeCategoryPop(true);
         else openCategoryPop();
       });
 
       elements.mCategoryTrigger.addEventListener('keydown', function (event) {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          if (categoryPicker.isOpen) closeCategoryPop(true);
+          if (isOpenState(categoryPicker.pop)) closeCategoryPop(true);
           else openCategoryPop();
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          if (categoryPicker.isOpen) moveCategoryFocus(event.key === 'ArrowDown' ? 1 : -1);
+          if (isOpenState(categoryPicker.pop)) moveCategoryFocus(event.key === 'ArrowDown' ? 1 : -1);
           else openCategoryPop();
-        } else if (event.key === 'Escape' && categoryPicker.isOpen) {
+        } else if (event.key === 'Escape' && isOpenState(categoryPicker.pop)) {
           event.preventDefault();
           event.stopPropagation();
           closeCategoryPop(true);
@@ -8511,7 +8700,7 @@ html.is-dark .field select { color-scheme: dark; }
       });
 
       doc.addEventListener('pointerdown', function (event) {
-        if (!categoryPicker.isOpen) return;
+        if (!isOpenState(categoryPicker.pop)) return;
         if (categoryPicker.pop.contains(event.target)) return;
         if (categoryPicker.trigger === event.target) return;
         if (categoryPicker.wrap && categoryPicker.wrap.contains(event.target)) return;
@@ -8519,7 +8708,7 @@ html.is-dark .field select { color-scheme: dark; }
       });
 
       doc.addEventListener('focusin', function (event) {
-        if (!categoryPicker.isOpen) return;
+        if (!isOpenState(categoryPicker.pop)) return;
         if (categoryPicker.pop.contains(event.target)) return;
         if (categoryPicker.trigger === event.target) return;
         if (categoryPicker.wrap && categoryPicker.wrap.contains(event.target)) return;
@@ -8527,12 +8716,12 @@ html.is-dark .field select { color-scheme: dark; }
       });
 
       win.addEventListener('scroll', function (event) {
-        if (!categoryPicker.isOpen) return;
+        if (!isOpenState(categoryPicker.pop)) return;
         if (categoryPicker.pop.contains(event.target)) return;
         closeCategoryPop(false);
       }, true);
       win.addEventListener('resize', function () {
-        if (categoryPicker.isOpen) closeCategoryPop(false);
+        if (isOpenState(categoryPicker.pop)) closeCategoryPop(false);
       });
     }
 
@@ -8562,8 +8751,8 @@ html.is-dark .field select { color-scheme: dark; }
       pop.className = 'time-pop';
       pop.id = 'timePop';
       pop.hidden = true;
-      pop.setAttribute('role', 'dialog');
       pop.setAttribute('aria-label', '选择时间');
+      pop.setAttribute('popover', 'manual');
       pop.innerHTML =
         '<div class="time-pop-head">' +
           '<span class="time-pop-title">选择时间</span>' +
@@ -8685,7 +8874,7 @@ html.is-dark .field select { color-scheme: dark; }
 
       input.setAttribute('aria-expanded', 'true');
       if (timePicker.wrap) timePicker.wrap.classList.add('is-open');
-      timePicker.pop.hidden = false;
+      setOpenState(timePicker.pop, true);
       renderTimeSelection();
       positionTimePop();
       focusTimeCell('hour', parts.hour);
@@ -8699,7 +8888,7 @@ html.is-dark .field select { color-scheme: dark; }
       var wrap = timePicker.wrap;
       dismissOverlay(timePicker.pop);
       timePicker.isOpen = false;
-      timePicker.pop.hidden = true;
+      setOpenState(timePicker.pop, false);
       timePicker.input = null;
       timePicker.wrap = null;
 
@@ -8866,7 +9055,7 @@ html.is-dark .field select { color-scheme: dark; }
       });
     }
 
-    return {
+    var moduleApi = {
       initDatePicker: initDatePicker,
       initCategoryPicker: initCategoryPicker,
       initTimePicker: initTimePicker,
@@ -8886,6 +9075,8 @@ html.is-dark .field select { color-scheme: dark; }
       isCategoryOpen: function () { return categoryPicker.isOpen; },
       isTimeOpen: function () { return timePicker.isOpen; }
     };
+    if (layer && typeof layer.bind === 'function') layer.bind(moduleApi);
+    return moduleApi;
   }
 
   return {
@@ -9306,6 +9497,18 @@ html.is-dark .field select { color-scheme: dark; }
       }, 900);
     }
 
+    function staggerInitial() {
+      if (reduced() || destroyed) return;
+      [
+        ['#recordList', '.row'],
+        ['#pendingPlanList', '.plan-item'],
+        ['#donePlanList', '.plan-item'],
+        ['#planProgressChain', '.progress-item']
+      ].forEach(function (pair) {
+        applyStagger(doc.querySelector(pair[0]), pair[1]);
+      });
+    }
+
     function observeStagger() {
       if (staggerBound || destroyed) return;
       staggerBound = true;
@@ -9313,7 +9516,7 @@ html.is-dark .field select { color-scheme: dark; }
       function watch(selector, childSelector) {
         var node = typeof doc.querySelector === 'function' ? doc.querySelector(selector) : null;
         if (!node) return;
-        var hasContent = !!node.firstElementChild;
+        var hasContent = false;
         var observer = new win.MutationObserver(function () {
           if (destroyed || reduced()) return;
           var children = node.children;
@@ -9391,9 +9594,12 @@ html.is-dark .field select { color-scheme: dark; }
 
     /* ---------- 主题切换圆形揭幕：由主题界面在切换时调用 ---------- */
     function playThemeReveal(originX, originY) {
-      if (reduced() || destroyed) return;
       var reveal = typeof doc.querySelector === 'function' ? doc.querySelector('#themeReveal') : null;
       if (!reveal || !reveal.classList) return;
+      if (reduced() || destroyed) {
+        reveal.classList.remove('is-playing');
+        return;
+      }
       reveal.style.setProperty('--fx-reveal-x', (originX || win.innerWidth / 2) + 'px');
       reveal.style.setProperty('--fx-reveal-y', (originY || 28) + 'px');
       reveal.classList.remove('is-playing');
@@ -9859,6 +10065,8 @@ html.is-dark .field select { color-scheme: dark; }
         node.setAttribute('aria-hidden', 'true');
         if ('disabled' in node) node.disabled = true;
       });
+      clone.removeAttribute('popover');
+      clone.removeAttribute('hidden');
       if (typeof clone.setAttribute === 'function') clone.setAttribute('inert', '');
       layer.appendChild(clone);
       doc.body.appendChild(layer);
@@ -10038,6 +10246,7 @@ html.is-dark .field select { color-scheme: dark; }
       cancel: cancelDismiss,
       cancelDismiss: cancelDismiss,
       reduced: reduced,
+      staggerInitial: staggerInitial,
       playThemeReveal: playThemeReveal,
       updateTabThumb: updateTabThumb,
       destroy: destroy,
@@ -10158,6 +10367,84 @@ html.is-dark .field select { color-scheme: dark; }
 
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  function isNativeDialog(node) {
+    return !!(node && node.tagName === 'DIALOG' &&
+      typeof node.showModal === 'function' && typeof node.close === 'function');
+  }
+
+  function isNativePopover(node) {
+    if (!node || typeof node.hasAttribute !== 'function' || !node.hasAttribute('popover')) return false;
+    if (typeof node.showPopover !== 'function' || typeof node.hidePopover !== 'function' ||
+        typeof node.matches !== 'function') return false;
+    try { return CSS.supports('selector(:popover-open)'); }
+    catch (error) { return false; }
+  }
+
+  function isLayerOpen(node) {
+    if (!node) return false;
+    if (isNativeDialog(node)) return node.open;
+    if (isNativePopover(node)) return node.matches(':popover-open');
+    return !node.hidden;
+  }
+
+  function showNativeLayer(node) {
+    if (!node) return false;
+    if (isNativeDialog(node)) {
+      if (node.open) return true;
+      node.hidden = false;
+      try { node.showModal(); }
+      catch (error) {
+        node.hidden = true;
+        return false;
+      }
+      return true;
+    }
+    if (isNativePopover(node)) {
+      if (node.matches(':popover-open')) return true;
+      node.hidden = false;
+      if (!node.matches(':popover-open')) {
+        try { node.showPopover(); }
+        catch (error) {
+          node.hidden = true;
+          return false;
+        }
+      }
+      return true;
+    }
+    node.hidden = false;
+    return true;
+  }
+
+  function hideNativeLayer(node) {
+    if (!node) return false;
+    var wasOpen = isLayerOpen(node) || !node.hidden;
+    node.hidden = true;
+    if (isNativeDialog(node) && node.open) {
+      try { node.close(); }
+      catch (error) {}
+    } else if (isNativePopover(node) && node.matches(':popover-open')) {
+      try { node.hidePopover(); }
+      catch (error) {}
+    }
+    return wasOpen;
+  }
+
+  function bindNativeDialogCancel(node, onCancel) {
+    if (!isNativeDialog(node) || typeof node.addEventListener !== 'function') return;
+    node.addEventListener('cancel', function (event) {
+      event.preventDefault();
+      onCancel();
+    });
+  }
+
+  function bindNativePopoverToggle(node, onOpen, onClose) {
+    if (!isNativePopover(node) || typeof node.addEventListener !== 'function') return;
+    node.addEventListener('toggle', function (event) {
+      if (event.newState === 'open') onOpen();
+      else if (event.newState === 'closed') onClose();
+    });
+  }
 
   function trapFocusWithin(container, event) {
     if (!container) return;
@@ -10292,6 +10579,26 @@ html.is-dark .field select { color-scheme: dark; }
   var editorRemoteChanged = false;
   var editorFocusBefore = null;
   var editorFocusRowId = '';
+
+  function restoreEditorFocus() {
+    var focusId = editorFocusRowId;
+    var focusBefore = editorFocusBefore;
+    editorFocusRowId = '';
+    editorFocusBefore = null;
+    if (focusId && el.recordList) {
+      var rows = el.recordList.querySelectorAll('.row');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute('data-id') === focusId) {
+          rows[i].focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+    if (focusBefore && typeof document.contains === 'function' &&
+        document.contains(focusBefore)) {
+      focusBefore.focus({ preventScroll: true });
+    }
+  }
   var editorSaveToken = 0;
   var importFocusBefore = null;
   var shareUiState = null;
@@ -10717,7 +11024,7 @@ html.is-dark .field select { color-scheme: dark; }
     'barsTitle', 'checkinCard', 'checkinBadge', 'checkinHint', 'checkinStreak', 'checkinGrid',
     'ckTotal', 'ckMonth', 'ckBest', 'importModal', 'importModalBody', 'importModalTitle',
     'importRun', 'modal', 'mAmount', 'mNote', 'mDate', 'mTime',
-    'mCategory', 'mCategoryTrigger', 'mCategoryValue', 'mCategoryDot', 'mSave', 'mDelete',
+    'mCategory', 'mSave', 'mDelete',
     'toastWrap', 'spotlight', 'navLedger', 'navPlans', 'planNavCount', 'ledgerView',
     'plansView', 'planForm', 'planInput', 'planFormTip', 'plansPendingCount', 'plansDoneCount',
     'pendingGroupCount', 'doneGroupCount', 'pendingPlanList', 'donePlanList', 'plansMainView', 'planProgressView',
@@ -10812,8 +11119,13 @@ html.is-dark .field select { color-scheme: dark; }
     if (themeView) return themeView.closePop();
   }
 
+  function isThemePopOpen() {
+    return !!(el.themePop && isLayerOpen(el.themePop));
+  }
+
   function initTheme() {
     if (!window.TallyThemePreference || !window.TallyThemeView) return;
+    var themePop = el.themePop;
     themeView = window.TallyThemeView.createThemeView({
       window: window,
       document: document,
@@ -10827,19 +11139,34 @@ html.is-dark .field select { color-scheme: dark; }
       debounce: debounce,
       closeSettingsPop: closeSettingsPop,
       dismissOverlay: motionDismiss,
+      isOpen: function (node) { return isLayerOpen(node); },
+      showOverlay: function (node) { return showNativeLayer(node); },
+      hideOverlay: function (node) {
+        var wasOpen = isLayerOpen(node);
+        hideNativeLayer(node);
+        return wasOpen;
+      },
+      onOpen: positionThemePop,
       cancelOverlay: motionCancel,
       getStorage: browserLocalStorage,
       getComputedStyle: function (node) { return window.getComputedStyle(node); },
       onThemeReveal: function () {
-        if (!motionView || typeof motionView.playThemeReveal !== 'function') return;
         var origin = null;
         if (el.btnTheme && typeof el.btnTheme.getBoundingClientRect === 'function') {
           var rect = el.btnTheme.getBoundingClientRect();
           origin = { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
         }
-        motionView.playThemeReveal(origin ? origin.x : window.innerWidth / 2, origin ? origin.y : 28);
+        if (motionView && typeof motionView.playThemeReveal === 'function') {
+          motionView.playThemeReveal(origin ? origin.x : window.innerWidth / 2, origin ? origin.y : 28);
+        }
       },
       console: console
+    });
+    bindNativePopoverToggle(themePop, function () {
+      positionThemePop();
+      if (el.btnTheme) el.btnTheme.setAttribute('aria-expanded', 'true');
+    }, function () {
+      if (el.btnTheme) el.btnTheme.setAttribute('aria-expanded', 'false');
     });
     return themeView.init();
   }
@@ -10866,7 +11193,12 @@ html.is-dark .field select { color-scheme: dark; }
       escapeHTML: escapeHTML,
       dismissOverlay: motionDismiss,
       cancelOverlay: motionCancel,
-      createEvent: function (type, eventOptions) { return new Event(type, eventOptions); }
+      createEvent: function (type, eventOptions) { return new Event(type, eventOptions); },
+      layer: {
+        show: showNativeLayer,
+        hide: hideNativeLayer,
+        isOpen: isLayerOpen
+      }
     });
     return pickerModule;
   }
@@ -12480,8 +12812,18 @@ html.is-dark .field select { color-scheme: dark; }
 
   function catOptions(selected) {
     return CATS.map(function (c) {
-      return '<option value="' + c.id + '"' + (c.id === selected ? ' selected' : '') + '>' + c.name + '</option>';
+      var rich = supportsCustomSelect();
+      return '<option value="' + c.id + '"' + (c.id === selected ? ' selected' : '') + '>' +
+        (rich
+          ? '<span class="select-option-dot" aria-hidden="true" style="background:' + c.color + '"></span><span>' + c.name + '</span>'
+          : c.name) + '</option>';
     }).join('');
+  }
+
+  function supportsCustomSelect() {
+    if (!window.CSS || typeof window.CSS.supports !== 'function') return false;
+    return window.CSS.supports('appearance', 'base-select') &&
+      window.CSS.supports('selector(::picker(select))');
   }
 
   function openEditor(id) {
@@ -12495,7 +12837,10 @@ html.is-dark .field select { color-scheme: dark; }
     editorFocusBefore = document.activeElement;
     editorFocusRowId = id;
 
-    el.mCategory.innerHTML = catOptions(entry.category);
+    el.mCategory.innerHTML = (supportsCustomSelect()
+      ? '<button type="button"><selectedcontent></selectedcontent></button>'
+      : '') + catOptions(entry.category);
+    el.mCategory.value = entry.category;
     syncCategoryDisplay();
     el.mAmount.value = entry.amount;
     el.mNote.value = entry.note || '';
@@ -12503,7 +12848,7 @@ html.is-dark .field select { color-scheme: dark; }
     el.mTime.value = entry.time || '';
 
     motionCancel(el.modal);
-    el.modal.hidden = false;
+    showNativeLayer(el.modal);
     el.mAmount.focus();
     el.mAmount.select();
   }
@@ -12511,28 +12856,15 @@ html.is-dark .field select { color-scheme: dark; }
   function closeEditor() {
     closeCategoryPop(false);
     closeTimePop(false);
-    if (el.modal.hidden) return;
+    if (!isLayerOpen(el.modal)) return;
     motionDismiss(el.modal);
-    el.modal.hidden = true;
+    hideNativeLayer(el.modal);
     state.editingId = null;
     editorBaseId = '';
     editorRemoteChanged = false;
     editorSaveToken++;
-    var focusId = editorFocusRowId;
-    var focusBefore = editorFocusBefore;
-    editorFocusRowId = '';
-    editorFocusBefore = null;
     setTimeout(function () {
-      var target = null;
-      if (focusId && el.recordList) {
-        var rows = el.recordList.querySelectorAll('.row');
-        for (var i = 0; i < rows.length; i++) {
-          if (rows[i].getAttribute('data-id') === focusId) { target = rows[i]; break; }
-        }
-      }
-      if (!target && focusBefore && typeof document.contains === 'function' &&
-          document.contains(focusBefore)) target = focusBefore;
-      if (target) target.focus({ preventScroll: true });
+      restoreEditorFocus();
     }, 0);
   }
 
@@ -12803,15 +13135,15 @@ html.is-dark .field select { color-scheme: dark; }
     el.importRun.disabled = !r.added && !r.plansAdded;
     el.importRun.textContent = el.importRun.disabled ? '没有可合并内容' : '确认合并';
     motionCancel(el.importModal);
-    el.importModal.hidden = false;
+    showNativeLayer(el.importModal);
     if (!el.importRun.disabled) el.importRun.focus();
     else $('[data-import-close]', el.importModal).focus();
   }
 
   function closeImport() {
-    if (!el.importModal || el.importModal.hidden) return;
+    if (!el.importModal || !isLayerOpen(el.importModal)) return;
     motionDismiss(el.importModal);
-    el.importModal.hidden = true;
+    hideNativeLayer(el.importModal);
     pendingImport = null;
     var target = importFocusBefore;
     importFocusBefore = null;
@@ -13065,6 +13397,8 @@ html.is-dark .field select { color-scheme: dark; }
     $$('[data-close]', el.modal).forEach(function (b) {
       b.addEventListener('click', closeEditor);
     });
+    bindNativeDialogCancel(el.modal, closeEditor);
+    bindNativeDialogCancel(el.importModal, closeImport);
     el.modal.addEventListener('click', function (e) {
       if (e.target === el.modal) closeEditor();
     });
@@ -13073,6 +13407,13 @@ html.is-dark .field select { color-scheme: dark; }
     el.actionConfirmModal.addEventListener('click', function (e) {
       if (e.target === el.actionConfirmModal) closeActionConfirm(false);
     });
+    bindNativeDialogCancel(el.actionConfirmModal, function () { closeActionConfirm(false); });
+    bindNativePopoverToggle(el.settingsPop, function () {
+      if (el.btnSettings) el.btnSettings.setAttribute('aria-expanded', 'true');
+    }, function () {
+      el.settingsPop.hidden = true;
+      if (el.btnSettings) el.btnSettings.setAttribute('aria-expanded', 'false');
+    });
     document.addEventListener('keydown', function (e) {
       if (!el.actionConfirmModal.hidden) {
         if (e.key === 'Escape') {
@@ -13080,7 +13421,7 @@ html.is-dark .field select { color-scheme: dark; }
           closeActionConfirm(false);
           return;
         }
-        if (e.key === 'Tab') {
+        if (e.key === 'Tab' && !isNativeDialog(el.actionConfirmModal)) {
           var confirmButtons = [el.btnActionConfirmCancel, el.btnActionConfirmOk];
           var confirmIndex = confirmButtons.indexOf(document.activeElement);
           e.preventDefault();
@@ -13090,36 +13431,41 @@ html.is-dark .field select { color-scheme: dark; }
           return;
         }
       }
-      if (e.key === 'Tab') {
+      if (e.key === 'Tab' && !isNativeDialog(el.modal)) {
         var activeModal = null;
-        if (el.modal && !el.modal.hidden) activeModal = el.modal;
-        else if (el.importModal && !el.importModal.hidden) activeModal = el.importModal;
-        else if (el.updateModal && !el.updateModal.hidden) activeModal = el.updateModal;
-        else if (el.shareModal && !el.shareModal.hidden) activeModal = el.shareModal;
-        else if (el.closeConfirmModal && !el.closeConfirmModal.hidden) activeModal = el.closeConfirmModal;
+        if (el.modal && isLayerOpen(el.modal)) activeModal = el.modal;
+        else if (el.importModal && isLayerOpen(el.importModal)) activeModal = el.importModal;
+        else if (el.updateModal && isLayerOpen(el.updateModal)) activeModal = el.updateModal;
+        else if (el.shareModal && isLayerOpen(el.shareModal)) activeModal = el.shareModal;
+        else if (el.closeConfirmModal && isLayerOpen(el.closeConfirmModal)) activeModal = el.closeConfirmModal;
         if (activeModal) {
           trapFocusWithin(activeModal, e);
           return;
         }
       }
       // 「/」快速跳到搜索框（不在输入框里、也没开弹窗时）
-      if (e.key === '/' && el.modal.hidden && el.importModal.hidden &&
-          el.updateModal.hidden && el.shareModal.hidden && el.closeConfirmModal.hidden &&
-          el.actionConfirmModal.hidden &&
-          (!el.settingsPop || el.settingsPop.hidden) &&
+      if (e.key === '/' && !isLayerOpen(el.modal) && !isLayerOpen(el.importModal) &&
+          !isLayerOpen(el.updateModal) && !isLayerOpen(el.shareModal) && !isLayerOpen(el.closeConfirmModal) &&
+          !isLayerOpen(el.actionConfirmModal) &&
+          (!el.settingsPop || !isLayerOpen(el.settingsPop)) &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
         e.preventDefault();
         el.searchInput.focus();
         return;
       }
-      if (e.key === 'Escape' && !el.modal.hidden) closeEditor();
-      if (e.key === 'Escape' && !el.importModal.hidden) closeImport();
-      if (e.key === 'Escape' && !el.updateModal.hidden) closeUpdateModal();
-      if (e.key === 'Escape' && !el.shareModal.hidden) closeShareModal(true);
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !el.modal.hidden) saveEditor();
+      if (e.key === 'Escape' && isLayerOpen(el.modal)) closeEditor();
+      if (e.key === 'Escape' && isLayerOpen(el.importModal)) closeImport();
+      if (e.key === 'Escape' && isLayerOpen(el.updateModal)) closeUpdateModal();
+      if (e.key === 'Escape' && isLayerOpen(el.shareModal)) closeShareModal(true);
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && isLayerOpen(el.modal)) saveEditor();
     });
     el.mSave.addEventListener('click', saveEditor);
     el.mDelete.addEventListener('click', function () { deleteEntry(); });
+    if (el.mCategory) {
+      el.mCategory.addEventListener('change', function () {
+        syncCategoryDisplay();
+      });
+    }
 
     // ---- 数据 ----
     $('#btnExport').addEventListener('click', exportData);
@@ -13627,21 +13973,43 @@ html.is-dark .field select { color-scheme: dark; }
     el.settingsPop.style.maxHeight = Math.max(160, window.innerHeight - top - 12) + 'px';
   }
 
+  function positionThemePop() {
+    if (!el.themePop || !el.btnTheme) return;
+    var rect = el.btnTheme.getBoundingClientRect();
+    var width = Math.min(318, window.innerWidth - 24);
+    var left = Math.min(Math.max(12, rect.right - width), window.innerWidth - width - 12);
+    var top = Math.min(rect.bottom + 10, window.innerHeight - 88);
+    el.themePop.style.width = width + 'px';
+    el.themePop.style.left = left + 'px';
+    el.themePop.style.top = top + 'px';
+  }
+
   function openSettingsPop() {
     if (!el.settingsPop || !el.btnSettings) return;
     closeThemePop();
     positionSettingsPop();
     motionCancel(el.settingsPop);
-    el.settingsPop.hidden = false;
+    showNativeLayer(el.settingsPop);
     el.btnSettings.setAttribute('aria-expanded', 'true');
     refreshStartupState();
     if (el.settingClosePrompt) el.settingClosePrompt.focus();
   }
 
+  function bindDialogLayerBindings() {
+    bindNativePopoverToggle(el.themePop, function () {
+      positionThemePop();
+    }, function () {
+      el.themePop.hidden = true;
+    });
+    window.addEventListener('resize', function () {
+      if (isThemePopOpen()) positionThemePop();
+    });
+  }
+
   function closeSettingsPop(restoreFocus) {
-    if (!el.settingsPop || el.settingsPop.hidden) return;
+    if (!el.settingsPop || !isLayerOpen(el.settingsPop)) return;
+    hideNativeLayer(el.settingsPop);
     motionDismiss(el.settingsPop);
-    el.settingsPop.hidden = true;
     if (el.btnSettings) {
       el.btnSettings.setAttribute('aria-expanded', 'false');
       if (restoreFocus) el.btnSettings.focus();
@@ -13664,7 +14032,7 @@ html.is-dark .field select { color-scheme: dark; }
     el.btnActionConfirmOk.textContent = opts.okText || '确定';
     el.actionConfirmCard.classList.toggle('is-danger', !!opts.danger);
     motionCancel(el.actionConfirmModal);
-    el.actionConfirmModal.hidden = false;
+    showNativeLayer(el.actionConfirmModal);
     if (el.btnActionConfirmCancel) el.btnActionConfirmCancel.focus();
     return new Promise(function (resolve) { actionConfirmResolve = resolve; });
   }
@@ -13674,7 +14042,7 @@ html.is-dark .field select { color-scheme: dark; }
     var resolve = actionConfirmResolve;
     actionConfirmResolve = null;
     motionDismiss(el.actionConfirmModal);
-    el.actionConfirmModal.hidden = true;
+    hideNativeLayer(el.actionConfirmModal);
     var back = actionConfirmLastFocus;
     actionConfirmLastFocus = null;
     if (!ok && back && typeof back.focus === 'function' && document.contains(back)) {
@@ -13685,20 +14053,20 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   function openCloseConfirm() {
-    if (!el.closeConfirmModal || !el.closeConfirmModal.hidden) return;
+    if (!el.closeConfirmModal || isLayerOpen(el.closeConfirmModal)) return;
     closeThemePop();
     closeSettingsPop(false);
     if (el.closeRemember) el.closeRemember.checked = false;
     closeFocusBefore = document.activeElement;
     motionCancel(el.closeConfirmModal);
-    el.closeConfirmModal.hidden = false;
+    showNativeLayer(el.closeConfirmModal);
     if (el.btnCloseMinimize) el.btnCloseMinimize.focus();
   }
 
   function closeCloseConfirm(notifyMain, restoreFocus) {
-    if (!el.closeConfirmModal || el.closeConfirmModal.hidden) return;
+    if (!el.closeConfirmModal || !isLayerOpen(el.closeConfirmModal)) return;
     motionDismiss(el.closeConfirmModal);
-    el.closeConfirmModal.hidden = true;
+    hideNativeLayer(el.closeConfirmModal);
     if (notifyMain && desktopBridge && typeof desktopBridge.cancelCloseWindow === 'function') {
       desktopBridge.cancelCloseWindow();
     }
@@ -13732,6 +14100,7 @@ html.is-dark .field select { color-scheme: dark; }
   function bindCloseUi() {
     if (closeUiBound || !desktopBridge) return;
     closeUiBound = true;
+    bindNativeDialogCancel(el.closeConfirmModal, function () { closeCloseConfirm(true, true); });
     closePreference = loadClosePreference();
     soundPreference = loadSoundPreference();
     syncCloseSettingUI();
@@ -13742,7 +14111,7 @@ html.is-dark .field select { color-scheme: dark; }
       el.btnSettings.hidden = false;
       el.btnSettings.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (el.settingsPop && el.settingsPop.hidden) openSettingsPop();
+        if (el.settingsPop && !isLayerOpen(el.settingsPop)) openSettingsPop();
         else closeSettingsPop(false);
       });
     }
@@ -13821,12 +14190,12 @@ html.is-dark .field select { color-scheme: dark; }
 
     document.addEventListener('click', function () { closeSettingsPop(false); });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && el.settingsPop && !el.settingsPop.hidden) {
+      if (e.key === 'Escape' && el.settingsPop && isLayerOpen(el.settingsPop)) {
         closeSettingsPop(true);
       }
     });
     window.addEventListener('resize', function () {
-      if (el.settingsPop && !el.settingsPop.hidden) positionSettingsPop();
+      if (el.settingsPop && isLayerOpen(el.settingsPop)) positionSettingsPop();
     });
     if (typeof desktopBridge.onCloseRequested === 'function') {
       desktopBridge.onCloseRequested(handleDesktopCloseRequest);
@@ -13986,10 +14355,10 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   function closeShareModal(restoreFocus) {
-    if (!el.shareModal || el.shareModal.hidden) return;
+    if (!el.shareModal || !isLayerOpen(el.shareModal)) return;
     shareSession++;
     motionDismiss(el.shareModal);
-    el.shareModal.hidden = true;
+    hideNativeLayer(el.shareModal);
     pendingPairing = null;
     pairingBusy = false;
     mobileAddressEditing = false;
@@ -14642,7 +15011,7 @@ html.is-dark .field select { color-scheme: dark; }
     mobileAddressEditing = false;
     mobileAddressDraft = '';
     motionCancel(el.shareModal);
-    el.shareModal.hidden = false;
+    showNativeLayer(el.shareModal);
     if (bookSession.mode === 'desktop') {
       renderDesktopShare();
       await refreshDesktopShareState();
@@ -14660,6 +15029,7 @@ html.is-dark .field select { color-scheme: dark; }
     if (shareUiBound || !el.btnShare || !el.shareModal) return;
     if (!desktopBridge && !nativePlugins()) return;
     shareUiBound = true;
+    bindNativeDialogCancel(el.shareModal, function () { closeShareModal(true); });
     el.btnShare.hidden = false;
     el.btnShare.addEventListener('click', function () {
       openShareModal().catch(function () {});
@@ -14774,7 +15144,7 @@ html.is-dark .field select { color-scheme: dark; }
   function openUpdateModal() {
     if (!el.updateModal) return;
     motionCancel(el.updateModal);
-    el.updateModal.hidden = false;
+    showNativeLayer(el.updateModal);
     if (el.btnUpdate) el.btnUpdate.setAttribute('aria-expanded', 'true');
     syncUpdateButtons(updateUiState || { status: 'idle' });
     var preferred = updateUiState && updateUiState.status === 'available'
@@ -14786,9 +15156,9 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   function closeUpdateModal() {
-    if (!el.updateModal || el.updateModal.hidden) return;
+    if (!el.updateModal || !isLayerOpen(el.updateModal)) return;
     motionDismiss(el.updateModal);
-    el.updateModal.hidden = true;
+    hideNativeLayer(el.updateModal);
     if (el.btnUpdate) {
       el.btnUpdate.setAttribute('aria-expanded', 'false');
       el.btnUpdate.focus();
@@ -14810,6 +15180,7 @@ html.is-dark .field select { color-scheme: dark; }
   function bindUpdateUi() {
     if (updateUiBound || !el.btnUpdate || !el.updateModal) return;
     updateUiBound = true;
+    bindNativeDialogCancel(el.updateModal, closeUpdateModal);
 
     el.btnUpdate.addEventListener('click', function (e) {
       e.stopPropagation();
@@ -15154,14 +15525,14 @@ html.is-dark .field select { color-scheme: dark; }
     if (isDatePickerOpen()) { closeDatePicker(true); return; }
     if (isTimePickerOpen()) { closeTimePop(true); return; }
     if (isCategoryPickerOpen()) { closeCategoryPop(true); return; }
-    if (el.themePop && !el.themePop.hidden) { closeThemePop(); return; }
-    if (el.settingsPop && !el.settingsPop.hidden) { closeSettingsPop(true); return; }
+    if (isThemePopOpen()) { closeThemePop(); return; }
+    if (el.settingsPop && isLayerOpen(el.settingsPop)) { closeSettingsPop(true); return; }
     if (actionConfirmResolve) { closeActionConfirm(false); return; }
-    if (el.modal && !el.modal.hidden) { closeEditor(); return; }
-    if (el.importModal && !el.importModal.hidden) { closeImport(); return; }
-    if (el.updateModal && !el.updateModal.hidden) { closeUpdateModal(); return; }
-    if (el.shareModal && !el.shareModal.hidden) { closeShareModal(true); return; }
-    if (el.closeConfirmModal && !el.closeConfirmModal.hidden) { closeCloseConfirm(true, true); return; }
+    if (el.modal && isLayerOpen(el.modal)) { closeEditor(); return; }
+    if (el.importModal && isLayerOpen(el.importModal)) { closeImport(); return; }
+    if (el.updateModal && isLayerOpen(el.updateModal)) { closeUpdateModal(); return; }
+    if (el.shareModal && isLayerOpen(el.shareModal)) { closeShareModal(true); return; }
+    if (el.closeConfirmModal && isLayerOpen(el.closeConfirmModal)) { closeCloseConfirm(true, true); return; }
     if (activePlanProgressId) { closePlanProgress(true); return; }
     var plugins = nativePlugins();
     if (plugins && plugins.App && typeof plugins.App.minimizeApp === 'function') {
@@ -15208,6 +15579,7 @@ html.is-dark .field select { color-scheme: dark; }
 
   async function init() {
     cacheDom();
+    bindDialogLayerBindings();
     initTheme();
     initSpotlight();
     initMotion();
@@ -15239,6 +15611,9 @@ html.is-dark .field select { color-scheme: dark; }
 
     if (el.entryDate) el.entryDate.value = todayISO();
     renderAll();
+    if (motionView && typeof motionView.staggerInitial === 'function') {
+      motionView.staggerInitial();
+    }
     exposeCheckinApi();
     watchDayRollover();
 

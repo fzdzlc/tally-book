@@ -51,6 +51,7 @@
     var createEvent = typeof settings.createEvent === 'function'
       ? settings.createEvent
       : function (type, init) { return new win.Event(type, init); };
+    var layer = settings.layer || null;
 
     function query(selector, root) {
       if (typeof settings.query === 'function') return settings.query(selector, root);
@@ -77,6 +78,21 @@
     }
     function timeText(hour, minute) {
       return formatTime(hour, minute, pad2);
+    }
+
+    function setOpenState(node, open) {
+      if (!layer) {
+        node.hidden = !open;
+        return;
+      }
+      if (open) layer.show(node);
+      else layer.hide(node);
+    }
+
+    function isOpenState(node) {
+      if (!node || node.hidden) return false;
+      if (layer && typeof layer.isOpen === 'function') return !!layer.isOpen(node);
+      return true;
     }
 
     var datePicker = {
@@ -108,8 +124,8 @@
       pop.className = 'date-pop';
       pop.id = 'datePop';
       pop.hidden = true;
-      pop.setAttribute('role', 'dialog');
       pop.setAttribute('aria-label', '选择日期');
+      pop.setAttribute('popover', 'manual');
       pop.innerHTML =
         '<div class="date-pop-head">' +
           '<button type="button" class="date-nav" data-nav="-1" aria-label="上一个月">' + DATE_ICON_PREV + '</button>' +
@@ -230,7 +246,7 @@
       closeCategoryPop(false);
       closeTimePop(false);
       buildDatePop();
-      if (datePicker.isOpen && datePicker.input !== input) closeDatePicker(false);
+      if (isOpenState(datePicker.pop) && datePicker.input !== input) closeDatePicker(false);
       cancelOverlay(datePicker.pop);
 
       var value = input.value;
@@ -244,7 +260,7 @@
 
       input.setAttribute('aria-expanded', 'true');
       if (datePicker.wrap) datePicker.wrap.classList.add('is-open');
-      datePicker.pop.hidden = false;
+      setOpenState(datePicker.pop, true);
       renderDatePop();
       positionDatePop();
       focusDateCell(datePicker.focusIso);
@@ -257,7 +273,7 @@
       var wrap = datePicker.wrap;
       dismissOverlay(datePicker.pop);
       datePicker.isOpen = false;
-      datePicker.pop.hidden = true;
+      setOpenState(datePicker.pop, false);
       datePicker.input = null;
       datePicker.wrap = null;
 
@@ -413,14 +429,15 @@
     };
 
     function syncCategoryDisplay() {
-      if (!elements.mCategory || !elements.mCategoryTrigger) return;
-      var option = elements.mCategory.options[elements.mCategory.selectedIndex];
-      var name = option ? option.text : '选择分类';
-      var category = categoryMap[elements.mCategory.value];
-
-      if (elements.mCategoryValue) elements.mCategoryValue.textContent = name;
-      if (elements.mCategoryDot) {
-        elements.mCategoryDot.style.backgroundColor = category ? category.color : 'var(--muted)';
+      if (!elements.mCategory) return;
+      if (elements.mCategoryTrigger) {
+        var option = elements.mCategory.options[elements.mCategory.selectedIndex];
+        var name = option ? option.text : '选择分类';
+        var category = categoryMap[elements.mCategory.value];
+        if (elements.mCategoryValue) elements.mCategoryValue.textContent = name;
+        if (elements.mCategoryDot) {
+          elements.mCategoryDot.style.backgroundColor = category ? category.color : 'var(--muted)';
+        }
       }
     }
 
@@ -431,8 +448,8 @@
       pop.className = 'select-pop';
       pop.id = 'categoryPop';
       pop.hidden = true;
-      pop.setAttribute('role', 'listbox');
       pop.setAttribute('aria-label', '选择分类');
+      pop.setAttribute('popover', 'manual');
       pop.innerHTML = categories.map(function (category) {
         return '<button type="button" class="select-option" role="option" data-cat="' + category.id + '"' +
           ' aria-selected="false" tabindex="-1">' +
@@ -527,7 +544,7 @@
       categoryPicker.isOpen = true;
 
       elements.mCategoryTrigger.setAttribute('aria-expanded', 'true');
-      categoryPicker.pop.hidden = false;
+      setOpenState(categoryPicker.pop, true);
       renderCategoryOptions();
       positionCategoryPop();
       focusCategoryOption(elements.mCategory.value);
@@ -539,7 +556,7 @@
       var trigger = categoryPicker.trigger;
       dismissOverlay(categoryPicker.pop);
       categoryPicker.isOpen = false;
-      categoryPicker.pop.hidden = true;
+      setOpenState(categoryPicker.pop, false);
       categoryPicker.trigger = null;
       categoryPicker.wrap = null;
 
@@ -627,25 +644,26 @@
     }
 
     function initCategoryPicker() {
+      if (elements.mCategory && !elements.mCategoryTrigger) return;
       buildCategoryPop();
       syncCategoryDisplay();
       if (!elements.mCategoryTrigger) return;
 
       elements.mCategoryTrigger.addEventListener('click', function () {
-        if (categoryPicker.isOpen) closeCategoryPop(true);
+      if (isOpenState(categoryPicker.pop)) closeCategoryPop(true);
         else openCategoryPop();
       });
 
       elements.mCategoryTrigger.addEventListener('keydown', function (event) {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          if (categoryPicker.isOpen) closeCategoryPop(true);
+          if (isOpenState(categoryPicker.pop)) closeCategoryPop(true);
           else openCategoryPop();
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          if (categoryPicker.isOpen) moveCategoryFocus(event.key === 'ArrowDown' ? 1 : -1);
+          if (isOpenState(categoryPicker.pop)) moveCategoryFocus(event.key === 'ArrowDown' ? 1 : -1);
           else openCategoryPop();
-        } else if (event.key === 'Escape' && categoryPicker.isOpen) {
+        } else if (event.key === 'Escape' && isOpenState(categoryPicker.pop)) {
           event.preventDefault();
           event.stopPropagation();
           closeCategoryPop(true);
@@ -653,7 +671,7 @@
       });
 
       doc.addEventListener('pointerdown', function (event) {
-        if (!categoryPicker.isOpen) return;
+        if (!isOpenState(categoryPicker.pop)) return;
         if (categoryPicker.pop.contains(event.target)) return;
         if (categoryPicker.trigger === event.target) return;
         if (categoryPicker.wrap && categoryPicker.wrap.contains(event.target)) return;
@@ -661,7 +679,7 @@
       });
 
       doc.addEventListener('focusin', function (event) {
-        if (!categoryPicker.isOpen) return;
+        if (!isOpenState(categoryPicker.pop)) return;
         if (categoryPicker.pop.contains(event.target)) return;
         if (categoryPicker.trigger === event.target) return;
         if (categoryPicker.wrap && categoryPicker.wrap.contains(event.target)) return;
@@ -669,12 +687,12 @@
       });
 
       win.addEventListener('scroll', function (event) {
-        if (!categoryPicker.isOpen) return;
+        if (!isOpenState(categoryPicker.pop)) return;
         if (categoryPicker.pop.contains(event.target)) return;
         closeCategoryPop(false);
       }, true);
       win.addEventListener('resize', function () {
-        if (categoryPicker.isOpen) closeCategoryPop(false);
+        if (isOpenState(categoryPicker.pop)) closeCategoryPop(false);
       });
     }
 
@@ -704,8 +722,8 @@
       pop.className = 'time-pop';
       pop.id = 'timePop';
       pop.hidden = true;
-      pop.setAttribute('role', 'dialog');
       pop.setAttribute('aria-label', '选择时间');
+      pop.setAttribute('popover', 'manual');
       pop.innerHTML =
         '<div class="time-pop-head">' +
           '<span class="time-pop-title">选择时间</span>' +
@@ -827,7 +845,7 @@
 
       input.setAttribute('aria-expanded', 'true');
       if (timePicker.wrap) timePicker.wrap.classList.add('is-open');
-      timePicker.pop.hidden = false;
+      setOpenState(timePicker.pop, true);
       renderTimeSelection();
       positionTimePop();
       focusTimeCell('hour', parts.hour);
@@ -841,7 +859,7 @@
       var wrap = timePicker.wrap;
       dismissOverlay(timePicker.pop);
       timePicker.isOpen = false;
-      timePicker.pop.hidden = true;
+      setOpenState(timePicker.pop, false);
       timePicker.input = null;
       timePicker.wrap = null;
 
@@ -1008,7 +1026,7 @@
       });
     }
 
-    return {
+    var moduleApi = {
       initDatePicker: initDatePicker,
       initCategoryPicker: initCategoryPicker,
       initTimePicker: initTimePicker,
@@ -1028,6 +1046,8 @@
       isCategoryOpen: function () { return categoryPicker.isOpen; },
       isTimeOpen: function () { return timePicker.isOpen; }
     };
+    if (layer && typeof layer.bind === 'function') layer.bind(moduleApi);
+    return moduleApi;
   }
 
   return {

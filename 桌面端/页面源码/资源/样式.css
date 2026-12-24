@@ -106,6 +106,12 @@
   --r-lg: 22px;
   --r-xl: 28px;
   --r-pill: 999px;
+  --r-inset-sm: max(8px, calc(var(--r-sm) - 4px));
+  --r-inset-md: max(10px, calc(var(--r-md) - 6px));
+  --r-inset-lg: max(12px, calc(var(--r-lg) - 8px));
+
+  /* 数字使用表格数字宽度，避免刷新、滚动和计数变化时左右跳动。 */
+  --numeric-features: "tnum" 1, "lnum" 1;
 
   /* ---- 字号：6 档 + 1 个流体展示数字 ---- */
   --fs-2xs: 11px;
@@ -335,6 +341,13 @@ html.fx-enabled .plans-card {
       0 32px 70px -36px color-mix(in srgb, var(--brand) 30%, transparent),
       var(--glass-shadow);
   }
+  html.fx-enabled .entry-card:hover,
+  html.fx-enabled .records:hover,
+  html.fx-enabled .data-card:hover {
+    box-shadow:
+      0 34px 76px -40px color-mix(in srgb, var(--brand) 24%, transparent),
+      var(--glass-shadow-lg);
+  }
 }
 
 html.fx-enabled,
@@ -494,7 +507,7 @@ html.fx-enabled .confirm-btn:active {
   max-height: calc(100dvh - 32px);
   margin: 0;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: fx-modal-out .16s var(--ease) both;
@@ -515,7 +528,7 @@ html.fx-enabled .confirm-btn:active {
   width: min(340px, calc(100vw - 36px));
   max-width: 340px;
   border-radius: var(--r-xl);
-  border-bottom: 1px solid var(--glass-edge);
+  border-bottom: 0;
   padding-bottom: 0;
   animation-name: fx-alert-out;
 }
@@ -999,6 +1012,7 @@ html.is-dark.fx-enabled .tabbar .tab-thumb {
   to { opacity: 1; transform: none; }
 }
 html.fx-enabled .record-list.is-staggering .row,
+html.fx-enabled .record-list.is-staggering .day-group .row,
 html.fx-enabled .plan-list.is-staggering .plan-item,
 html.fx-enabled .progress-chain.is-staggering .progress-item {
   animation: fx-stagger-in .46s var(--ease) both;
@@ -1149,9 +1163,29 @@ img { display: block; max-width: 100%; }
   border-radius: var(--r-xs);
 }
 
-/* 数字统一等宽，避免跳动 */
+/* 数字统一使用等宽数字特性；不改变中文字体和页面整体排版。 */
 .num, .hero-amount, .stats-total strong, .row-amt, .checkin-streak strong,
-.ck-sum b, .checkin-stats b { font-variant-numeric: tabular-nums; }
+.ck-sum b, .checkin-stats b, .hd-value, .hero-metrics dd, .day-head .d-total,
+.legend .l-val, .bar span, .time-pop-preview, .date-cell, .time-cell,
+.month-current, .donut-center-1, .update-meta strong, .update-progress span,
+.progress-node, .plan-group-count, .settings-volume-value,
+.sound-volume-value, .amount-eq, .plan-progress-summary, .progress-summary-count,
+.stats-sub, .stats-count, .entryAmount, #entryAmount, #mAmount {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--numeric-features);
+}
+
+/* 短标题平衡换行，说明文字优先避免末行孤字。 */
+.plans-title, .plan-progress-title, .card-head h2, .plan-group-head h2,
+.modal-head h2, .settings-head-copy h2, .settings-section-head h3,
+.confirm-title, .plan-empty strong, .empty strong {
+  text-wrap: balance;
+}
+.plans-sub, .card-sub, .import-note, .share-intro, .share-hint,
+.settings-hint, .data-note, .update-privacy, .close-confirm-copy,
+.confirm-message {
+  text-wrap: pretty;
+}
 
 .wrap {
   width: 100%;
@@ -1385,7 +1419,7 @@ html.is-mobile-app .topbar {
   max-width: calc(100vw - 24px);
   padding: 14px;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
@@ -1492,10 +1526,11 @@ html.is-mobile-app .topbar {
 }
 .settings-section {
   padding: 12px 14px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border: 0;
+  border-radius: var(--r-inset-md);
   background: var(--glass-soft);
-  box-shadow: inset 0 1px 0 var(--glass-sheen);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 72%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .settings-section + .settings-section { margin-top: 10px; }
 .settings-section-head {
@@ -1668,7 +1703,7 @@ html.is-mobile-app .topbar {
   margin: var(--sp-4) 0;
   padding: 22px 28px 20px 30px;
   background: var(--glass-panel-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-xl);
   backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(var(--glass-sat));
@@ -1768,13 +1803,16 @@ html.is-mobile-app .topbar {
 .card {
   position: relative;
   background: var(--glass-panel-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen);
   padding: 18px 20px;
   min-width: 0;         /* 作为 flex 子项时能被压缩，内部滚动条才不会把页面撑宽 */
+}
+html.fx-enabled .card {
+  transition: box-shadow .28s var(--ease), border-color var(--dur) var(--ease);
 }
 /* 主任务卡略"抬"一点，和次要卡片分层 */
 .entry-card { box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen); }
@@ -1815,6 +1853,7 @@ html.is-mobile-app .topbar {
   color: var(--muted);
   font-size: var(--fs-sm);
   line-height: 1.7;
+  text-wrap: pretty;
 }
 .plans-summary {
   display: flex;
@@ -1824,9 +1863,11 @@ html.is-mobile-app .topbar {
 .plans-summary > div {
   min-width: 92px;
   padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border: 0;
+  border-radius: var(--r-inset-lg);
   background: var(--glass-control-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 78%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   text-align: center;
 }
 .plans-summary dt { color: var(--muted); font-size: var(--fs-2xs); }
@@ -1887,9 +1928,11 @@ html.is-mobile-app .topbar {
 .plan-group {
   min-width: 0;
   padding: 14px 16px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--glass-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glass-edge) 36%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .plan-group-head {
   display: flex;
@@ -1923,18 +1966,19 @@ html.is-mobile-app .topbar {
   gap: 6px;
   min-height: 52px;
   padding: 9px 8px 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border: 0;
+  border-radius: var(--r-inset-sm);
   background: var(--glass-control-bg);
-  box-shadow: inset 0 1px 0 var(--glass-sheen);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 68%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease),
     box-shadow var(--dur) var(--ease);
 }
 .plan-item:hover,
 .plan-item:focus-within {
-  border-color: color-mix(in srgb, var(--brand) 26%, var(--line));
   background: var(--glass-soft);
-  box-shadow: 0 8px 20px -18px color-mix(in srgb, var(--brand) 45%, transparent),
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, var(--line)),
+    0 8px 20px -18px color-mix(in srgb, var(--brand) 45%, transparent),
     inset 0 1px 0 var(--glass-sheen);
 }
 .plan-check {
@@ -1984,6 +2028,7 @@ html.is-mobile-app .topbar {
   font-size: var(--fs-base);
   line-height: 1.55;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
   word-break: break-word;
 }
 .plan-progress-link {
@@ -2270,6 +2315,7 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   letter-spacing: -.02em;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .plan-progress-title:focus { outline: none; }
 .plan-progress-card { padding-bottom: 18px; }
@@ -2375,18 +2421,21 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   gap: var(--sp-1) var(--sp-2);
   min-width: 0;
   padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
-  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  border-radius: var(--r-md);
+  border: 0;
+  border-radius: var(--r-inset-md);
   background: color-mix(in srgb, var(--panel) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 72%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
     box-shadow var(--dur) var(--ease);
 }
 .progress-item.is-latest .progress-card {
-  border-color: color-mix(in srgb, var(--brand) 28%, var(--line));
   background: linear-gradient(135deg,
     color-mix(in srgb, var(--brand-soft) 58%, transparent),
     color-mix(in srgb, var(--panel) 32%, transparent));
-  box-shadow: 0 14px 30px -26px color-mix(in srgb, var(--brand) 46%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 28%, var(--line)),
+    inset 0 1px 0 var(--glass-sheen),
+    0 14px 30px -26px color-mix(in srgb, var(--brand) 46%, transparent);
 }
 .progress-card-meta {
   grid-column: 1;
@@ -2402,6 +2451,8 @@ html.fx-enabled .progress-item.is-latest .progress-node {
   font-size: var(--fs-2xs);
   font-weight: 600;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--numeric-features);
 }
 .progress-item.is-latest .progress-step-label { color: var(--brand-ink); }
 .progress-latest-badge {
@@ -2692,9 +2743,11 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
   display: flex;
   flex-direction: column;
   gap: 0;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 78%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   overflow: hidden;
 }
 .entry-row .field, .entry-row .field.grow {
@@ -2959,9 +3012,11 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
   padding: 2px 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--panel) 34%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 76%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .row {
   display: grid;
@@ -2969,7 +3024,7 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
   align-items: center;
   gap: 12px;
   padding: 10px 10px 10px 14px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-inset-md);
   cursor: pointer;
   border: 1px solid transparent;
   position: relative;
@@ -3261,9 +3316,11 @@ html.fx-enabled .row:hover .row-dot {
   gap: 8px;
   margin: 12px 0 4px;
   padding: 12px 10px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--glass-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 76%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
 }
 .ck-sum div { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .ck-sum b { font-size: var(--fs-lg); font-weight: 600; }
@@ -3291,18 +3348,44 @@ html.fx-enabled .row:hover .row-dot {
   display: grid;
   place-items: center;
   padding: 16px;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
   background: rgba(10, 10, 18, .42);
   backdrop-filter: blur(8px) saturate(1.2);
   -webkit-backdrop-filter: blur(8px) saturate(1.2);
   overflow: auto;
+  color: var(--text);
 }
 .modal[hidden] { display: none; }
+.modal[open] { display: grid; }
+.modal::backdrop { background: transparent; }
+.theme-pop[popover],
+.settings-pop[popover],
+.date-pop[popover],
+.time-pop[popover],
+.select-pop[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: auto;
+}
+.theme-pop[popover]:not(:popover-open),
+.settings-pop[popover]:not(:popover-open),
+.date-pop[popover]:not(:popover-open),
+.time-pop[popover]:not(:popover-open),
+.select-pop[popover]:not(:popover-open) {
+  display: none;
+}
 .modal-card {
   width: 100%;
   max-width: 520px;
   background: var(--glass-pop-bg);
   border-radius: var(--r-lg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
@@ -3659,9 +3742,11 @@ html.fx-enabled .row:hover .row-dot {
   display: grid;
   grid-template-columns: 1fr;
   gap: 0;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-md);
   background: var(--fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 78%, transparent),
+    inset 0 1px 0 var(--glass-sheen);
   overflow: hidden;
 }
 .form-grid .field {
@@ -3788,7 +3873,7 @@ html.is-dark .field select { color-scheme: dark; }
   padding: 5px;
   overflow-y: auto;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-md);
   backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(var(--glass-sat));
@@ -3849,6 +3934,76 @@ html.is-dark .field select { color-scheme: dark; }
 }
 .select-option[aria-selected="true"] .select-check { opacity: 1; }
 
+.select-native-custom {
+  appearance: base-select;
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--glass-control-bg);
+  color: var(--text);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--glass-sheen);
+}
+.select-native-custom::picker(select) {
+  appearance: base-select;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-md);
+  background: var(--glass-pop-bg);
+  color: var(--text);
+  box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
+}
+.select-native-custom button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.select-native-custom button:focus-visible,
+.select-native-custom:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: inset 0 1px 0 var(--glass-sheen), 0 0 0 3px var(--brand-soft);
+}
+.select-native-custom selectedcontent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.select-native-custom option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  padding: 0 9px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.select-native-custom option:checked {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+.select-native-custom option::checkmark { display: none; }
+.select-native-custom::picker-icon { color: var(--muted); }
+.select-option-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  flex: 0 0 auto;
+}
+
 /* ---------- 日期选择器 ----------
    原生日期弹层由浏览器绘制，会固定成灰白/深灰，和玻璃主题脱节。
    这里在输入框上盖一层透明触发按钮，点开后面这套自绘玻璃日历。
@@ -3900,12 +4055,24 @@ html.is-dark .field select { color-scheme: dark; }
   padding: 12px;
   overflow-y: auto;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: datePopIn .16s var(--ease);
+}
+.date-pop[popover][hidden],
+.time-pop[popover][hidden],
+.theme-pop[popover][hidden],
+.settings-pop[popover][hidden] {
+  display: none;
+}
+.theme-pop[popover]:not(:popover-open),
+.settings-pop[popover]:not(:popover-open),
+.date-pop[popover]:not(:popover-open),
+.time-pop[popover]:not(:popover-open) {
+  display: none;
 }
 @keyframes datePopIn {
   from { opacity: 0; transform: translateY(-5px) scale(.985); }
@@ -4054,7 +4221,7 @@ html.is-dark .field select { color-scheme: dark; }
   padding: 12px;
   overflow: hidden;
   background: var(--glass-pop-bg);
-  border: 1px solid var(--glass-edge);
+  border: 0;
   border-radius: var(--r-lg);
   backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
@@ -4459,7 +4626,7 @@ html.is-dark .field select { color-scheme: dark; }
     max-width: 340px;
     max-height: calc(100dvh - 48px);
     border-radius: var(--r-xl);
-    border-bottom: 1px solid var(--glass-edge);
+    border-bottom: 0;
     padding-bottom: 0;
     animation: alertIn .24s var(--ease);
   }

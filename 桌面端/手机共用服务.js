@@ -9,6 +9,12 @@ var network = require('./手机共用网络.js');
 var settingsModule = require('./手机共用设置.js');
 var pairingModule = require('./手机共用配对.js');
 
+var BOOK_WAIT_DEFAULT_MS = 6000;
+var BOOK_WAIT_MIN_MS = 500;
+var BOOK_WAIT_MAX_MS = 8000;
+var BOOK_WAIT_MAX_WAITERS = 16;
+var BOOK_WAIT_TICK_MS = 400;
+
 function createShareService(options) {
   options = options || {};
   var store = options.store;
@@ -34,6 +40,98 @@ function createShareService(options) {
   var startingGeneration = 0;
   var serverGeneration = 0;
   var bookChangedHandler = null;
+  var bookWaiters = new Set();
+  var bookWaitTick = null;
+
+  function bookPayload(snapshot) {
+    return {
+      exists: true,
+      revision: snapshot.revision,
+      updatedAt: snapshot.updatedAt,
+      book: snapshot.book,
+      deletedEntries: snapshot.deletedEntries || [],
+      deletedPlans: snapshot.deletedPlans || []
+    };
+  }
+
+  function requireBookSnapshot() {
+    var snapshot = store.read();
+    if (!snapshot.exists) throw HTTP.createHttpError(503, 'BOOK_MISSING', '电脑上还没有可共用的账本');
+    return snapshot;
+  }
+
+  function stopBookWaitTick() {
+    if (!bookWaitTick) return;
+    clearInterval(bookWaitTick);
+    bookWaitTick = null;
+  }
+
+  function releaseWaiter(waiter) {
+    if (!waiter || waiter.settled) return;
+    waiter.settled = true;
+    bookWaiters.delete(waiter);
+    if (waiter.timer) clearTimeout(waiter.timer);
+    waiter.timer = null;
+    if (!bookWaiters.size) stopBookWaitTick();
+  }
+
+  function settleWaiter(waiter, payload) {
+    var response = waiter.response;
+    releaseWaiter(waiter);
+    if (response.writableEnded || response.destroyed) return;
+    if (payload) HTTP.responseJson(response, 200, payload);
+    else HTTP.responseEmpty(response, 204);
+  }
+
+  // 等待者只在存在时启用一个探测定时器；电脑端保存、手机端写入和外部替换账本文件都会走到这里。
+  function flushBookWaiters() {
+    if (!bookWaiters.size) {
+      stopBookWaitTick();
+      return;
+    }
+    var snapshot;
+    try {
+      snapshot = store.read();
+    } catch (error) {
+      return;
+    }
+    if (!snapshot.exists) return;
+    var revision = Number(snapshot.revision) || 0;
+    Array.from(bookWaiters).forEach(function (waiter) {
+      if (waiter.since !== revision) settleWaiter(waiter, bookPayload(snapshot));
+    });
+  }
+
+  function startBookWaitTick() {
+    if (bookWaitTick) return;
+    bookWaitTick = setInterval(flushBookWaiters, BOOK_WAIT_TICK_MS);
+    if (typeof bookWaitTick.unref === 'function') bookWaitTick.unref();
+  }
+
+  function registerBookWaiter(since, waitMs, request, response) {
+    if (bookWaiters.size >= BOOK_WAIT_MAX_WAITERS) {
+      HTTP.responseEmpty(response, 204);
+      return;
+    }
+    var waiter = { since: since, response: response, settled: false, timer: null };
+    waiter.timer = setTimeout(function () {
+      settleWaiter(waiter, null);
+    }, waitMs);
+    if (typeof waiter.timer.unref === 'function') waiter.timer.unref();
+    bookWaiters.add(waiter);
+    request.on('close', function () {
+      releaseWaiter(waiter);
+    });
+    startBookWaitTick();
+  }
+
+  function releaseBookWaiters() {
+    Array.from(bookWaiters).forEach(function (waiter) {
+      settleWaiter(waiter, null);
+    });
+    bookWaiters = new Set();
+    stopBookWaitTick();
+  }
 
   function saveSettings() {
     settingsModule.writeSettings(settingsPath, settings);
@@ -110,21 +208,30 @@ function createShareService(options) {
 
     if (request.method === 'GET' && pathname === '/api/book') {
       pairing.requireAuthentication(request.headers.authorization);
-      var snapshot = store.read();
-      if (!snapshot.exists) throw HTTP.createHttpError(503, 'BOOK_MISSING', '电脑上还没有可共用的账本');
+      var snapshot = requireBookSnapshot();
       var since = Number(requestUrl.searchParams.get('since'));
       if (isFinite(since) && since > 0 && since === snapshot.revision) {
         HTTP.responseEmpty(response, 204);
         return;
       }
-      HTTP.responseJson(response, 200, {
-        exists: true,
-        revision: snapshot.revision,
-        updatedAt: snapshot.updatedAt,
-        book: snapshot.book,
-        deletedEntries: snapshot.deletedEntries || [],
-        deletedPlans: snapshot.deletedPlans || []
-      });
+      HTTP.responseJson(response, 200, bookPayload(snapshot));
+      return;
+    }
+
+    // 长轮询：手机端挂起一次请求，账本一变就返回，超时回 204 让手机端重新挂起。
+    if (request.method === 'GET' && pathname === '/api/book/wait') {
+      pairing.requireAuthentication(request.headers.authorization);
+      var waitSnapshot = requireBookSnapshot();
+      var waitSince = Number(requestUrl.searchParams.get('since'));
+      if (!isFinite(waitSince) || waitSince !== waitSnapshot.revision) {
+        HTTP.responseJson(response, 200, bookPayload(waitSnapshot));
+        return;
+      }
+      var waitRaw = Number(requestUrl.searchParams.get('wait'));
+      var waitMs = isFinite(waitRaw) ? Math.round(waitRaw) : BOOK_WAIT_DEFAULT_MS;
+      if (waitMs < BOOK_WAIT_MIN_MS) waitMs = BOOK_WAIT_MIN_MS;
+      if (waitMs > BOOK_WAIT_MAX_MS) waitMs = BOOK_WAIT_MAX_MS;
+      registerBookWaiter(waitSince, waitMs, request, response);
       return;
     }
 
@@ -139,6 +246,7 @@ function createShareService(options) {
       if (result.changed && typeof bookChangedHandler === 'function') {
         bookChangedHandler(result);
       }
+      if (result.changed) flushBookWaiters();
       HTTP.responseJson(response, 200, result);
       return;
     }
@@ -152,6 +260,7 @@ function createShareService(options) {
       if (cleared.changed && typeof bookChangedHandler === 'function') {
         bookChangedHandler(cleared);
       }
+      if (cleared.changed) flushBookWaiters();
       HTTP.responseJson(response, 200, cleared);
       return;
     }
@@ -174,7 +283,8 @@ function createShareService(options) {
       candidate.requestTimeout = 30000;
       candidate.headersTimeout = 15000;
       candidate.keepAliveTimeout = 5000;
-      candidate.maxRequestsPerSocket = 100;
+      // 长轮询会复用同一条连接，放宽单连接请求数以免频繁重建。
+      candidate.maxRequestsPerSocket = 1000;
       candidate.on('error', function (error) {
         candidate.removeAllListeners();
         if (generation === serverGeneration) {
@@ -227,6 +337,7 @@ function createShareService(options) {
   async function stopServer() {
     serverGeneration++;
     pairing.reset();
+    releaseBookWaiters();
     if (!server) return;
     var target = server;
     server = null;

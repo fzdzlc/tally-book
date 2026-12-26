@@ -46,6 +46,7 @@ source = source.replace(/\}\)\(\);\s*$/, [
   '    takeGroupsWithinRows: takeGroupsWithinRows,',
   '    normalizeLocalEntries: normalizeLocalEntries,',
   '    clearRemoteCache: clearRemoteCache,',
+  '    parseComputerShareInput: parseComputerShareInput,',
   '    loadClosePreference: loadClosePreference,',
   '    saveClosePreference: saveClosePreference,',
   '    loadSoundPreference: loadSoundPreference,',
@@ -592,6 +593,41 @@ test('断开电脑且本机无旧账本时清空远程内存数据', function ()
   app.api.loadLocalBook();
   assert.strictEqual(app.api.state.entries.length, 0);
   assert.strictEqual(app.api.isLocked(), false);
+});
+
+test('连接串能拆出电脑地址与配对码，非法地址不通过', function () {
+  var app = boot();
+  var tagged = app.api.parseComputerShareInput('http://192.168.1.23:47831#123456');
+  assert.strictEqual(tagged.address, 'http://192.168.1.23:47831');
+  assert.strictEqual(tagged.code, '123456');
+
+  var queryCode = app.api.parseComputerShareInput('http://192.168.137.1:47831?code=654321');
+  assert.strictEqual(queryCode.address, 'http://192.168.137.1:47831');
+  assert.strictEqual(queryCode.code, '654321');
+
+  var spaced = app.api.parseComputerShareInput('192.168.1.5:47831 123456');
+  assert.strictEqual(spaced.address, 'http://192.168.1.5:47831');
+  assert.strictEqual(spaced.code, '123456');
+
+  var reversed = app.api.parseComputerShareInput('123456 192.168.1.5:47831');
+  assert.strictEqual(reversed.address, 'http://192.168.1.5:47831');
+  assert.strictEqual(reversed.code, '123456');
+
+  var addressOnly = app.api.parseComputerShareInput('http://192.168.1.5:47831');
+  assert.strictEqual(addressOnly.address, 'http://192.168.1.5:47831');
+  assert.strictEqual(addressOnly.code, '');
+
+  var codeOnly = app.api.parseComputerShareInput('123456');
+  assert.strictEqual(codeOnly.address, '');
+  assert.strictEqual(codeOnly.code, '123456');
+
+  var publicAddress = app.api.parseComputerShareInput('http://8.8.8.8:47831#123456');
+  assert.strictEqual(publicAddress.address, '', '公网地址必须拒绝');
+  assert.strictEqual(publicAddress.code, '123456');
+
+  var garbage = app.api.parseComputerShareInput('不是连接串');
+  assert.strictEqual(garbage.address, '');
+  assert.strictEqual(garbage.code, '');
 });
 
 test('导入未知与原型键分类统一归入其他', function () {

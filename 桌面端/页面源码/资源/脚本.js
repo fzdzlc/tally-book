@@ -344,6 +344,7 @@
   var mobileAddressEditing = false;
   var mobileAddressDraft = '';
   var desktopShareRefreshing = false;
+  var shareInvite = '';
 
   var bookSession = sessionApi.createBookSession({
     getBook: function () {
@@ -538,8 +539,8 @@
     remoteCacheStore.clear();
   }
 
-  function remoteRequest(pathname, method, body, overrideConfig) {
-    return remoteTransport.request(overrideConfig || bookSession.remoteConfig, pathname, method, body);
+  function remoteRequest(pathname, method, body, overrideConfig, options) {
+    return remoteTransport.request(overrideConfig || bookSession.remoteConfig, pathname, method, body, options);
   }
 
   function updateRemoteConnection(online, message) {
@@ -3973,20 +3974,78 @@
     };
   }
 
+  // 电脑端「复制连接串」给出的是 地址#配对码；也接受 ?code=、空格分隔和单独一项。
+  function parseComputerShareInput(raw) {
+    var result = { url: null, address: '', code: '' };
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text) return result;
+    var addressText = text;
+    var code = '';
+    var tagged = text.match(/^(.*?)[#?&]code=(\d{6})$/i) || text.match(/^(.*?)#(\d{6})$/);
+    if (tagged) {
+      addressText = String(tagged[1] || '').trim();
+      code = tagged[2];
+    } else {
+      var parts = text.split(/[\s,，、]+/).filter(function (part) { return !!part; });
+      if (parts.length > 1) {
+        var codes = parts.filter(function (part) { return /^\d{6}$/.test(part); });
+        var rest = parts.filter(function (part) { return !/^\d{6}$/.test(part); });
+        if (codes.length === 1 && rest.length) {
+          code = codes[0];
+          addressText = rest.join('');
+        }
+      } else if (/^\d{6}$/.test(text)) {
+        addressText = '';
+        code = text;
+      }
+    }
+    var normalized = normalizeComputerAddress(addressText);
+    if (normalized) {
+      result.url = normalized.url;
+      result.address = normalized.url;
+    }
+    result.code = code;
+    return result;
+  }
+
   var SYNC_POLL_MIN = 2000;
   var SYNC_POLL_MAX = 15000;
+  var SYNC_WAIT_MS = 6000;
+  var SYNC_WAIT_READ_TIMEOUT = 12000;
+  var remoteWaitSupported = true;
+  var syncVisibilityBound = false;
 
   function scheduleRemotePoll(delay) {
     if (syncPollTimer) clearTimeout(syncPollTimer);
     syncPollTimer = setTimeout(function () {
       syncPollTimer = null;
-      pollRemoteBook().then(function (changed) {
+      if (typeof document !== 'undefined' && document.hidden) {
+        // 后台不挂长轮询，但保留一个慢速自检，避免漏掉 visibilitychange 后彻底停摆。
+        scheduleRemotePoll(SYNC_POLL_MAX);
+        return;
+      }
+      var startedAt = Date.now();
+      pollRemoteBook().then(function (outcome) {
         if (bookSession.mode !== 'remote' || !bookSession.remoteConfig) return;
-        // 有变化立即回到 2 秒；连续空闲则逐步退避，最多 15 秒一次。
-        syncPollDelay = changed
-          ? SYNC_POLL_MIN
-          : Math.min(SYNC_POLL_MAX, Math.max(SYNC_POLL_MIN, Math.round(syncPollDelay * 1.5)));
-        scheduleRemotePoll(syncPollDelay);
+        if (outcome === 'changed' || outcome === 'wait') {
+          // 长轮询刚返回（有新账本或到点无变化），立刻重新挂起；若对方没有真的挂起就至少等一个最小间隔，避免自旋。
+          var nextDelay = remoteWaitSupported && Date.now() - startedAt >= 300 ? 0 : SYNC_POLL_MIN;
+          syncPollDelay = SYNC_POLL_MIN;
+          scheduleRemotePoll(nextDelay);
+          return;
+        }
+        if (outcome === 'idle' && !remoteWaitSupported) {
+          // 电脑端还是旧版本：保持原有的 2 秒起、15 秒上限退避。
+          syncPollDelay = Math.min(
+            SYNC_POLL_MAX,
+            Math.max(SYNC_POLL_MIN, Math.round(syncPollDelay * 1.5))
+          );
+          scheduleRemotePoll(syncPollDelay);
+          return;
+        }
+        // idle / skip / error 都至少等一个最小间隔，避免自旋。
+        syncPollDelay = SYNC_POLL_MIN;
+        scheduleRemotePoll(outcome === 'error' ? Math.min(SYNC_POLL_MAX, SYNC_POLL_MIN * 2) : SYNC_POLL_MIN);
       }, function () {
         if (bookSession.mode === 'remote' && bookSession.remoteConfig) scheduleRemotePoll(SYNC_POLL_MAX);
       });
@@ -3996,8 +4055,11 @@
   function startRemotePolling() {
     stopRemotePolling();
     if (bookSession.mode !== 'remote' || !bookSession.remoteConfig) return;
+    bindRemoteVisibility();
+    // 重新连接、切回前台时给长轮询一次机会；电脑端若仍是旧版本，下一轮就会自动回落。
+    remoteWaitSupported = true;
     syncPollDelay = SYNC_POLL_MIN;
-    scheduleRemotePoll(syncPollDelay);
+    scheduleRemotePoll(0);
   }
 
   function stopRemotePolling() {
@@ -4005,42 +4067,71 @@
     syncPollTimer = null;
   }
 
+  // 切后台时停掉挂起的长轮询，回到前台立刻重新挂起，避免系统挂起请求带来误判。
+  function bindRemoteVisibility() {
+    if (syncVisibilityBound) return;
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    syncVisibilityBound = true;
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        stopRemotePolling();
+        return;
+      }
+      if (bookSession.mode === 'remote' && bookSession.remoteConfig) startRemotePolling();
+    });
+  }
+
   async function pollRemoteBook() {
     if (bookSession.mode !== 'remote' || !bookSession.remoteConfig || bookSession.saving || remotePollInFlight ||
-        mobileAddressEditing || pairingBusy) return false;
-    if (typeof document !== 'undefined' && document.hidden) return false;
+        mobileAddressEditing || pairingBusy) return 'skip';
+    if (typeof document !== 'undefined' && document.hidden) return 'skip';
     var session = bookSession.remoteGeneration;
     remotePollInFlight = true;
     try {
-      var response = await remoteRequest('/api/book?since=' + encodeURIComponent(bookSession.revision));
+      var since = encodeURIComponent(bookSession.revision);
+      var pathname = remoteWaitSupported
+        ? '/api/book/wait?since=' + since + '&wait=' + SYNC_WAIT_MS
+        : '/api/book?since=' + since;
+      var response = await remoteRequest(
+        pathname,
+        'GET',
+        undefined,
+        undefined,
+        remoteWaitSupported ? { readTimeoutMs: SYNC_WAIT_READ_TIMEOUT } : undefined
+      );
       if (!bookSession.isRemoteGeneration(session) ||
-          bookSession.mode !== 'remote' || !bookSession.remoteConfig) return false;
-      if (bookSession.saving) return false;
+          bookSession.mode !== 'remote' || !bookSession.remoteConfig) return 'skip';
+      if (response.status === 404 && remoteWaitSupported) {
+        // 电脑端还是旧版本：静默退回普通轮询。
+        remoteWaitSupported = false;
+        return 'idle';
+      }
+      if (bookSession.saving) return 'idle';
       if (response.status === 204) {
         if (!bookSession.remoteOnline) updateRemoteConnection(true);
-        return false;
+        return remoteWaitSupported ? 'wait' : 'idle';
       }
       if (response.status === 200 && response.data && response.data.book) {
-        if (Number(response.data.revision) <= bookSession.revision) return false;
+        if (Number(response.data.revision) <= bookSession.revision) return 'idle';
         applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
         writeRemoteCache(response.data.book, response.data.revision);
         updateRemoteConnection(true);
         renderAll();
-        return true;
+        return 'changed';
       }
       if (response.status === 401) {
         clearRemoteCache();
         updateRemoteConnection(false);
         setSyncStartupMessage('电脑已取消这台手机的配对，请重新连接');
         updateSyncNotes();
-        return false;
+        return 'error';
       }
       throw new Error(response.data && response.data.message
         ? response.data.message
         : '电脑没有返回最新账本');
     } catch (error) {
       updateRemoteConnection(false, '电脑连接中断，请确认电脑开着并已连接同一个 Wi-Fi 或个人热点');
-      return false;
+      return 'error';
     } finally {
       remotePollInFlight = false;
     }
@@ -4175,13 +4266,20 @@
     var recommended = urls.filter(function (item) { return item && item.url === url; })[0] ||
       (urls[0] || { url: url });
     var codeExpired = !state.pairingCodeExpiresAt || Date.now() > state.pairingCodeExpiresAt;
-    var body = '<p class="share-intro">电脑账本是唯一数据。手机首次连接时输入下面两项；之后会自动记住。</p>' +
+    // 连接串 = 推荐地址 + 一次性配对码；手机整段粘贴即可，配对码 5 分钟有效。
+    var inviteText = url && state.pairingCode && !codeExpired ? url + '#' + state.pairingCode : '';
+    shareInvite = inviteText;
+    var body = '<p class="share-intro">电脑账本是唯一数据。手机首次连接时把下面的连接串整段粘贴到「电脑地址」，也可以分别填写地址和配对码。</p>' +
       shareAddressMarkup(recommended) +
       '<div class="share-code-box"><span>6 位配对码</span><b class="share-code">' +
         escapeHTML(state.pairingCode || '——') + '</b><span>' +
         (codeExpired ? '已过期，请换一个' : '5 分钟内有效') + '</span></div>' +
+      (inviteText
+        ? '<div class="share-status is-on share-primary"><span>连接串（发到手机，整段粘贴到「电脑地址」）</span>' +
+          '<code>' + escapeHTML(inviteText) + '</code></div>'
+        : '') +
       '<p class="share-hint">校园网限制一号一设备时：手机开热点，电脑连接该热点，并优先填写上面的推荐地址。</p>' +
-      '<p class="share-hint">手机打开「小账本 → 数据 → 电脑共用」，输入地址和配对码。若连不上，请确认两端在同一个热点，并在 Windows 防火墙中允许小账本。</p>' +
+      '<p class="share-hint">手机打开「小账本 → 数据 → 电脑共用」，粘贴连接串后点「连接电脑」。若连不上，请确认两端在同一个热点，并在 Windows 防火墙中允许小账本。</p>' +
       '<p class="share-hint">只在可信 Wi-Fi 或个人热点使用；局域网 HTTP 不加密，不要在公共网络开启。</p>' +
       '<div class="share-status ' + (state.activeDevices ? 'is-on' : 'is-off') + '">' +
         (state.activeDevices ? state.activeDevices + ' 台手机正在连接' : '暂时没有手机连接') +
@@ -4194,6 +4292,11 @@
         }).join('') + '</div>';
     }
     setShareModalContent('手机共用', body, [
+      {
+        label: '复制连接串',
+        disabled: !inviteText,
+        onClick: copyShareInvite
+      },
       { label: '换配对码', onClick: refreshDesktopPairingCode },
       {
         label: desktopShareRefreshing ? '正在刷新…' : '刷新地址',
@@ -4207,6 +4310,40 @@
       },
       { label: '关闭共用', onClick: disableDesktopShare }
     ]);
+  }
+
+  function copyTextToClipboard(text) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard &&
+        typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', 'readonly');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      if (typeof area.select === 'function') area.select();
+      var copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch (error) {
+        copied = false;
+      }
+      area.remove();
+      if (copied) resolve();
+      else reject(new Error('复制失败'));
+    });
+  }
+
+  function copyShareInvite() {
+    if (!shareInvite) return;
+    copyTextToClipboard(shareInvite).then(function () {
+      toast('已复制连接串，发到手机后粘贴到「电脑地址」');
+    }, function () {
+      toast('复制失败，请手动选中连接串再复制', 'warn');
+    });
   }
 
   function renderMobileShare() {
@@ -4277,13 +4414,13 @@
       return;
     }
 
-    var form = '<p class="share-intro">在电脑端打开「手机共用」，把显示的地址和 6 位配对码填到这里。两台设备必须在同一 Wi-Fi 或个人热点。</p>' +
+    var form = '<p class="share-intro">在电脑端打开「手机共用」，点「复制连接串」，整段粘贴到「电脑地址」；也可以分别填写地址和 6 位配对码。两台设备必须在同一 Wi-Fi 或个人热点。</p>' +
       (syncStartupMessage ? '<p class="share-status is-off">' + escapeHTML(syncStartupMessage) + '</p>' : '') +
       '<div class="share-fields">' +
-        '<label class="share-field"><span>电脑地址</span><input id="shareAddress" inputmode="url" autocomplete="off" placeholder="例如 http://192.168.1.23:47831"></label>' +
+        '<label class="share-field"><span>电脑地址 / 连接串</span><input id="shareAddress" inputmode="url" autocomplete="off" placeholder="例如 http://192.168.1.23:47831#123456"></label>' +
         '<label class="share-field"><span>配对码</span><input id="sharePairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"></label>' +
       '</div>' +
-      '<p class="share-hint">配对成功后会记住这台电脑；热点或网络变化导致地址变了，可在连接卡片中点“更改电脑地址”。</p>';
+      '<p class="share-hint">粘贴连接串后配对码会自动认出，留空也可以；配对成功后会记住这台电脑。热点或网络变化导致地址变了，可在连接卡片中点“更改电脑地址”。</p>';
     form += '<p class="share-hint">只在可信 Wi-Fi 或个人热点使用；局域网 HTTP 不加密，不要在公共网络连接。</p>';
     setShareModalContent('电脑共用', form, [
       {
@@ -4412,10 +4549,14 @@
     }
     var addressInput = $('#shareAddress', el.shareModal);
     var codeInput = $('#sharePairCode', el.shareModal);
-    var normalized = normalizeComputerAddress(addressInput ? addressInput.value : '');
-    var code = String(codeInput ? codeInput.value : '').trim();
+    var rawAddress = String(addressInput ? addressInput.value : '');
+    var parsed = parseComputerShareInput(rawAddress);
+    var normalized = parsed.address ? normalizeComputerAddress(parsed.address) : null;
+    var code = String(codeInput ? codeInput.value : '').trim() || parsed.code;
     if (!normalized) {
-      syncStartupMessage = '请输入电脑上显示的 http:// 私有局域网地址';
+      syncStartupMessage = parsed.code && !rawAddress.trim()
+        ? '请粘贴电脑端复制的连接串，或填写电脑地址'
+        : '请输入电脑上显示的 http:// 私有局域网地址';
       renderMobileShare();
       return;
     }

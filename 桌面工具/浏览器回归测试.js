@@ -1410,6 +1410,7 @@ async function main() {
     var shareMockSource = [
       'window.__shareCalls = [];',
       'window.__shareMode = "ok";',
+      'window.__shareWait = "ok";',
       'window.__shareServerId = "server-hotspot";',
       'window.__shareBook = ' + JSON.stringify(firstRemoteBook) + ';',
       'window.__shareRevision = 3;',
@@ -1432,6 +1433,22 @@ async function main() {
       '        if (window.__shareMode === "401") return Promise.resolve({',
       '          status: 401,',
       '          data: { error: "UNAUTHORIZED", message: "需要先在电脑端配对" }',
+      '        });',
+      '        if (options.url.indexOf("/api/book/wait") >= 0) {',
+      '          if (window.__shareWait === "return404") return Promise.resolve({',
+      '            status: 404,',
+      '            data: { error: "NOT_FOUND", message: "没有这个接口" }',
+      '          });',
+      '          return Promise.resolve({ status: 204, data: {} });',
+      '        }',
+      '        if (options.url.slice(-9) === "/api/pair") return Promise.resolve({',
+      '          status: 200,',
+      '          data: {',
+      '            token: "pasted-token",',
+      '            serverId: window.__shareServerId,',
+      '            serverName: "宿舍电脑",',
+      '            version: "1.9.0"',
+      '          }',
       '        });',
       '        return Promise.resolve({',
       '          status: 200,',
@@ -1570,6 +1587,87 @@ async function main() {
     assert.ok(offlineShare.body.indexOf('个人热点') >= 0);
     assert.ok(offlineShare.body.indexOf('Windows 防火墙') >= 0);
     console.log('✓ 手机更改电脑地址保留令牌且不触发首次合并，失败后原配置不变');
+
+    // 稳定连接改用长轮询；电脑端还是旧版本时自动回落普通轮询
+    await send('Page.bringToFront', {});
+    await delay(120);
+    await evaluate('window.__shareMode = "ok"; window.__shareWait = "ok"; window.__shareCalls = [];');
+    await evaluate('(function () {' +
+      'var cancel = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).filter(function (item) {' +
+        'return item.textContent === "取消";' +
+      '})[0];' +
+      'if (cancel) cancel.click();' +
+    '})()');
+    await clickShareAction('刷新状态');
+    var waitCallSeen = null;
+    for (var waitTry = 0; waitTry < 80; waitTry++) {
+      waitCallSeen = await evaluate('window.__shareCalls.filter(function (call) {' +
+        'return call.url.indexOf("/api/book/wait") >= 0; })' +
+        '.map(function (call) { return { url: call.url, auth: call.headers.Authorization || "" }; })[0] || null');
+      if (waitCallSeen) break;
+      await delay(80);
+    }
+    if (!waitCallSeen) {
+      var waitDiagnostics = await evaluate('(function () {' +
+        'return {' +
+          'visibility: document.visibilityState,' +
+          'note: document.querySelector("#storeNote").textContent,' +
+          'actions: Array.prototype.map.call(document.querySelectorAll("#shareModalActions button"), function (item) { return item.textContent; }),' +
+          'calls: window.__shareCalls.map(function (call) { return call.method + " " + call.url + " " + (call.headers.Authorization || "-"); })' +
+        '};' +
+      '})()');
+      throw new Error('稳定连接未发起长轮询：' + JSON.stringify(waitDiagnostics));
+    }
+    assert.ok(waitCallSeen.url.indexOf('since=') >= 0, '长轮询必须携带 since');
+    assert.strictEqual(waitCallSeen.auth, 'Bearer hotspot-token', '长轮询必须复用设备令牌');
+    await evaluate('window.__shareWait = "return404"; window.__shareCalls = [];');
+    await waitFor('window.__shareCalls.some(function (call) { return call.url.indexOf("/api/book/wait") >= 0; }) && ' +
+      'window.__shareCalls.some(function (call) { return call.url.indexOf("/api/book?since=") >= 0; })', 8000);
+    console.log('✓ 手机稳定连接走 /api/book/wait，电脑端旧版本时回落普通轮询');
+
+    // 连接串：整段粘贴即可配对，配对码自动带出
+    await evaluate('localStorage.removeItem(' + JSON.stringify(shareConfigKey) + ');' +
+      'localStorage.removeItem(' + JSON.stringify(shareCacheKey) + ');' +
+      'window.__shareMode = "ok"; window.__shareWait = "ok";');
+    await navigate();
+    await waitFor('!document.querySelector("#btnShare").hidden');
+    await evaluate('document.querySelector("#btnShare").click()');
+    await waitFor('!!document.querySelector("#shareAddress")');
+    await assertNoOverflow('手机连接串表单');
+    await evaluate('document.querySelector("#shareAddress").value = "http://192.168.43.10:47831#123456";');
+    await clickShareAction('连接电脑');
+    await waitFor('(function () {' +
+      'var raw = localStorage.getItem(' + JSON.stringify(shareConfigKey) + ');' +
+      'if (raw && JSON.parse(raw).token === "pasted-token") return true;' +
+      'return Array.prototype.some.call(document.querySelectorAll("#shareModalActions button"), function (item) {' +
+        'return item.textContent === "暂不合并，直接连接";' +
+      '});' +
+    '})()', 6000);
+    var mergePending = await evaluate('Array.prototype.some.call(document.querySelectorAll("#shareModalActions button"), function (item) {' +
+      'return item.textContent === "暂不合并，直接连接";' +
+    '})');
+    if (mergePending) await clickShareAction('暂不合并，直接连接');
+    await waitFor('(function () {' +
+      'var raw = localStorage.getItem(' + JSON.stringify(shareConfigKey) + ');' +
+      'return !!(raw && JSON.parse(raw).token === "pasted-token");' +
+    '})()', 6000);
+    var pastedShare = await evaluate('(function () {' +
+      'return {' +
+        'config: JSON.parse(localStorage.getItem(' + JSON.stringify(shareConfigKey) + ')),' +
+        'calls: window.__shareCalls' +
+      '};' +
+    '})()');
+    assert.strictEqual(pastedShare.config.url, oldRemoteUrl);
+    assert.strictEqual(pastedShare.config.token, 'pasted-token');
+    var pastedPair = pastedShare.calls.filter(function (call) {
+      return call.url.slice(-9) === '/api/pair';
+    })[0];
+    assert.ok(pastedPair, '连接串配对必须调用 /api/pair');
+    assert.strictEqual(pastedPair.data.code, '123456', '连接串里的配对码必须自动带出');
+    assert.strictEqual(await evaluate('document.querySelector("#shareModal").hidden'), true);
+    console.log('✓ 手机粘贴连接串即可配对，配对码自动识出');
+    // 还原成离线状态，保持后续用例的初始条件
+    await evaluate('window.__shareMode = "network";');
 
     await send('Page.removeScriptToEvaluateOnNewDocument', {
       identifier: shareMockScript.identifier

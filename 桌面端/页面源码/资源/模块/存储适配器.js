@@ -336,8 +336,16 @@
       };
     }
 
-    function request(config, pathname, method, body) {
+    function request(config, pathname, method, body, options) {
       if (!config || !config.url) return Promise.reject(new Error('尚未连接电脑'));
+      var requestOptions = options && typeof options === 'object' ? options : {};
+      var connectTimeoutMs = Number(requestOptions.connectTimeoutMs) > 0
+        ? Number(requestOptions.connectTimeoutMs)
+        : 4000;
+      // 长轮询会刻意让服务端挂起更久，读取超时必须随之放大，否则每次都被本地掐断。
+      var readTimeoutMs = Number(requestOptions.readTimeoutMs) > 0
+        ? Number(requestOptions.readTimeoutMs)
+        : 8000;
       var url = config.url + pathname;
       var headers = { Accept: 'application/json' };
       if (body !== undefined && body !== null) headers['Content-Type'] = 'application/json';
@@ -350,8 +358,8 @@
           headers: headers,
           data: body === undefined ? undefined : body,
           responseType: 'json',
-          connectTimeout: 4000,
-          readTimeout: 8000,
+          connectTimeout: connectTimeoutMs,
+          readTimeout: readTimeoutMs,
           disableRedirects: true
         }).then(parseResponse, function () {
           throw new Error(REMOTE_NETWORK_ERROR);
@@ -359,7 +367,7 @@
       }
       if (!fetchImpl) return Promise.reject(new Error(REMOTE_NETWORK_ERROR));
       var controller = AbortControllerImpl ? new AbortControllerImpl() : null;
-      var timer = controller ? setTimer(function () { controller.abort(); }, 8000) : null;
+      var timer = controller ? setTimer(function () { controller.abort(); }, readTimeoutMs) : null;
       var fetchOptions = {
         method: method || 'GET',
         headers: headers,

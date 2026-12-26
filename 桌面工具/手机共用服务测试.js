@@ -377,6 +377,120 @@ assert.strictEqual(httpError.code, 'BODY_TOO_LARGE');
     assert.ok(clearedBook.deletedEntries.indexOf('desktop-side') >= 0);
     assert.ok(clearedBook.deletedEntries.indexOf('phone-second') >= 0);
 
+    // ---- 长轮询：落后立即返回、变更唤醒、超时 204、鉴权与关闭释放 ----
+    function waitUrl(since, wait) {
+      return baseUrl + '/api/book/wait?since=' + encodeURIComponent(since) +
+        '&wait=' + encodeURIComponent(wait);
+    }
+
+    var behind = await fetch(waitUrl(3, 500), { headers: headers });
+    assert.strictEqual(behind.status, 200, '落后的 since 应立即拿到最新账本');
+    assert.strictEqual((await behind.json()).revision, 7);
+
+    var phoneWakeStarted = Date.now();
+    var phoneWait = fetch(waitUrl(7, 5000), { headers: headers });
+    await new Promise(function (resolve) { setTimeout(resolve, 120); });
+    var wakePatch = await fetch(baseUrl + '/api/book/apply', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({
+        patch: {
+          entries: { add: [{ value: entry('wait-wake', 5) }], update: [], remove: [] },
+          plans: { add: [], update: [], remove: [] }
+        }
+      })
+    });
+    assert.strictEqual(wakePatch.status, 200);
+    var phoneWoken = await phoneWait;
+    assert.strictEqual(phoneWoken.status, 200, '手机写入后挂起请求必须被唤醒');
+    var phoneWokenBody = await phoneWoken.json();
+    assert.strictEqual(phoneWokenBody.revision, 8);
+    assert.ok(Date.now() - phoneWakeStarted < 2000, '唤醒延迟应在一个轮询节拍内');
+
+    var desktopWakeStarted = Date.now();
+    var desktopWait = fetch(waitUrl(8, 5000), { headers: headers });
+    await new Promise(function (resolve) { setTimeout(resolve, 120); });
+    store.applyPatch({
+      entries: { add: [{ value: entry('desktop-wake', 7) }], update: [], remove: [] },
+      plans: { add: [], update: [], remove: [] }
+    });
+    var desktopWoken = await desktopWait;
+    assert.strictEqual(desktopWoken.status, 200, '电脑端记账后挂起请求必须被唤醒');
+    assert.strictEqual((await desktopWoken.json()).revision, 9);
+    assert.ok(Date.now() - desktopWakeStarted < 2000, '电脑端写入同样应在一个节拍内唤醒');
+
+    var timeoutStarted = Date.now();
+    var timedOut = await fetch(waitUrl(9, 500), { headers: headers });
+    assert.strictEqual(timedOut.status, 204, '没有变化时超时必须返回 204');
+    assert.ok(Date.now() - timeoutStarted >= 400, '长轮询不能立刻返回，否则会自旋');
+
+    var waitUnauthorized = await fetch(waitUrl(9, 500));
+    assert.strictEqual(waitUnauthorized.status, 401);
+    var waitWrongMethod = await fetch(baseUrl + '/api/book/wait', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.strictEqual(waitWrongMethod.status, 404);
+
+    var closingWait = fetch(waitUrl(9, 5000), { headers: headers });
+    await new Promise(function (resolve) { setTimeout(resolve, 150); });
+    await service.close();
+    var releasedByClose = await closingWait;
+    assert.strictEqual(releasedByClose.status, 204, '关闭共用时挂起的请求必须被释放');
+    await service.enable();
+
+    // 等待者上限：超过 16 个并发等待立即 204，不会无限堆积
+    var capControllers = [];
+    var capPending = [];
+    for (var capIndex = 0; capIndex < 16; capIndex++) {
+      var capController = new AbortController();
+      capControllers.push(capController);
+      capPending.push(fetch(waitUrl(9, 4000), {
+        headers: headers,
+        signal: capController.signal
+      }).catch(function () { return null; }));
+    }
+    await new Promise(function (resolve) { setTimeout(resolve, 250); });
+    var overflow = await fetch(waitUrl(9, 4000), { headers: headers });
+    assert.strictEqual(overflow.status, 204, '超出的等待者必须立即 204');
+    capControllers.forEach(function (controller) { controller.abort(); });
+    await Promise.all(capPending);
+
+    // 没有账本时等待接口与 /api/book 一样回 503
+    var emptyStore = bookStoreModule.createBookStore({
+      filePath: path.join(tempRoot, '空账本', '账本.json')
+    });
+    var emptyPort = await freePort();
+    var emptySettingsPath = path.join(tempRoot, '空账本', 'settings.json');
+    fs.mkdirSync(path.dirname(emptySettingsPath), { recursive: true });
+    fs.writeFileSync(emptySettingsPath, JSON.stringify({
+      version: 1,
+      enabled: false,
+      port: emptyPort,
+      serverId: 'emptyserver0123456789abcdef',
+      devices: []
+    }), 'utf8');
+    var emptyService = shareModule.createShareService({
+      store: emptyStore,
+      settingsPath: emptySettingsPath,
+      appVersion: '1.9.0',
+      networkInterfaces: function () { return {}; }
+    });
+    var emptyState = await emptyService.enable();
+    var emptyBaseUrl = 'http://127.0.0.1:' + emptyPort;
+    var emptyPair = await fetch(emptyBaseUrl + '/api/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: emptyState.pairingCode, deviceName: '空账本手机' })
+    });
+    var emptyPaired = await emptyPair.json();
+    var emptyWait = await fetch(emptyBaseUrl + '/api/book/wait?since=0&wait=500', {
+      headers: { Authorization: 'Bearer ' + emptyPaired.token }
+    });
+    assert.strictEqual(emptyWait.status, 503, '没有账本时等待接口必须回 503');
+    await emptyService.close();
+
     await service.unpairAll();
     var revoked = await fetch(baseUrl + '/api/book', { headers: headers });
     assert.strictEqual(revoked.status, 401);
@@ -435,7 +549,7 @@ assert.strictEqual(httpError.code, 'BODY_TOO_LARGE');
     assert.ok(fs.existsSync(corruptSettingsPath + '.corrupt'), '损坏设置文件应保留 .corrupt 副本');
     await corruptService.close();
 
-    console.log('✓ 手机共用：地址排序、配对、鉴权、修订轮询、补丁通知、过期清空和解除配对均通过');
+    console.log('✓ 手机共用：地址排序、配对、鉴权、修订轮询、长轮询唤醒与释放、补丁通知、过期清空和解除配对均通过');
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }

@@ -356,6 +356,11 @@ async function runSmokeTest(window, context) {
     if (shareUi.body.indexOf('校园网限制一号一设备时') < 0) throw new Error('手机共用弹窗缺少热点说明');
     if (shareUi.actions.indexOf('刷新地址') < 0) throw new Error('手机共用弹窗缺少刷新地址入口');
     if (shareUi.actions.indexOf('正在刷新…') >= 0) throw new Error('刷新地址后按钮未恢复');
+    if (shareUi.actions.indexOf('复制连接串') < 0) throw new Error('手机共用弹窗缺少复制连接串入口');
+    if (shareState.recommendedUrl &&
+        shareUi.body.indexOf(shareState.recommendedUrl + '#' + shareState.pairingCode) < 0) {
+      throw new Error('手机共用弹窗的连接串与推荐地址或配对码不一致');
+    }
 
     var pairResponse = await fetch('http://127.0.0.1:' + shareState.port + '/api/pair', {
       method: 'POST',

@@ -1011,10 +1011,9 @@ html.is-dark.fx-enabled .tabbar .tab-thumb {
   from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.985); }
   to { opacity: 1; transform: none; }
 }
-html.fx-enabled .record-list.is-staggering .row,
-html.fx-enabled .record-list.is-staggering .day-group .row,
-html.fx-enabled .plan-list.is-staggering .plan-item,
-html.fx-enabled .progress-chain.is-staggering .progress-item {
+html.fx-enabled .record-list .row.is-stagger-item,
+html.fx-enabled .plan-list .plan-item.is-stagger-item,
+html.fx-enabled .progress-chain .progress-item.is-stagger-item {
   animation: fx-stagger-in .46s var(--ease) both;
   animation-delay: calc(var(--fx-i, 0) * 34ms);
 }
@@ -1126,6 +1125,21 @@ html.fx-low-power .tab-item.is-active::after { animation: none !important; }
 html.fx-low-power .ck-cell.is-today { animation: none !important; }
 html.fx-low-power .hero > .fx-hero-aura { opacity: .45; }
 html.fx-low-power .hero::before { animation: none !important; }
+
+/* 空闲降级：8 秒没有输入（或窗口失焦、被遮挡）后暂停全部动画。
+   用 paused 而不是 none：画面停在当前一帧，不会跳回起点；任何输入立即恢复。 */
+html.fx-idle,
+html.fx-idle *,
+html.fx-idle *::before,
+html.fx-idle *::after {
+  animation-play-state: paused !important;
+}
+/* 提示条可能是后台事件自己弹出来的（手机同步、保存失败），不能让它停在透明帧 */
+html.fx-idle .toast-wrap,
+html.fx-idle .toast-wrap * {
+  animation-play-state: running !important;
+}
+html.fx-idle .spotlight { opacity: 0 !important; }
 
 /* 减少动态：新特效层一并关停 */
 @media (prefers-reduced-motion: reduce) {

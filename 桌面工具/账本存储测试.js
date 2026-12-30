@@ -415,6 +415,36 @@ try {
   assert.strictEqual(pureClear.book.entries.length, 0);
   assert.deepStrictEqual(pureClear.deletedEntries, ['pure']);
 
+  // 批量更新+删除：一次性改多条时下标必须跟着数组走，不能错位或漏删
+  var bulkEntries = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map(function (id, index) {
+    return entry(id, index + 1, '批量 ' + id);
+  });
+  var bulkCurrent = {
+    revision: 3,
+    book: { v: 4, entries: bulkEntries, checkins: [], plans: [] },
+    deletedEntries: [],
+    deletedPlans: []
+  };
+  var bulkPatch = bookChanges.applyPatchToBook(bulkCurrent, {
+    entries: {
+      add: [{ value: entry('b7', 7, '批量新增') }],
+      update: [
+        { id: 'b2', value: entry('b2', 22, '改过的 b2') },
+        { id: 'b5', value: entry('b5', 55, '改过的 b5') }
+      ],
+      remove: [{ id: 'b1' }, { id: 'b4' }]
+    },
+    plans: { add: [], update: [], remove: [] }
+  }, { expectedRevision: 3 });
+  assert.strictEqual(bulkPatch.changed, true);
+  assert.deepStrictEqual(
+    bulkPatch.book.entries.map(function (item) { return item.id + ':' + item.amount; }),
+    ['b2:22', 'b3:3', 'b5:55', 'b6:6', 'b7:7'],
+    '批量更新与删除后顺序和内容都要正确'
+  );
+  assert.deepStrictEqual(bulkPatch.deletedEntries, ['b1', 'b4']);
+  assert.strictEqual(bulkCurrent.book.entries.length, 6, '批量补丁不得改动传入快照');
+
   console.log('✓ 唯一账本：迁移、原子落盘、补丁合并、覆盖提示、删除防复活和清空冲突均通过');
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });

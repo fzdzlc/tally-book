@@ -31,9 +31,14 @@ function register(options) {
     desktopShell.requestWindowClose();
   });
 
-  ipcMain.on('desktop:window-to-tray', function (event) {
+  ipcMain.on('desktop:window-to-tray', function (event, state) {
     if (!senderAllowed(event, isAllowedSender)) return;
-    desktopShell.minimizeWindowToTray();
+    desktopShell.minimizeWindowToTray(state && typeof state === 'object' ? state : null);
+  });
+
+  ipcMain.on('desktop:set-release-memory', function (event, enabled) {
+    if (!senderAllowed(event, isAllowedSender)) return;
+    desktopShell.setReleaseMemory(enabled === true);
   });
 
   ipcMain.on('desktop:window-close-cancel', function (event) {

@@ -1944,15 +1944,18 @@ async function main() {
     var staggerFx = await evaluate('(function () {' +
       'var list = document.querySelector("#recordList");' +
       'var rows = list.querySelectorAll(".row");' +
+      'var marked = list.querySelectorAll(".row.is-stagger-item");' +
       'return {' +
-        'cls: list.classList.contains("is-staggering"),' +
-        'delay: rows.length ? getComputedStyle(rows[1]).animationDelay : ""' +
+        'marked: marked.length,' +
+        'total: rows.length,' +
+        'delay: marked.length > 1 ? getComputedStyle(marked[1]).animationDelay : ""' +
       '};' +
     '})()');
-    assert.strictEqual(staggerFx.cls, true);
+    assert.ok(staggerFx.marked > 0, '应只给首屏行标记入场动画：' + staggerFx.marked);
+    assert.ok(staggerFx.marked <= staggerFx.total, '入场标记数不能超过行数');
     assert.notStrictEqual(staggerFx.delay, '0s');
     await delay(1000);
-    assert.strictEqual(await evaluate('document.querySelector("#recordList").classList.contains("is-staggering")'), false);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#recordList .row.is-stagger-item").length'), 0);
 
     await send('Emulation.setEmulatedMedia', {
       media: 'screen',
@@ -2151,7 +2154,33 @@ async function main() {
     await navigate();
     console.log('✓ 视觉细节：等宽数字、标题换行、同心阴影与窄屏布局保持正确');
 
-    console.log('\n浏览器回归测试通过：23/23 组');
+    await send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+    });
+    await navigate();
+    await delay(400);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 200, y: 200 });
+    var runningBeforeIdle = await evaluate(
+      'document.getAnimations().filter(function (a) { return a.playState === "running"; }).length');
+    assert.ok(runningBeforeIdle > 0, '空闲前应有常驻动画在跑：' + runningBeforeIdle);
+    await delay(8600);
+    var idleFx = await evaluate('(function () {' +
+      'var running = document.getAnimations().filter(function (a) { return a.playState === "running"; });' +
+      'return {' +
+        'cls: document.documentElement.classList.contains("fx-idle"),' +
+        'running: running.length' +
+      '};' +
+    '})()');
+    assert.strictEqual(idleFx.cls, true, '空闲 8 秒后应进入降级模式');
+    assert.strictEqual(idleFx.running, 0, '空闲时不应有动画继续跑：' + idleFx.running);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 260, y: 260 });
+    await delay(150);
+    assert.strictEqual(await evaluate('document.documentElement.classList.contains("fx-idle")'), false,
+      '有输入后应立即恢复动画');
+    console.log('✓ 空闲降级：8 秒无操作后动画全部暂停，再动一下立即恢复');
+
+    console.log('\n浏览器回归测试通过：24/24 组');
   } finally {
     socket.close();
   }

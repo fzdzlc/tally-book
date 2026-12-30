@@ -71,7 +71,6 @@ assert.throws(function () {
 }, function (error) { return error.code === 'BAD_REQUEST'; });
 
 var bookIpc = createFakeIpc();
-var changed = null;
 var bookStore = {
   read: function () { return { exists: true, revision: 1, book: { entries: [] } }; },
   initialize: function () { return { exists: true, revision: 1, book: {} }; },
@@ -83,18 +82,14 @@ var bookStore = {
 bookInterface.register({
   ipcMain: bookIpc,
   bookStore: bookStore,
-  isAllowedSender: function (event) { return event === mainEvent; },
-  broadcastBookChanged: function (revision, book) {
-    changed = { revision: revision, book: book };
-  }
+  isAllowedSender: function (event) { return event === mainEvent; }
 });
 assert.strictEqual(bookIpc.handlers['desktop:book-read'](mainEvent).revision, 1);
 assert.strictEqual(bookIpc.handlers['desktop:book-read'](otherEvent).code, 'FORBIDDEN');
-assert.strictEqual(bookIpc.handlers['desktop:book-apply'](mainEvent, { patch: {} }).revision, 2);
-assert.deepStrictEqual(changed, { revision: 2, book: { entries: ['entry'] } });
-changed = null;
-bookIpc.handlers['desktop:book-clear'](mainEvent, { expectedRevision: 2 });
-assert.strictEqual(changed, null);
+var applied = bookIpc.handlers['desktop:book-apply'](mainEvent, { patch: {} });
+assert.strictEqual(applied.revision, 2);
+assert.deepStrictEqual(applied.book, { entries: ['entry'] });
+assert.strictEqual(bookIpc.handlers['desktop:book-clear'](mainEvent, { expectedRevision: 2 }).revision, 2);
 
 var shareIpc = createFakeIpc();
 var shareState = { enabled: false, running: false };

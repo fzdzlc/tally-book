@@ -386,23 +386,36 @@
     function applyStagger(container, selector) {
       if (!container || !selector || destroyed) return;
       if (reduced()) return;
+      // 空闲时后台也可能被同步刷新（手机记账），这时候不该再播入场动画，
+      // 否则动画被 fx-idle 暂停，新记录会停在透明状态直到下一次操作。
+      if (root.classList.contains('fx-idle')) return;
       var items = typeof container.querySelectorAll === 'function'
         ? container.querySelectorAll(selector)
         : [];
       if (!items || !items.length) return;
-      // 序号写入 CSS 变量即可，不读布局、不强制回流。
-      // 列表重绘时给每一项按位置拍一张「快照」，之后每次重绘只播放一次 800ms 的入场。
+      // 只给首屏能看到的十几项播放入场：长列表（明细最多 200 行）如果整片同时播动画，
+      // 每次保存都要为上百个元素建合成层，动画本身也会一起抢占主线程。
+      var previous = typeof container.querySelectorAll === 'function'
+        ? container.querySelectorAll('.is-stagger-item')
+        : [];
+      for (var p = 0; p < previous.length; p++) {
+        if (previous[p] && previous[p].classList) previous[p].classList.remove('is-stagger-item');
+      }
       var limit = Math.min(items.length, 14);
       for (var i = 0; i < limit; i++) {
         var node = items[i];
-        if (node && node.style) node.style.setProperty('--fx-i', String(Math.min(i, 10)));
+        if (!node || !node.style) continue;
+        node.style.setProperty('--fx-i', String(Math.min(i, 10)));
+        if (node.classList) node.classList.add('is-stagger-item');
       }
       if (container.__fxStaggerTimer) win.clearTimeout(container.__fxStaggerTimer);
-      container.classList.remove('is-staggering');
-      container.classList.add('is-staggering');
       container.__fxStaggerTimer = win.setTimeout(function () {
         container.__fxStaggerTimer = 0;
-        if (container && container.classList) container.classList.remove('is-staggering');
+        if (!container || typeof container.querySelectorAll !== 'function') return;
+        var marked = container.querySelectorAll('.is-stagger-item');
+        for (var k = 0; k < marked.length; k++) {
+          if (marked[k] && marked[k].classList) marked[k].classList.remove('is-stagger-item');
+        }
       }, 900);
     }
 
@@ -863,28 +876,35 @@
           delete animatedNumbers[item.id];
         }
       }
-      if (numberTreeObserver || typeof win.MutationObserver !== 'function') return;
-      var target = doc.body || doc.documentElement;
-      if (!target) return;
-      numberTreeObserver = new win.MutationObserver(function (mutations) {
-        if (destroyed) return;
-        var seen = null;
-        for (var m = 0; m < mutations.length; m++) {
-          var mutation = mutations[m];
-          var changed = mutation.target;
-          if (changed && changed.nodeType === 3) changed = changed.parentNode;
-          var host = changed && changed.closest ? changed.closest(NUMBER_SELECTOR) : null;
-          if (!host) continue;
-          var entry = NUMBER_BY_ID[host.__tallyNodeId];
-          if (!entry || entry.node !== host) continue;
-          if (!seen) seen = [];
-          if (seen.indexOf(entry) < 0) seen.push(entry);
-        }
-        if (!seen) return;
-        for (var k = 0; k < seen.length; k++) handleNumberMutation(seen[k]);
-      });
-      numberTreeObserver.observe(target, { childList: true, characterData: true, subtree: true });
-      observers.push(numberTreeObserver);
+      if (typeof win.MutationObserver !== 'function') return;
+      if (!numberTreeObserver) {
+        numberTreeObserver = new win.MutationObserver(function (mutations) {
+          if (destroyed) return;
+          var seen = null;
+          for (var m = 0; m < mutations.length; m++) {
+            var mutation = mutations[m];
+            var changed = mutation.target;
+            if (changed && changed.nodeType === 3) changed = changed.parentNode;
+            var host = changed && changed.closest ? changed.closest(NUMBER_SELECTOR) : null;
+            if (!host) continue;
+            var entry = NUMBER_BY_ID[host.__tallyNodeId];
+            if (!entry || entry.node !== host) continue;
+            if (!seen) seen = [];
+            if (seen.indexOf(entry) < 0) seen.push(entry);
+          }
+          if (!seen) return;
+          for (var k = 0; k < seen.length; k++) handleNumberMutation(seen[k]);
+        });
+        observers.push(numberTreeObserver);
+      }
+      // 只观察这十几个数字节点本身：明细列表每次重绘上千条 mutation，
+      // 如果监听 body 整棵树，每条都要跑一遍 closest()，纯属替列表重建交税。
+      for (var f = 0; f < found.length; f++) {
+        var target = found[f];
+        if (target.observed || !target.node) continue;
+        target.observed = true;
+        numberTreeObserver.observe(target.node, { childList: true, characterData: true, subtree: true });
+      }
     }
 
     function findOverlayCard(overlay) {
@@ -1003,6 +1023,64 @@
       });
     }
 
+    /* ---------- 空闲降级：长时间没有操作时把常驻动画全部暂停 ---------- */
+    var IDLE_DELAY = 8000;
+    var idleTimer = 0;
+    var idleBound = false;
+    var lastActivityAt = 0;
+
+    function goIdle() {
+      idleTimer = 0;
+      if (destroyed) return;
+      root.classList.add('fx-idle');
+    }
+
+    // 指针移动每秒能触发上百次，这里按 400ms 合并：只有真正"安静下来"才重新计时。
+    function wake() {
+      if (destroyed) return;
+      var now = Date.now();
+      if (now - lastActivityAt < 400 && !root.classList.contains('fx-idle')) return;
+      lastActivityAt = now;
+      if (root.classList.contains('fx-idle')) root.classList.remove('fx-idle');
+      if (idleTimer) win.clearTimeout(idleTimer);
+      idleTimer = win.setTimeout(goIdle, IDLE_DELAY);
+    }
+
+    function sleepNow() {
+      if (idleTimer) {
+        win.clearTimeout(idleTimer);
+        idleTimer = 0;
+      }
+      goIdle();
+    }
+
+    function bindIdle() {
+      if (idleBound || destroyed) return;
+      idleBound = true;
+      listen(doc, 'pointermove', wake, true);
+      listen(doc, 'pointerdown', wake, true);
+      listen(doc, 'keydown', wake, true);
+      listen(doc, 'wheel', wake, true);
+      listen(win, 'scroll', wake, true);
+      listen(doc, 'focusin', wake, true);
+      listen(win, 'focus', wake, true);
+      listen(win, 'blur', sleepNow, true);
+      listen(doc, 'visibilitychange', function () {
+        if (doc.hidden) sleepNow();
+        else wake();
+      }, true);
+      addCleanup(function () {
+        if (idleTimer) {
+          win.clearTimeout(idleTimer);
+          idleTimer = 0;
+        }
+        idleBound = false;
+        root.classList.remove('fx-idle');
+      });
+      if (doc.hidden) sleepNow();
+      else wake();
+    }
+
     function handleMediaChange() {
       root.classList.toggle('fx-motion-ok', !reduced());
       if (reduced()) {
@@ -1103,6 +1181,7 @@
       } else if (transparencyQuery && typeof transparencyQuery.addListener === 'function') {
         transparencyQuery.addListener(syncTransparency);
       }
+      bindIdle();
       cleanupBound = true;
     }
 
@@ -1141,6 +1220,7 @@
       removeListeners();
       cleanupBound = false;
       removeDecorations();
+      root.classList.remove('fx-idle');
       root.classList.remove('fx-low-power');
       root.classList.remove('fx-enabled', 'fx-motion-ok', 'fx-solid-exits');
     }

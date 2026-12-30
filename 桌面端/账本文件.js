@@ -89,17 +89,29 @@ function writeEnvelope(filePath, revision, book, deletedEntries, deletedPlans) {
   } finally {
     try { fs.closeSync(fd); } catch (ignored) {}
   }
+  // 旧文件直接改名成 .bak：一次保存只写一遍账本，不再额外复制一份整本。
+  // 改名失败（例如被杀毒软件占用）时退回原来的复制方案，语义不变。
+  var backupRenamed = false;
   if (fs.existsSync(filePath)) {
     try {
-      fs.copyFileSync(filePath, backup);
+      fs.renameSync(filePath, backup);
+      backupRenamed = true;
     } catch (error) {
-      try { fs.unlinkSync(temporary); } catch (ignored) {}
-      throw error;
+      try {
+        fs.copyFileSync(filePath, backup);
+      } catch (copyError) {
+        try { fs.unlinkSync(temporary); } catch (ignored) {}
+        throw copyError;
+      }
     }
   }
   try {
     fs.renameSync(temporary, filePath);
   } catch (error) {
+    // 主文件已经被挪成备份但新文件没就位：先把旧文件还回去，避免主文件缺失
+    if (backupRenamed) {
+      try { fs.renameSync(backup, filePath); } catch (ignored) {}
+    }
     try { fs.unlinkSync(temporary); } catch (ignored) {}
     throw error;
   }

@@ -23,6 +23,7 @@ var iconPath = path.join(__dirname, '图标.png');
 var isCloseTest = !app.isPackaged && process.argv.indexOf('--close-test') !== -1;
 var isSmokeTest = !app.isPackaged && (process.argv.indexOf('--smoke-test') !== -1 || isCloseTest);
 var isStartupLaunch = process.argv.indexOf(startupModule.STARTUP_ARG) !== -1;
+var testDriverStarted = false;
 var smokeUserData = '';
 var smokeDownloadDir = '';
 var dataInfo = null;
@@ -100,6 +101,9 @@ function runDesktopTestDriver(window, driver) {
 
 function handleWindowLoaded(window) {
   if (app.isPackaged || (!isSmokeTest && !isCloseTest)) return;
+  // 测试驱动只跑一次：托盘释放内存后重建的窗口不应该再触发一轮测试
+  if (testDriverStarted) return;
+  testDriverStarted = true;
   runDesktopTestDriver(window, require(path.join(appRoot, '桌面工具', '桌面测试驱动.js')));
 }
 
@@ -125,8 +129,7 @@ windowInterface.register({
 bookInterface.register({
   ipcMain: ipcMain,
   bookStore: bookStore,
-  isAllowedSender: desktopShell.isMainWindowSender,
-  broadcastBookChanged: broadcastBookChanged
+  isAllowedSender: desktopShell.isMainWindowSender
 });
 shareInterface.register({
   ipcMain: ipcMain,
@@ -184,6 +187,7 @@ if (!hasSingleInstanceLock) {
     desktopShell.allowMainWindowClose();
   });
   app.on('window-all-closed', function () {
-    if (process.platform !== 'darwin') app.quit();
+    // 托盘里释放页面后窗口会被销毁，这时不能顺手把整个应用退掉
+    if (process.platform !== 'darwin' && !desktopShell.shouldKeepTrayAlive()) app.quit();
   });
 }

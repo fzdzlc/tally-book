@@ -31,6 +31,7 @@
   var RECOVERY_KEY = STORE_KEY + '_recovery';
   var CLOSE_PREF_KEY = STORE_KEY + '_desktop_close';
   var SOUND_PREF_KEY = STORE_KEY + '_sound';
+  var MEMORY_PREF_KEY = STORE_KEY + '_memory';
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_PLAN_TEXT = 100;
@@ -476,13 +477,14 @@
     state.entries = Array.isArray(book && book.entries) ? book.entries : [];
     state.plans = normalizePlans(book && book.plans);
     var nextRevision = Number(revision) || bookSession.revision;
-    var nextRaw = raw || JSON.stringify({
-      v: 4,
-      entries: state.entries,
-      checkins: checkinDates(),
-      plans: state.plans
-    });
     if (!sessionAccepted) {
+      // 只有需要会话自己接管时才会写回 raw；否则这次整本序列化 + 全表签到计算完全是白做的
+      var nextRaw = raw || JSON.stringify({
+        v: 4,
+        entries: state.entries,
+        checkins: checkinDates(),
+        plans: state.plans
+      });
       bookSession.acceptBook({ v: 4, entries: state.entries, plans: state.plans }, nextRevision, nextRaw);
     }
     bookLocked = false;
@@ -767,6 +769,7 @@
     'planProgressInput', 'planProgressTip', 'btnCancelPlanProgress', 'btnTheme', 'themeIcon', 'themePop',
     'btnSettings', 'appVersion', 'settingsPop', 'settingStartupEnabled', 'settingsStartupHint', 'settingClosePrompt',
     'settingsCloseHint', 'settingSoundEnabled', 'settingsSoundHint', 'soundPresets', 'settingSoundVolume', 'settingsSoundVolumeText',
+    'settingReleaseMemory', 'settingsReleaseHint',
     'btnPreviewSound', 'closeConfirmModal', 'closeRemember', 'btnCloseMinimize', 'btnCloseExit', 'actionConfirmModal',
     'actionConfirmTitle', 'actionConfirmMessage', 'btnActionConfirmCancel', 'btnActionConfirmOk', 'storeNote', 'dataNote',
     'btnShare', 'shareModal', 'shareModalTitle', 'shareModalBody', 'shareModalActions', 'btnUpdate',
@@ -3418,6 +3421,7 @@
 
   var closeUiBound = false;
   var closePreference = { prompt: true, action: 'exit' };
+  var memoryPreference = { releaseOnTray: false };
   var closeFocusBefore = null;
   var soundPreference = { enabled: true, preset: 'chime', volume: 60 };
   var soundContext = null;
@@ -3461,6 +3465,42 @@
         ? '当前：关闭窗口时直接最小化到托盘。'
         : '当前：关闭窗口时直接退出。';
     }
+  }
+
+  function loadMemoryPreference() {
+    var pref = { releaseOnTray: false };
+    try {
+      var raw = browserStorage.getItem(MEMORY_PREF_KEY);
+      if (!raw) return pref;
+      var saved = JSON.parse(raw);
+      if (saved && typeof saved.releaseOnTray === 'boolean') pref.releaseOnTray = saved.releaseOnTray;
+    } catch (e) {
+      console.warn('内存偏好读取失败，使用默认设置', e);
+    }
+    return pref;
+  }
+
+  function saveMemoryPreference(enabled) {
+    memoryPreference = { releaseOnTray: !!enabled };
+    try {
+      browserStorage.setItem(MEMORY_PREF_KEY, JSON.stringify(memoryPreference));
+    } catch (e) {
+      console.warn('内存偏好保存失败', e);
+    }
+    syncMemorySettingUI();
+  }
+
+  function syncMemorySettingUI() {
+    if (el.settingReleaseMemory) el.settingReleaseMemory.checked = memoryPreference.releaseOnTray;
+    if (!el.settingsReleaseHint) return;
+    el.settingsReleaseHint.textContent = memoryPreference.releaseOnTray
+      ? '当前：托盘待满 5 分钟后释放内存，点托盘图标会重新加载。'
+      : '当前：托盘里保持页面常驻，恢复最快。';
+  }
+
+  function applyMemoryPreference() {
+    if (!desktopBridge || typeof desktopBridge.setReleaseMemory !== 'function') return;
+    desktopBridge.setReleaseMemory(!!memoryPreference.releaseOnTray);
   }
 
   function normalizeStartupState(state) {
@@ -3817,7 +3857,14 @@
     closeCloseConfirm(false, false);
     if (!desktopBridge) return;
     if (target === 'minimize') {
-      if (typeof desktopBridge.minimizeToTray === 'function') desktopBridge.minimizeToTray();
+      if (typeof desktopBridge.minimizeToTray === 'function') {
+        // 带上"有没有没保存的输入 / 正在下载更新"，主进程据此决定托盘后要不要释放页面
+        var hasDraft = !!(el.entryAmount && el.entryAmount.value.trim()) ||
+          !!(el.entryNote && el.entryNote.value.trim());
+        var updateBusy = !!(updateUiState && (updateUiState.status === 'downloading' ||
+          updateUiState.status === 'checking'));
+        desktopBridge.minimizeToTray({ draft: hasDraft, busy: updateBusy });
+      }
     } else if (typeof desktopBridge.closeWindow === 'function') {
       desktopBridge.closeWindow();
     }
@@ -3838,8 +3885,11 @@
     bindNativeDialogCancel(el.closeConfirmModal, function () { closeCloseConfirm(true, true); });
     closePreference = loadClosePreference();
     soundPreference = loadSoundPreference();
+    memoryPreference = loadMemoryPreference();
     syncCloseSettingUI();
+    syncMemorySettingUI();
     syncSoundSettingUI();
+    applyMemoryPreference();
     refreshStartupState();
 
     if (el.btnSettings) {
@@ -3856,6 +3906,12 @@
     if (el.settingClosePrompt) {
       el.settingClosePrompt.addEventListener('change', function () {
         saveClosePreference(el.settingClosePrompt.checked, closePreference.action);
+      });
+    }
+    if (el.settingReleaseMemory) {
+      el.settingReleaseMemory.addEventListener('change', function () {
+        saveMemoryPreference(el.settingReleaseMemory.checked);
+        applyMemoryPreference();
       });
     }
     if (el.settingStartupEnabled) {

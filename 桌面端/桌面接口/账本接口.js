@@ -8,7 +8,6 @@ function register(options) {
   var ipcMain = options.ipcMain;
   var bookStore = options.bookStore;
   var isAllowedSender = options.isAllowedSender;
-  var broadcastBookChanged = options.broadcastBookChanged || function () {};
 
   function requireMainWindow(event) {
     requireSender(event, isAllowedSender, '只允许桌面主窗口访问账本');
@@ -36,7 +35,8 @@ function register(options) {
     try {
       requireMainWindow(event);
       var result = bookStore.applyPatch(payload && payload.patch ? payload.patch : payload);
-      if (result.changed) broadcastBookChanged(result.revision, result.book);
+      // 保存结果已经随本次 invoke 一起返回，主窗口不需要再收一遍整本广播；
+      // 只有手机端发起的改动才需要广播（见手机共用服务）。
       return Object.assign({ ok: true }, result);
     } catch (error) {
       return errorEnvelope(error);
@@ -47,7 +47,6 @@ function register(options) {
     try {
       requireMainWindow(event);
       var result = bookStore.clear(payload && payload.expectedRevision);
-      if (result.changed) broadcastBookChanged(result.revision, result.book);
       return Object.assign({ ok: true }, result);
     } catch (error) {
       return errorEnvelope(error);

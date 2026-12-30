@@ -130,6 +130,7 @@ function boot(raw, options) {
     JSON: JSON,
     Math: Math,
     WeakMap: WeakMap,
+    Map: Map,
     isFinite: isFinite
   };
   vm.createContext(context);
@@ -1086,6 +1087,97 @@ test('生成 HTML 中转义记录 ID 且包含导入预览', function () {
   assert.ok(dist.indexOf('id="btnPreviewSound"') >= 0);
   assert.ok(dist.indexOf('id="settingStartupEnabled"') >= 0);
   assert.ok(dist.indexOf('id="settingsStartupHint"') >= 0);
+});
+
+test('记录日期改动后签到立即跟着变且同一天只算一次', function () {
+  var app = boot(JSON.stringify({
+    v: 4,
+    entries: [
+      { id: 'a', amount: 1, date: '2026-11-01', category: 'food', note: '', createdAt: 1 },
+      { id: 'b', amount: 2, date: '2026-11-02', category: 'food', note: '', createdAt: 2 }
+    ],
+    checkins: [],
+    plans: []
+  }));
+  assert.strictEqual(app.api.checkinDates().join(','), '2026-11-01,2026-11-02');
+  // 日期解析结果会按原始文本缓存，改过日期后必须拿到新结果
+  app.api.state.entries[0].date = '2026-11-05';
+  assert.strictEqual(app.api.checkinDates().join(','), '2026-11-02,2026-11-05');
+  app.api.state.entries[1].date = '2026-11-05';
+  assert.strictEqual(app.api.checkinDates().join(','), '2026-11-05', '同一天多笔只算一次签到');
+  app.api.state.entries[0].date = '2026-11-05 12:30';
+  assert.strictEqual(app.api.checkinDates().join(','), '2026-11-05', '带时间的日期仍归到同一天');
+});
+
+test('托盘释放页面后点托盘会重建窗口并重新加载', function () {
+  var desktopShellModule = require(path.join(__dirname, '..', '桌面端', '桌面外壳.js'));
+  var created = [];
+
+  function FakeWindow() {
+    var self = this;
+    this.visible = true;
+    this.destroyed = false;
+    this.loaded = 0;
+    this.webContents = new EventEmitter();
+    this.webContents.isDestroyed = function () { return self.destroyed; };
+    this.webContents.setWindowOpenHandler = function () {};
+    this.webContents.on = function () { return this; };
+    this.webContents.send = function () {};
+    this.removeMenu = function () {};
+    this.isDestroyed = function () { return self.destroyed; };
+    this.isVisible = function () { return self.visible; };
+    this.isMinimized = function () { return false; };
+    this.isMaximized = function () { return false; };
+    this.isFullScreen = function () { return false; };
+    this.show = function () { self.visible = true; };
+    this.hide = function () { self.visible = false; };
+    this.focus = function () {};
+    this.on = function () { return this; };
+    this.once = function () { return this; };
+    this.destroy = function () {
+      self.destroyed = true;
+      self.visible = false;
+    };
+    this.loadFile = function () {
+      self.loaded++;
+      return Promise.resolve();
+    };
+    created.push(this);
+  }
+
+  var shell = desktopShellModule.createDesktopShell({
+    electron: {
+      app: { isPackaged: false },
+      BrowserWindow: FakeWindow,
+      Menu: {},
+      Tray: function () {},
+      nativeImage: {},
+      session: {},
+      dialog: {}
+    },
+    app: { isPackaged: false },
+    pagePath: path.join(__dirname, '..', '桌面端', '页面', '小账本.html'),
+    iconPath: path.join(__dirname, '..', '桌面端', '图标.png'),
+    isSmokeTest: true
+  });
+
+  shell.createWindow();
+  var first = shell.getWindow();
+  assert.ok(first, '首次应创建窗口');
+  assert.strictEqual(first.loaded, 1);
+
+  shell.setReleaseMemory(true);
+  first.hide();
+  shell.releaseMemoryNow();
+  assert.strictEqual(shell.isMemoryReleased(), true);
+  assert.strictEqual(shell.getWindow(), null, '释放后不应再持有窗口引用');
+  assert.strictEqual(first.destroyed, true);
+
+  shell.showMainWindow();
+  var second = shell.getWindow();
+  assert.ok(second && second !== first, '点托盘后应重建窗口');
+  assert.strictEqual(second.loaded, 1, '重建后要重新加载页面');
+  assert.strictEqual(shell.isMemoryReleased(), false);
 });
 
 test('手机版版本号与桌面版保持一致', function () {

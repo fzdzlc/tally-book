@@ -609,6 +609,18 @@
       </label>
       <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
     </div>
+    <div class="settings-item">
+      <label class="settings-row" for="settingReleaseMemory">
+        <span class="settings-copy">
+          <strong>托盘后释放内存</strong>
+          <small>在托盘待满 5 分钟后卸载页面，点托盘图标重新加载</small>
+        </span>
+        <input type="checkbox" class="settings-checkbox" id="settingReleaseMemory"
+               aria-describedby="settingsReleaseHint">
+        <span class="settings-switch" aria-hidden="true"><span></span></span>
+      </label>
+      <p class="settings-hint" id="settingsReleaseHint">当前：托盘里保持页面常驻，恢复最快。</p>
+    </div>
   </section>
 
   <section class="settings-section" aria-labelledby="settingsSoundTitle">

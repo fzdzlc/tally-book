@@ -115,6 +115,15 @@ function readPatchSide(patch, side, normalize) {
 
 function applySideOperations(target, operations, kind, result, deleted) {
   var map = indexById(target);
+  // 记录每个 ID 在数组里的下标：批量导入时批量更新/删除不再逐条线性扫全表
+  var positions = Object.create(null);
+  for (var position = 0; position < target.length; position++) {
+    var existing = target[position];
+    if (existing && existing.id !== undefined && existing.id !== null) {
+      positions[String(existing.id)] = position;
+    }
+  }
+  var hasHoles = false;
   operations.forEach(function (operation) {
     var current = map[operation.id];
     if (operation.type === 'add') {
@@ -122,6 +131,7 @@ function applySideOperations(target, operations, kind, result, deleted) {
         result.duplicate.push({ kind: kind, id: operation.id });
         return;
       }
+      positions[operation.id] = target.length;
       target.push(operation.value);
       map[operation.id] = operation.value;
       forgetDeleted(deleted, operation.id);
@@ -137,12 +147,8 @@ function applySideOperations(target, operations, kind, result, deleted) {
       if (operation.baseHash && operation.baseHash !== fingerprint(current)) {
         result.overwritten.push({ kind: kind, id: operation.id });
       }
-      for (var index = 0; index < target.length; index++) {
-        if (target[index].id === operation.id) {
-          target[index] = operation.value;
-          break;
-        }
-      }
+      var updatePosition = positions[operation.id];
+      if (updatePosition !== undefined) target[updatePosition] = operation.value;
       map[operation.id] = operation.value;
       forgetDeleted(deleted, operation.id);
       result.updated.push({ kind: kind, id: operation.id });
@@ -157,17 +163,24 @@ function applySideOperations(target, operations, kind, result, deleted) {
     if (operation.baseHash && operation.baseHash !== fingerprint(current)) {
       result.overwritten.push({ kind: kind, id: operation.id });
     }
-    for (var i = 0; i < target.length; i++) {
-      if (target[i].id === operation.id) {
-        target.splice(i, 1);
-        break;
-      }
+    var removePosition = positions[operation.id];
+    if (removePosition !== undefined) {
+      target[removePosition] = null;
+      hasHoles = true;
     }
+    delete positions[operation.id];
     delete map[operation.id];
     rememberDeleted(deleted, operation.id);
     result.removed.push({ kind: kind, id: operation.id });
     result.changed = true;
   });
+  if (hasHoles) {
+    var writeIndex = 0;
+    for (var readIndex = 0; readIndex < target.length; readIndex++) {
+      if (target[readIndex]) target[writeIndex++] = target[readIndex];
+    }
+    target.length = writeIndex;
+  }
 }
 
 function assertCurrentRevision(current, expectedRevision, message) {

@@ -1026,10 +1026,9 @@ html.is-dark.fx-enabled .tabbar .tab-thumb {
   from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.985); }
   to { opacity: 1; transform: none; }
 }
-html.fx-enabled .record-list.is-staggering .row,
-html.fx-enabled .record-list.is-staggering .day-group .row,
-html.fx-enabled .plan-list.is-staggering .plan-item,
-html.fx-enabled .progress-chain.is-staggering .progress-item {
+html.fx-enabled .record-list .row.is-stagger-item,
+html.fx-enabled .plan-list .plan-item.is-stagger-item,
+html.fx-enabled .progress-chain .progress-item.is-stagger-item {
   animation: fx-stagger-in .46s var(--ease) both;
   animation-delay: calc(var(--fx-i, 0) * 34ms);
 }
@@ -1141,6 +1140,21 @@ html.fx-low-power .tab-item.is-active::after { animation: none !important; }
 html.fx-low-power .ck-cell.is-today { animation: none !important; }
 html.fx-low-power .hero > .fx-hero-aura { opacity: .45; }
 html.fx-low-power .hero::before { animation: none !important; }
+
+/* 空闲降级：8 秒没有输入（或窗口失焦、被遮挡）后暂停全部动画。
+   用 paused 而不是 none：画面停在当前一帧，不会跳回起点；任何输入立即恢复。 */
+html.fx-idle,
+html.fx-idle *,
+html.fx-idle *::before,
+html.fx-idle *::after {
+  animation-play-state: paused !important;
+}
+/* 提示条可能是后台事件自己弹出来的（手机同步、保存失败），不能让它停在透明帧 */
+html.fx-idle .toast-wrap,
+html.fx-idle .toast-wrap * {
+  animation-play-state: running !important;
+}
+html.fx-idle .spotlight { opacity: 0 !important; }
 
 /* 减少动态：新特效层一并关停 */
 @media (prefers-reduced-motion: reduce) {
@@ -5636,6 +5650,18 @@ html.is-dark .field select { color-scheme: dark; }
       </label>
       <p class="settings-hint" id="settingsCloseHint">当前：关闭窗口前会弹出确认。</p>
     </div>
+    <div class="settings-item">
+      <label class="settings-row" for="settingReleaseMemory">
+        <span class="settings-copy">
+          <strong>托盘后释放内存</strong>
+          <small>在托盘待满 5 分钟后卸载页面，点托盘图标重新加载</small>
+        </span>
+        <input type="checkbox" class="settings-checkbox" id="settingReleaseMemory"
+               aria-describedby="settingsReleaseHint">
+        <span class="settings-switch" aria-hidden="true"><span></span></span>
+      </label>
+      <p class="settings-hint" id="settingsReleaseHint">当前：托盘里保持页面常驻，恢复最快。</p>
+    </div>
   </section>
 
   <section class="settings-section" aria-labelledby="settingsSoundTitle">
@@ -6053,7 +6079,7 @@ html.is-dark .field select { color-scheme: dark; }
     return buildDate(date.getFullYear(), date.getMonth() + 1, date.getDate());
   }
 
-  function parseEntryDate(raw, today) {
+  function parseEntryDateUncached(raw, today, state) {
     if (raw === null || raw === undefined) return { ok: false, reason: 'missing' };
     if (typeof raw === 'number') {
       if (!isFinite(raw)) return { ok: false, reason: 'unparsable' };
@@ -6075,6 +6101,8 @@ html.is-dark .field select { color-scheme: dark; }
 
     var monthDay = text.match(/^(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?$/);
     if (monthDay) {
+      // 不含年份时要靠"今天"推断年份，结果会随日期变化，缓存方需要知道这一点
+      if (state && !today) state.dayDependent = true;
       var currentToday = today || todayISO();
       var thisYear = currentToday.slice(0, 4);
       var guess = buildDate(thisYear, monthDay[1], monthDay[2]);
@@ -6086,6 +6114,32 @@ html.is-dark .field select { color-scheme: dark; }
     }
 
     return { ok: false, reason: 'unparsable' };
+  }
+
+  var PARSE_CACHE_LIMIT = 4000;
+  var entryDateParseCache = typeof Map === 'function' ? new Map() : null;
+
+  // 同一条记录的日期在一次渲染里会被筛选、分组、签到、统计反复追问，
+  // 而每次解析都要跑多条正则。这里按原始文本缓存结果：日期重复率很高，
+  // 命中率通常在 90% 以上，整表重扫的成本随之降到一次 Map 查找。
+  function parseEntryDate(raw, today) {
+    if (!entryDateParseCache || typeof raw !== 'string') {
+      return parseEntryDateUncached(raw, today, null);
+    }
+    var key = today ? raw + '\u0000' + today : raw;
+    var hit = entryDateParseCache.get(key);
+    if (hit) {
+      if (!hit.dayDependent || hit.dayStamp === todayISO()) return hit.result;
+    }
+    var state = { dayDependent: false };
+    var result = parseEntryDateUncached(raw, today, state);
+    if (entryDateParseCache.size >= PARSE_CACHE_LIMIT) entryDateParseCache.clear();
+    entryDateParseCache.set(key, {
+      result: result,
+      dayDependent: state.dayDependent,
+      dayStamp: state.dayDependent ? todayISO() : ''
+    });
+    return result;
   }
 
   function normalizeCheckins(list) {
@@ -6225,6 +6279,7 @@ html.is-dark .field select { color-scheme: dark; }
         patch.add.push({ value: record });
         return;
       }
+      if (base[id] === record) return;
       var previous = JSON.stringify(base[id]);
       if (previous !== JSON.stringify(record)) {
         patch.update.push({ id: id, value: record, baseHash: previous });
@@ -9485,23 +9540,36 @@ html.is-dark .field select { color-scheme: dark; }
     function applyStagger(container, selector) {
       if (!container || !selector || destroyed) return;
       if (reduced()) return;
+      // 空闲时后台也可能被同步刷新（手机记账），这时候不该再播入场动画，
+      // 否则动画被 fx-idle 暂停，新记录会停在透明状态直到下一次操作。
+      if (root.classList.contains('fx-idle')) return;
       var items = typeof container.querySelectorAll === 'function'
         ? container.querySelectorAll(selector)
         : [];
       if (!items || !items.length) return;
-      // 序号写入 CSS 变量即可，不读布局、不强制回流。
-      // 列表重绘时给每一项按位置拍一张「快照」，之后每次重绘只播放一次 800ms 的入场。
+      // 只给首屏能看到的十几项播放入场：长列表（明细最多 200 行）如果整片同时播动画，
+      // 每次保存都要为上百个元素建合成层，动画本身也会一起抢占主线程。
+      var previous = typeof container.querySelectorAll === 'function'
+        ? container.querySelectorAll('.is-stagger-item')
+        : [];
+      for (var p = 0; p < previous.length; p++) {
+        if (previous[p] && previous[p].classList) previous[p].classList.remove('is-stagger-item');
+      }
       var limit = Math.min(items.length, 14);
       for (var i = 0; i < limit; i++) {
         var node = items[i];
-        if (node && node.style) node.style.setProperty('--fx-i', String(Math.min(i, 10)));
+        if (!node || !node.style) continue;
+        node.style.setProperty('--fx-i', String(Math.min(i, 10)));
+        if (node.classList) node.classList.add('is-stagger-item');
       }
       if (container.__fxStaggerTimer) win.clearTimeout(container.__fxStaggerTimer);
-      container.classList.remove('is-staggering');
-      container.classList.add('is-staggering');
       container.__fxStaggerTimer = win.setTimeout(function () {
         container.__fxStaggerTimer = 0;
-        if (container && container.classList) container.classList.remove('is-staggering');
+        if (!container || typeof container.querySelectorAll !== 'function') return;
+        var marked = container.querySelectorAll('.is-stagger-item');
+        for (var k = 0; k < marked.length; k++) {
+          if (marked[k] && marked[k].classList) marked[k].classList.remove('is-stagger-item');
+        }
       }, 900);
     }
 
@@ -9962,28 +10030,35 @@ html.is-dark .field select { color-scheme: dark; }
           delete animatedNumbers[item.id];
         }
       }
-      if (numberTreeObserver || typeof win.MutationObserver !== 'function') return;
-      var target = doc.body || doc.documentElement;
-      if (!target) return;
-      numberTreeObserver = new win.MutationObserver(function (mutations) {
-        if (destroyed) return;
-        var seen = null;
-        for (var m = 0; m < mutations.length; m++) {
-          var mutation = mutations[m];
-          var changed = mutation.target;
-          if (changed && changed.nodeType === 3) changed = changed.parentNode;
-          var host = changed && changed.closest ? changed.closest(NUMBER_SELECTOR) : null;
-          if (!host) continue;
-          var entry = NUMBER_BY_ID[host.__tallyNodeId];
-          if (!entry || entry.node !== host) continue;
-          if (!seen) seen = [];
-          if (seen.indexOf(entry) < 0) seen.push(entry);
-        }
-        if (!seen) return;
-        for (var k = 0; k < seen.length; k++) handleNumberMutation(seen[k]);
-      });
-      numberTreeObserver.observe(target, { childList: true, characterData: true, subtree: true });
-      observers.push(numberTreeObserver);
+      if (typeof win.MutationObserver !== 'function') return;
+      if (!numberTreeObserver) {
+        numberTreeObserver = new win.MutationObserver(function (mutations) {
+          if (destroyed) return;
+          var seen = null;
+          for (var m = 0; m < mutations.length; m++) {
+            var mutation = mutations[m];
+            var changed = mutation.target;
+            if (changed && changed.nodeType === 3) changed = changed.parentNode;
+            var host = changed && changed.closest ? changed.closest(NUMBER_SELECTOR) : null;
+            if (!host) continue;
+            var entry = NUMBER_BY_ID[host.__tallyNodeId];
+            if (!entry || entry.node !== host) continue;
+            if (!seen) seen = [];
+            if (seen.indexOf(entry) < 0) seen.push(entry);
+          }
+          if (!seen) return;
+          for (var k = 0; k < seen.length; k++) handleNumberMutation(seen[k]);
+        });
+        observers.push(numberTreeObserver);
+      }
+      // 只观察这十几个数字节点本身：明细列表每次重绘上千条 mutation，
+      // 如果监听 body 整棵树，每条都要跑一遍 closest()，纯属替列表重建交税。
+      for (var f = 0; f < found.length; f++) {
+        var target = found[f];
+        if (target.observed || !target.node) continue;
+        target.observed = true;
+        numberTreeObserver.observe(target.node, { childList: true, characterData: true, subtree: true });
+      }
     }
 
     function findOverlayCard(overlay) {
@@ -10102,6 +10177,64 @@ html.is-dark .field select { color-scheme: dark; }
       });
     }
 
+    /* ---------- 空闲降级：长时间没有操作时把常驻动画全部暂停 ---------- */
+    var IDLE_DELAY = 8000;
+    var idleTimer = 0;
+    var idleBound = false;
+    var lastActivityAt = 0;
+
+    function goIdle() {
+      idleTimer = 0;
+      if (destroyed) return;
+      root.classList.add('fx-idle');
+    }
+
+    // 指针移动每秒能触发上百次，这里按 400ms 合并：只有真正"安静下来"才重新计时。
+    function wake() {
+      if (destroyed) return;
+      var now = Date.now();
+      if (now - lastActivityAt < 400 && !root.classList.contains('fx-idle')) return;
+      lastActivityAt = now;
+      if (root.classList.contains('fx-idle')) root.classList.remove('fx-idle');
+      if (idleTimer) win.clearTimeout(idleTimer);
+      idleTimer = win.setTimeout(goIdle, IDLE_DELAY);
+    }
+
+    function sleepNow() {
+      if (idleTimer) {
+        win.clearTimeout(idleTimer);
+        idleTimer = 0;
+      }
+      goIdle();
+    }
+
+    function bindIdle() {
+      if (idleBound || destroyed) return;
+      idleBound = true;
+      listen(doc, 'pointermove', wake, true);
+      listen(doc, 'pointerdown', wake, true);
+      listen(doc, 'keydown', wake, true);
+      listen(doc, 'wheel', wake, true);
+      listen(win, 'scroll', wake, true);
+      listen(doc, 'focusin', wake, true);
+      listen(win, 'focus', wake, true);
+      listen(win, 'blur', sleepNow, true);
+      listen(doc, 'visibilitychange', function () {
+        if (doc.hidden) sleepNow();
+        else wake();
+      }, true);
+      addCleanup(function () {
+        if (idleTimer) {
+          win.clearTimeout(idleTimer);
+          idleTimer = 0;
+        }
+        idleBound = false;
+        root.classList.remove('fx-idle');
+      });
+      if (doc.hidden) sleepNow();
+      else wake();
+    }
+
     function handleMediaChange() {
       root.classList.toggle('fx-motion-ok', !reduced());
       if (reduced()) {
@@ -10202,6 +10335,7 @@ html.is-dark .field select { color-scheme: dark; }
       } else if (transparencyQuery && typeof transparencyQuery.addListener === 'function') {
         transparencyQuery.addListener(syncTransparency);
       }
+      bindIdle();
       cleanupBound = true;
     }
 
@@ -10240,6 +10374,7 @@ html.is-dark .field select { color-scheme: dark; }
       removeListeners();
       cleanupBound = false;
       removeDecorations();
+      root.classList.remove('fx-idle');
       root.classList.remove('fx-low-power');
       root.classList.remove('fx-enabled', 'fx-motion-ok', 'fx-solid-exits');
     }
@@ -10305,6 +10440,7 @@ html.is-dark .field select { color-scheme: dark; }
   var RECOVERY_KEY = STORE_KEY + '_recovery';
   var CLOSE_PREF_KEY = STORE_KEY + '_desktop_close';
   var SOUND_PREF_KEY = STORE_KEY + '_sound';
+  var MEMORY_PREF_KEY = STORE_KEY + '_memory';
   var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_PLAN_TEXT = 100;
@@ -10750,13 +10886,14 @@ html.is-dark .field select { color-scheme: dark; }
     state.entries = Array.isArray(book && book.entries) ? book.entries : [];
     state.plans = normalizePlans(book && book.plans);
     var nextRevision = Number(revision) || bookSession.revision;
-    var nextRaw = raw || JSON.stringify({
-      v: 4,
-      entries: state.entries,
-      checkins: checkinDates(),
-      plans: state.plans
-    });
     if (!sessionAccepted) {
+      // 只有需要会话自己接管时才会写回 raw；否则这次整本序列化 + 全表签到计算完全是白做的
+      var nextRaw = raw || JSON.stringify({
+        v: 4,
+        entries: state.entries,
+        checkins: checkinDates(),
+        plans: state.plans
+      });
       bookSession.acceptBook({ v: 4, entries: state.entries, plans: state.plans }, nextRevision, nextRaw);
     }
     bookLocked = false;
@@ -11041,6 +11178,7 @@ html.is-dark .field select { color-scheme: dark; }
     'planProgressInput', 'planProgressTip', 'btnCancelPlanProgress', 'btnTheme', 'themeIcon', 'themePop',
     'btnSettings', 'appVersion', 'settingsPop', 'settingStartupEnabled', 'settingsStartupHint', 'settingClosePrompt',
     'settingsCloseHint', 'settingSoundEnabled', 'settingsSoundHint', 'soundPresets', 'settingSoundVolume', 'settingsSoundVolumeText',
+    'settingReleaseMemory', 'settingsReleaseHint',
     'btnPreviewSound', 'closeConfirmModal', 'closeRemember', 'btnCloseMinimize', 'btnCloseExit', 'actionConfirmModal',
     'actionConfirmTitle', 'actionConfirmMessage', 'btnActionConfirmCancel', 'btnActionConfirmOk', 'storeNote', 'dataNote',
     'btnShare', 'shareModal', 'shareModalTitle', 'shareModalBody', 'shareModalActions', 'btnUpdate',
@@ -13692,6 +13830,7 @@ html.is-dark .field select { color-scheme: dark; }
 
   var closeUiBound = false;
   var closePreference = { prompt: true, action: 'exit' };
+  var memoryPreference = { releaseOnTray: false };
   var closeFocusBefore = null;
   var soundPreference = { enabled: true, preset: 'chime', volume: 60 };
   var soundContext = null;
@@ -13735,6 +13874,42 @@ html.is-dark .field select { color-scheme: dark; }
         ? '当前：关闭窗口时直接最小化到托盘。'
         : '当前：关闭窗口时直接退出。';
     }
+  }
+
+  function loadMemoryPreference() {
+    var pref = { releaseOnTray: false };
+    try {
+      var raw = browserStorage.getItem(MEMORY_PREF_KEY);
+      if (!raw) return pref;
+      var saved = JSON.parse(raw);
+      if (saved && typeof saved.releaseOnTray === 'boolean') pref.releaseOnTray = saved.releaseOnTray;
+    } catch (e) {
+      console.warn('内存偏好读取失败，使用默认设置', e);
+    }
+    return pref;
+  }
+
+  function saveMemoryPreference(enabled) {
+    memoryPreference = { releaseOnTray: !!enabled };
+    try {
+      browserStorage.setItem(MEMORY_PREF_KEY, JSON.stringify(memoryPreference));
+    } catch (e) {
+      console.warn('内存偏好保存失败', e);
+    }
+    syncMemorySettingUI();
+  }
+
+  function syncMemorySettingUI() {
+    if (el.settingReleaseMemory) el.settingReleaseMemory.checked = memoryPreference.releaseOnTray;
+    if (!el.settingsReleaseHint) return;
+    el.settingsReleaseHint.textContent = memoryPreference.releaseOnTray
+      ? '当前：托盘待满 5 分钟后释放内存，点托盘图标会重新加载。'
+      : '当前：托盘里保持页面常驻，恢复最快。';
+  }
+
+  function applyMemoryPreference() {
+    if (!desktopBridge || typeof desktopBridge.setReleaseMemory !== 'function') return;
+    desktopBridge.setReleaseMemory(!!memoryPreference.releaseOnTray);
   }
 
   function normalizeStartupState(state) {
@@ -14091,7 +14266,14 @@ html.is-dark .field select { color-scheme: dark; }
     closeCloseConfirm(false, false);
     if (!desktopBridge) return;
     if (target === 'minimize') {
-      if (typeof desktopBridge.minimizeToTray === 'function') desktopBridge.minimizeToTray();
+      if (typeof desktopBridge.minimizeToTray === 'function') {
+        // 带上"有没有没保存的输入 / 正在下载更新"，主进程据此决定托盘后要不要释放页面
+        var hasDraft = !!(el.entryAmount && el.entryAmount.value.trim()) ||
+          !!(el.entryNote && el.entryNote.value.trim());
+        var updateBusy = !!(updateUiState && (updateUiState.status === 'downloading' ||
+          updateUiState.status === 'checking'));
+        desktopBridge.minimizeToTray({ draft: hasDraft, busy: updateBusy });
+      }
     } else if (typeof desktopBridge.closeWindow === 'function') {
       desktopBridge.closeWindow();
     }
@@ -14112,8 +14294,11 @@ html.is-dark .field select { color-scheme: dark; }
     bindNativeDialogCancel(el.closeConfirmModal, function () { closeCloseConfirm(true, true); });
     closePreference = loadClosePreference();
     soundPreference = loadSoundPreference();
+    memoryPreference = loadMemoryPreference();
     syncCloseSettingUI();
+    syncMemorySettingUI();
     syncSoundSettingUI();
+    applyMemoryPreference();
     refreshStartupState();
 
     if (el.btnSettings) {
@@ -14130,6 +14315,12 @@ html.is-dark .field select { color-scheme: dark; }
     if (el.settingClosePrompt) {
       el.settingClosePrompt.addEventListener('change', function () {
         saveClosePreference(el.settingClosePrompt.checked, closePreference.action);
+      });
+    }
+    if (el.settingReleaseMemory) {
+      el.settingReleaseMemory.addEventListener('change', function () {
+        saveMemoryPreference(el.settingReleaseMemory.checked);
+        applyMemoryPreference();
       });
     }
     if (el.settingStartupEnabled) {

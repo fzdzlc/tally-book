@@ -30,6 +30,12 @@ function createDesktopShell(options) {
   var mainWindowRendererReady = false;
   var rendererRecoveryOpen = false;
   var smokeCloseRequested = false;
+  var releaseDelayMs = Number(options.releaseDelayMs) > 0 ? Number(options.releaseDelayMs) : 5 * 60 * 1000;
+  var releaseMemoryEnabled = false;
+  var releaseTimer = null;
+  var memoryReleased = false;
+  var forceShowNextWindow = false;
+  var hideContext = { draft: false, busy: false };
 
   function denyPermission(requestingWebContents, permission, callback) {
     callback(false);
@@ -123,7 +129,12 @@ function createDesktopShell(options) {
   }
 
   function showMainWindow() {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      // 页面已经被释放：重新创建一个并直接显示（开机自启的静默逻辑不再生效）
+      forceShowNextWindow = true;
+      createWindow();
+      return;
+    }
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
@@ -176,9 +187,54 @@ function createDesktopShell(options) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
   }
 
-  function minimizeWindowToTray() {
+  function minimizeWindowToTray(context) {
     closeRequestPending = false;
+    hideContext = {
+      draft: !!(context && context.draft),
+      busy: !!(context && context.busy)
+    };
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+  }
+
+  function cancelMemoryRelease() {
+    if (!releaseTimer) return;
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+  }
+
+  function releaseMemoryNow() {
+    releaseTimer = null;
+    var window = mainWindow;
+    if (!releaseMemoryEnabled || !window || window.isDestroyed()) return;
+    if (window.isVisible()) return;
+    // 有没保存的输入或正在下载更新时不动它，避免把用户正在做的事丢掉
+    if (hideContext.draft || hideContext.busy) return;
+    memoryReleased = true;
+    mainWindow = null;
+    try {
+      window.destroy();
+    } catch (error) {
+      memoryReleased = false;
+      mainWindow = window;
+      console.warn('释放页面内存失败：' + (error && error.message ? error.message : error));
+    }
+  }
+
+  function scheduleMemoryRelease() {
+    cancelMemoryRelease();
+    if (!releaseMemoryEnabled) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    releaseTimer = setTimeout(releaseMemoryNow, releaseDelayMs);
+    if (releaseTimer && typeof releaseTimer.unref === 'function') releaseTimer.unref();
+  }
+
+  function setReleaseMemory(enabled) {
+    releaseMemoryEnabled = enabled === true;
+    if (!releaseMemoryEnabled) {
+      cancelMemoryRelease();
+      return;
+    }
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) scheduleMemoryRelease();
   }
 
   function cancelWindowClose() {
@@ -198,6 +254,7 @@ function createDesktopShell(options) {
       return null;
     }
 
+    memoryReleased = false;
     mainWindow = new BrowserWindow({
       width: 1280,
       height: 860,
@@ -291,7 +348,8 @@ function createDesktopShell(options) {
     });
 
     mainWindow.once('ready-to-show', function () {
-      if (!isSmokeTest && mainWindow && (!isStartupLaunch || !tray)) mainWindow.show();
+      if (!isSmokeTest && mainWindow && (forceShowNextWindow || !isStartupLaunch || !tray)) mainWindow.show();
+      forceShowNextWindow = false;
       notifyWindowState();
     });
     mainWindow.on('close', function (event) {
@@ -306,6 +364,15 @@ function createDesktopShell(options) {
     });
     mainWindow.on('closed', function () {
       mainWindow = null;
+    });
+    mainWindow.on('hide', function () {
+      scheduleMemoryRelease();
+    });
+    mainWindow.on('show', function () {
+      cancelMemoryRelease();
+    });
+    mainWindow.on('focus', function () {
+      cancelMemoryRelease();
     });
     createTray();
 
@@ -338,6 +405,10 @@ function createDesktopShell(options) {
     cancelWindowClose: cancelWindowClose,
     getSmokeCloseRequested: function () { return smokeCloseRequested; },
     setSmokeCloseRequested: function (value) { smokeCloseRequested = value === true; },
+    setReleaseMemory: setReleaseMemory,
+    releaseMemoryNow: releaseMemoryNow,
+    isMemoryReleased: function () { return memoryReleased; },
+    shouldKeepTrayAlive: function () { return memoryReleased && !!tray; },
     titlebarHeight: titlebarHeight
   };
 }

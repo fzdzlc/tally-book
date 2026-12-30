@@ -478,7 +478,7 @@ async function runCloseUiTest(window, context) {
     ].join('\n'), true);
     if (!initial.settingsVisible) throw new Error('左下角设置入口未显示');
     if (!initial.dialogHidden) throw new Error('关闭确认框初始应收起');
-    if (!initial.promptChecked) throw new Error('关闭确认初始应开启');
+    if (!initial.promptChecked) throw new Error('关闭确认初始应开启：' + JSON.stringify(initial));
     if (!initial.soundEnabled || initial.soundPreset !== 'chime' || initial.soundVolume !== '60') {
       throw new Error('任务完成音效初始设置不正确');
     }
@@ -803,7 +803,23 @@ async function runCloseUiTest(window, context) {
     await wait(180);
     if (!closeRequested()) throw new Error('直接退出未触发关闭动作');
 
-    console.log('[close-smoke-ok] 开机自启说明、设置、音效、完成动效、确认、取消、标题栏最小化保留任务栏、关闭后最小化到托盘、记住选择与恢复均通过');
+    // 托盘释放内存：隐藏 → 释放页面 → 再打开必须重建窗口并重新加载账本页面
+    desktopShell.setReleaseMemory(true);
+    desktopShell.minimizeWindowToTray({ draft: false, busy: false });
+    await wait(150);
+    desktopShell.releaseMemoryNow();
+    if (!desktopShell.isMemoryReleased()) throw new Error('托盘后没有释放页面内存');
+    if (desktopShell.getWindow()) throw new Error('释放后仍然持有窗口引用');
+    desktopShell.showMainWindow();
+    await wait(1600);
+    var rebuilt = desktopShell.getWindow();
+    if (!rebuilt || rebuilt.isDestroyed()) throw new Error('点托盘后没有重建窗口');
+    var rebuiltTitle = await rebuilt.webContents.executeJavaScript('document.title', true);
+    if (!rebuiltTitle || rebuiltTitle.indexOf('小账本') < 0) {
+      throw new Error('重建窗口没有加载账本页面：' + rebuiltTitle);
+    }
+
+    console.log('[close-smoke-ok] 开机自启说明、设置、音效、完成动效、确认、取消、标题栏最小化保留任务栏、关闭后最小化到托盘、记住选择与恢复、托盘释放内存后重建窗口均通过');
     app.exit(0);
   } catch (error) {
     console.error('[close-smoke-fail] ' + (error && error.stack ? error.stack : error));

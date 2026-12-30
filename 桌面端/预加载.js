@@ -71,8 +71,11 @@ contextBridge.exposeInMainWorld('tallyDesktop', {
   closeWindow: function () {
     ipcRenderer.send('desktop:window-close');
   },
-  minimizeToTray: function () {
-    ipcRenderer.send('desktop:window-to-tray');
+  minimizeToTray: function (state) {
+    ipcRenderer.send('desktop:window-to-tray', state && typeof state === 'object' ? state : null);
+  },
+  setReleaseMemory: function (enabled) {
+    ipcRenderer.send('desktop:set-release-memory', enabled === true);
   },
   getStartupState: function () {
     return ipcRenderer.invoke('desktop:get-startup-state');

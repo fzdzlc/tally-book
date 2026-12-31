@@ -39,42 +39,43 @@
   --fill-strong: rgba(120, 120, 128, .2);
   --grain-tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
 
-  /* ---- 液态玻璃（liquid glass）----
-     规格：清透玻璃底 + 24px 背景模糊 + 顶部镜面高光 + 底部焦散 +
-           1px 高亮白边 + 边缘内折射光
+  /* ---- 液态玻璃（liquid glass）：只服务外壳 ----
+     规格：清透玻璃底 + 16px 背景模糊 + 1px 内高光边 + 轻折射
+     适用范围：顶栏 / 弹层 / 弹窗与移动端 sheet / Tab 栏 / toast
+     主内容（hero、各类卡片）改用下面的 --surface-* 实色面板，不再叠玻璃
      --panel 保持不透明，作为染色与回退实色的基准 */
   --glass-base: color-mix(in srgb, var(--panel) 22%, transparent); /* 清透玻璃底色 */
   --glass-wash: rgba(255, 255, 255, .14);      /* 上部柔光，只提亮不糊白 */
   --glass-soft: color-mix(in srgb, var(--panel) 12%, transparent); /* 次级软底 */
   --glass-tint: radial-gradient(120% 120% at 50% 100%,
     color-mix(in srgb, var(--brand) 5%, transparent), transparent 70%); /* 品牌色微染（必须是图像层） */
-  --glass-edge: rgba(255, 255, 255, .72);      /* 1px 高亮白边 = 物理厚度 */
-  --glass-blur: 24px;                          /* 背景模糊半径 */
-  --glass-sat: 1.40;                           /* 提饱和，透出光晕的色彩 */
-  --glass-sheen: rgba(255, 255, 255, .78);     /* 上缘内高光 */
+  --glass-edge: rgba(255, 255, 255, .56);      /* 1px 高亮白边 = 物理厚度 */
+  --glass-blur: 16px;                          /* 外壳背景模糊：收敛在 10–20px */
+  --glass-blur-pop: 18px;                      /* 弹层/弹窗：略高一点，仍在范围内 */
+  --glass-sat: 1.25;                           /* 提饱和，透出光晕的色彩 */
+  --glass-sheen: rgba(255, 255, 255, .62);     /* 上缘内高光 */
   --glass-spec: linear-gradient(135deg,
-    rgba(255, 255, 255, .45) 0%,
-    rgba(255, 255, 255, .12) 18%,
-    rgba(255, 255, 255, .01) 38%,
-    transparent 56%);                         /* 左上角镜面高光 */
+    rgba(255, 255, 255, .22) 0%,
+    rgba(255, 255, 255, .06) 20%,
+    transparent 46%);                         /* 左上角柔光，不做镜面 */
   --glass-caustic: linear-gradient(0deg,
-    rgba(255, 255, 255, .14) 0%,
-    rgba(255, 255, 255, .03) 14%,
-    transparent 30%);                         /* 底缘焦散反光 */
+    rgba(255, 255, 255, .08) 0%,
+    rgba(255, 255, 255, .02) 12%,
+    transparent 26%);                         /* 底缘轻焦散 */
   --glass-ring: linear-gradient(135deg,
-    rgba(255, 255, 255, .98) 0%,
-    rgba(255, 255, 255, .18) 22%,
-    rgba(255, 255, 255, .55) 48%,
-    rgba(255, 255, 255, .08) 74%,
-    rgba(255, 255, 255, .90) 100%);          /* 沿边缘走一圈的边光 */
+    rgba(255, 255, 255, .62) 0%,
+    rgba(255, 255, 255, .12) 24%,
+    rgba(255, 255, 255, .34) 50%,
+    rgba(255, 255, 255, .06) 76%,
+    rgba(255, 255, 255, .52) 100%);          /* 沿边缘走一圈的边光 */
   --glass-shadow: 0 28px 64px -30px rgba(28, 28, 40, .30), 0 2px 8px rgba(28, 28, 40, .06),
     0 0 0 1px rgba(60, 60, 67, .05),
-    inset 0 1px 0 rgba(255, 255, 255, .88), inset 0 -1px 0 rgba(255, 255, 255, .42),
-    inset 0 0 0 1px rgba(255, 255, 255, .10);
+    inset 0 1px 0 rgba(255, 255, 255, .72), inset 0 -1px 0 rgba(255, 255, 255, .30),
+    inset 0 0 0 1px rgba(255, 255, 255, .08);
   --glass-shadow-lg: 0 42px 90px -38px rgba(28, 28, 40, .35), 0 6px 18px rgba(28, 28, 40, .08),
     0 0 0 1px rgba(60, 60, 67, .06),
-    inset 0 1.5px 0 rgba(255, 255, 255, .92), inset 0 -1px 0 rgba(255, 255, 255, .48),
-    inset 0 0 0 1px rgba(255, 255, 255, .12);
+    inset 0 1px 0 rgba(255, 255, 255, .78), inset 0 -1px 0 rgba(255, 255, 255, .32),
+    inset 0 0 0 1px rgba(255, 255, 255, .08);
   --glass-panel-bg:
     var(--glass-spec),
     radial-gradient(120% 90% at 18% 0%, var(--glass-wash), transparent 58%),
@@ -93,6 +94,16 @@
     linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .06)),
     color-mix(in srgb, var(--panel) 14%, transparent);
   --panel-solid: #ffffff;                   /* 不支持 backdrop-filter 时的回退实色 */
+
+  /* ---- 主内容实色面板：不叠玻璃，只留发丝边与轻落影 ----
+     金额与正文只和 --panel 对比，透明度和模糊一律不参与 */
+  --surface-bg: var(--panel);
+  --surface-shadow: 0 0 0 1px var(--line),
+    0 14px 30px -26px rgba(28, 28, 40, .24), 0 1px 2px rgba(28, 28, 40, .05),
+    inset 0 1px 0 rgba(255, 255, 255, .70);
+  --surface-shadow-lg: 0 0 0 1px var(--line),
+    0 20px 44px -30px rgba(28, 28, 40, .28), 0 2px 6px rgba(28, 28, 40, .06),
+    inset 0 1px 0 rgba(255, 255, 255, .80);
 
   /* ---- 鼠标聚光灯：一团跟着指针走的柔光 ---- */
   --spot-size: 220px;
@@ -187,31 +198,36 @@
     --glass-soft: rgba(255, 255, 255, .06);
     --glass-tint: radial-gradient(120% 120% at 50% 100%,
       color-mix(in srgb, var(--brand) 7%, transparent), transparent 72%);
-    --glass-sat: 1.30;
-    --glass-edge: rgba(255, 255, 255, .34);
-    --glass-sheen: rgba(255, 255, 255, .20);
+    --glass-sat: 1.22;
+    --glass-edge: rgba(255, 255, 255, .30);
+    --glass-sheen: rgba(255, 255, 255, .18);
     --glass-spec: linear-gradient(135deg,
-      rgba(255, 255, 255, .20) 0%,
-      rgba(255, 255, 255, .05) 22%,
-      transparent 48%);
+      rgba(255, 255, 255, .16) 0%,
+      rgba(255, 255, 255, .04) 24%,
+      transparent 52%);
     --glass-caustic: linear-gradient(0deg,
-      rgba(255, 255, 255, .07) 0%,
-      transparent 30%);
+      rgba(255, 255, 255, .05) 0%,
+      transparent 26%);
     --glass-ring: linear-gradient(135deg,
-      rgba(255, 255, 255, .52) 0%,
-      rgba(255, 255, 255, .07) 26%,
-      rgba(255, 255, 255, .28) 52%,
-      rgba(255, 255, 255, .04) 76%,
-      rgba(255, 255, 255, .40) 100%);
+      rgba(255, 255, 255, .40) 0%,
+      rgba(255, 255, 255, .06) 26%,
+      rgba(255, 255, 255, .22) 52%,
+      rgba(255, 255, 255, .03) 76%,
+      rgba(255, 255, 255, .32) 100%);
     --glass-shadow: 0 28px 64px -30px rgba(0, 0, 0, .82), 0 2px 8px rgba(0, 0, 0, .48),
-      inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(255, 255, 255, .06);
+      inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 0 0 1px rgba(255, 255, 255, .05);
     --glass-shadow-lg: 0 44px 92px -36px rgba(0, 0, 0, .92), 0 6px 18px rgba(0, 0, 0, .55),
-      inset 0 1.5px 0 rgba(255, 255, 255, .26), inset 0 0 0 1px rgba(255, 255, 255, .08);
+      inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(255, 255, 255, .06);
     --glass-pop-fill: color-mix(in srgb, var(--bg) 93%, transparent);
     --glass-control-bg:
       linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .02)),
       color-mix(in srgb, var(--bg) 44%, transparent);
     --panel-solid: #1c1c24;
+
+    --surface-shadow: 0 0 0 1px var(--line),
+      0 16px 32px -26px rgba(0, 0, 0, .72), inset 0 1px 0 rgba(255, 255, 255, .05);
+    --surface-shadow-lg: 0 0 0 1px var(--line),
+      0 22px 48px -30px rgba(0, 0, 0, .80), inset 0 1px 0 rgba(255, 255, 255, .07);
 
     --spot-core: rgba(255, 255, 255, .70);
     --spot-halo: color-mix(in srgb, var(--brand) 45%, transparent);
@@ -310,7 +326,7 @@ html.fx-enabled .hero {
 html.fx-enabled .hero::after {
   background:
     radial-gradient(circle at var(--fx-glow-x, 50%) var(--fx-glow-y, 30%),
-      color-mix(in srgb, var(--brand) 34%, transparent), transparent 38%),
+      color-mix(in srgb, var(--brand) 18%, transparent), transparent 38%),
     var(--glass-ring);
   opacity: 1;
   transition: opacity var(--dur) var(--ease);
@@ -339,14 +355,14 @@ html.fx-enabled .plans-card {
   html.fx-enabled .checkin:hover {
     box-shadow:
       0 32px 70px -36px color-mix(in srgb, var(--brand) 30%, transparent),
-      var(--glass-shadow);
+      var(--surface-shadow);
   }
   html.fx-enabled .entry-card:hover,
   html.fx-enabled .records:hover,
   html.fx-enabled .data-card:hover {
     box-shadow:
       0 34px 76px -40px color-mix(in srgb, var(--brand) 24%, transparent),
-      var(--glass-shadow-lg);
+      var(--surface-shadow-lg);
   }
 }
 
@@ -1319,7 +1335,7 @@ html.is-desktop::-webkit-scrollbar { display: none; width: 0; height: 0; }
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   border-bottom: 1px solid var(--glass-edge);
   box-shadow: 0 12px 36px -28px rgba(28, 28, 40, .30),
-    inset 0 -1px 0 rgba(255, 255, 255, .28);
+    inset 0 1px 0 var(--glass-sheen), inset 0 -1px 0 rgba(255, 255, 255, .20);
 }
 
 /* 桌面端把原生窗口按钮融入玻璃顶栏，并为控件区动态让位 */
@@ -1435,8 +1451,8 @@ html.is-mobile-app .topbar {
   background: var(--glass-pop-bg);
   border: 0;
   border-radius: var(--r-lg);
-  backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: pop .16s var(--ease);
   max-height: calc(100dvh - 88px);
@@ -1716,12 +1732,10 @@ html.is-mobile-app .topbar {
   gap: var(--sp-5);
   margin: var(--sp-4) 0;
   padding: 22px 28px 20px 30px;
-  background: var(--glass-panel-bg);
+  background: var(--surface-bg);
   border: 0;
   border-radius: var(--r-xl);
-  backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(var(--glass-sat));
-  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen);
+  box-shadow: var(--surface-shadow-lg);
   overflow: hidden;
 }
 .hero::before {
@@ -1833,12 +1847,10 @@ html.is-mobile-app .topbar {
 
 .card {
   position: relative;
-  background: var(--glass-panel-bg);
+  background: var(--surface-bg);
   border: 0;
   border-radius: var(--r-lg);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen);
+  box-shadow: var(--surface-shadow);
   padding: 18px 20px;
   min-width: 0;         /* 作为 flex 子项时能被压缩，内部滚动条才不会把页面撑宽 */
 }
@@ -1846,7 +1858,7 @@ html.fx-enabled .card {
   transition: box-shadow .28s var(--ease), border-color var(--dur) var(--ease);
 }
 /* 主任务卡略"抬"一点，和次要卡片分层 */
-.entry-card { box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen); }
+.entry-card { box-shadow: var(--surface-shadow-lg); }
 
 .card-head {
   display: flex;
@@ -3510,8 +3522,8 @@ html.fx-enabled .row:hover .row-dot {
   margin: 0;
   border: 0;
   background: rgba(10, 10, 18, .42);
-  backdrop-filter: blur(8px) saturate(1.2);
-  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
   overflow: auto;
   color: var(--text);
 }
@@ -3541,8 +3553,8 @@ html.fx-enabled .row:hover .row-dot {
   background: var(--glass-pop-bg);
   border-radius: var(--r-lg);
   border: 0;
-  backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: pop .2s var(--ease);
   max-height: calc(100dvh - 32px);
@@ -4030,8 +4042,8 @@ html.is-dark .field select { color-scheme: dark; }
   background: var(--glass-pop-bg);
   border: 0;
   border-radius: var(--r-md);
-  backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: selectPopIn .14s var(--ease);
   scrollbar-width: thin;
@@ -4212,8 +4224,8 @@ html.is-dark .field select { color-scheme: dark; }
   background: var(--glass-pop-bg);
   border: 0;
   border-radius: var(--r-lg);
-  backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: datePopIn .16s var(--ease);
 }
@@ -4378,8 +4390,8 @@ html.is-dark .field select { color-scheme: dark; }
   background: var(--glass-pop-bg);
   border: 0;
   border-radius: var(--r-lg);
-  backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur-pop)) saturate(var(--glass-sat));
   box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-sheen);
   animation: datePopIn .16s var(--ease);
 }
@@ -4495,8 +4507,8 @@ html.is-dark .field select { color-scheme: dark; }
   color: #f5f5f7;
   font-size: var(--fs-sm);
   border: 1px solid rgba(255, 255, 255, .18);
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .18);
   animation: toastIn .22s var(--ease);
   max-width: 100%;
@@ -4561,14 +4573,24 @@ html.is-dark .field select { color-scheme: dark; }
    可读性不受影响，只是少了模糊与透光 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .topbar { background: var(--panel-solid); }
-  .hero, .tabbar, .card, .modal-card, .theme-pop, .date-pop, .select-pop, .time-pop { background: var(--panel-solid); }
+  .tabbar, .modal-card, .theme-pop, .date-pop, .select-pop, .time-pop { background: var(--panel-solid); }
+  .toast { background: #1c1c24; }
   .spotlight { display: none; }
 }
 
 /* 系统要求降低透明度：玻璃退回实色，纹理与聚光灯一并关闭 */
 @media (prefers-reduced-transparency: reduce) {
-  .topbar, .hero, .tabbar, .card, .modal-card, .theme-pop, .date-pop, .select-pop, .time-pop {
+  .topbar, .tabbar, .modal-card, .theme-pop, .date-pop, .select-pop, .time-pop {
     background: var(--panel-solid);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .toast {
+    background: #1c1c24;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .modal {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -4837,7 +4859,7 @@ html.is-dark .field select { color-scheme: dark; }
     --glass-soft: rgba(255, 255, 255, .14);
     --glass-edge: rgba(255, 255, 255, .58);
   }
-  .hero, .tabbar, .card, .modal-card, .theme-pop, .date-pop, .select-pop, .time-pop {
+  .topbar, .tabbar, .modal-card, .theme-pop, .date-pop, .select-pop, .time-pop, .toast {
     backdrop-filter: blur(10px) saturate(1.2);
     -webkit-backdrop-filter: blur(10px) saturate(1.2);
   }

@@ -6,13 +6,17 @@ var os = require('node:os');
 var path = require('node:path');
 
 var bookStoreModule = require('../桌面端/账本存储.js');
+var bookFileModule = require('../桌面端/账本文件.js');
 var bookChanges = require('../桌面端/账本变更.js');
+var core = require('../桌面端/账本核心.js');
 var tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tally-book-store-'));
 
-function entry(id, amount, note) {
+function entry(id, amount, note, type, accountId) {
   return {
     id: id,
     amount: amount,
+    type: type || 'expense',
+    accountId: accountId || core.DEFAULT_ACCOUNT_ID,
     merchant: '',
     date: '2026-11-23',
     time: '12:30',
@@ -26,6 +30,15 @@ function entry(id, amount, note) {
 
 function plan(id, text) {
   return { id: id, text: text, done: false, createdAt: 1, completedAt: null };
+}
+
+function account(id, name, initialBalance) {
+  return {
+    id: id,
+    name: name,
+    initialBalance: initialBalance,
+    createdAt: 1
+  };
 }
 
 function storeAt(name) {
@@ -445,7 +458,342 @@ try {
   assert.deepStrictEqual(bulkPatch.deletedEntries, ['b1', 'b4']);
   assert.strictEqual(bulkCurrent.book.entries.length, 6, '批量补丁不得改动传入快照');
 
+  // ---- v4 -> v5：无损迁移、默认支出/账户、原子替换与原始文件备份 ----
+  var migrationStore = storeAt('v4到v5');
+  var legacyEntry = entry('legacy', 88.5, '旧备注');
+  delete legacyEntry.type;
+  delete legacyEntry.accountId;
+  legacyEntry.merchant = '旧商户';
+  legacyEntry.time = '08:15';
+  legacyEntry.category = 'transport';
+  legacyEntry.edited = true;
+  var legacyPlan = plan('legacy-plan', '旧计划');
+  legacyPlan.progress = [];
+  var legacyRaw = JSON.stringify({
+    version: 1,
+    revision: 7,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    book: {
+      v: 4,
+      entries: [legacyEntry],
+      checkins: ['2026-11-23'],
+      plans: [legacyPlan]
+    },
+    deletedEntries: ['gone-entry'],
+    deletedPlans: ['gone-plan']
+  });
+  fs.mkdirSync(path.dirname(migrationStore.filePath), { recursive: true });
+  fs.writeFileSync(migrationStore.filePath, legacyRaw, 'utf8');
+  var migrated = migrationStore.read();
+  assert.strictEqual(migrated.book.v, 5);
+  assert.strictEqual(migrated.revision, 8, '迁移后应提升修订号，让在线设备重新拉取');
+  assert.strictEqual(migrated.migratedFromVersion, 4);
+  assert.ok(migrated.migrationBackupPath && fs.existsSync(migrated.migrationBackupPath));
+  assert.strictEqual(fs.readFileSync(migrated.migrationBackupPath, 'utf8'), legacyRaw,
+    '迁移前备份必须与原始 v4 文件逐字节一致');
+  assert.deepStrictEqual(migrated.book.accounts, [account(core.DEFAULT_ACCOUNT_ID, '默认账户', 0)]);
+  assert.strictEqual(migrated.book.entries.length, 1);
+  assert.strictEqual(migrated.book.entries[0].id, 'legacy');
+  assert.strictEqual(migrated.book.entries[0].amount, 88.5);
+  assert.strictEqual(migrated.book.entries[0].type, 'expense');
+  assert.strictEqual(migrated.book.entries[0].accountId, core.DEFAULT_ACCOUNT_ID);
+  ['merchant', 'date', 'time', 'category', 'note', 'source', 'edited', 'createdAt'].forEach(function (field) {
+    assert.strictEqual(migrated.book.entries[0][field], legacyEntry[field], '迁移不能丢失 ' + field);
+  });
+  assert.deepStrictEqual(migrated.book.plans, [legacyPlan]);
+  assert.deepStrictEqual(migrated.deletedEntries, ['gone-entry']);
+  assert.deepStrictEqual(migrated.deletedPlans, ['gone-plan']);
+  assert.strictEqual(JSON.parse(fs.readFileSync(migrationStore.filePath, 'utf8')).book.v, 5);
+
+  // ---- 迁移失败：坏 v4 与备份写入失败都不能覆盖主文件 ----
+  var failedMigration = storeAt('迁移失败');
+  var invalidLegacyRaw = JSON.stringify({
+    version: 1,
+    revision: 3,
+    book: {
+      v: 4,
+      entries: [{ id: 'bad-migration', amount: 0, date: '2026-11-23', category: 'food', createdAt: 1 }],
+      checkins: [],
+      plans: []
+    },
+    deletedEntries: [],
+    deletedPlans: []
+  });
+  fs.mkdirSync(path.dirname(failedMigration.filePath), { recursive: true });
+  fs.writeFileSync(failedMigration.filePath, invalidLegacyRaw, 'utf8');
+  assert.throws(function () { failedMigration.read(); }, function (error) {
+    return error && error.code === 'BOOK_CORRUPT';
+  });
+  assert.strictEqual(fs.readFileSync(failedMigration.filePath, 'utf8'), invalidLegacyRaw,
+    '无法转换的 v4 原文件必须原样保留');
+  assert.strictEqual(fs.existsSync(failedMigration.filePath + '.v4.bak'), false,
+    '转换未通过前不应创建迁移备份或改动磁盘');
+
+  var blockedBackup = storeAt('备份失败');
+  var validLegacyRaw = JSON.stringify({
+    version: 1,
+    revision: 2,
+    book: { v: 4, entries: [legacyEntry], checkins: [], plans: [] },
+    deletedEntries: [],
+    deletedPlans: []
+  });
+  fs.mkdirSync(path.dirname(blockedBackup.filePath), { recursive: true });
+  fs.writeFileSync(blockedBackup.filePath, validLegacyRaw, 'utf8');
+  fs.mkdirSync(blockedBackup.filePath + '.v4.bak');
+  assert.throws(function () { blockedBackup.read(); }, function (error) {
+    return error && error.code === 'MIGRATION_BACKUP_FAILED' &&
+      error.retryable === true &&
+      typeof error.raw === 'string' && error.raw.indexOf('"v":4') >= 0;
+  }, '迁移备份写不出来必须是可重试的 MIGRATION_BACKUP_FAILED，而不是账本损坏');
+  assert.strictEqual(fs.readFileSync(blockedBackup.filePath, 'utf8'), validLegacyRaw,
+    '安全备份写不出来时必须保留原始 v4 主文件');
+  assert.strictEqual(fs.existsSync(blockedBackup.filePath + '.v4.bak-1'), false,
+    '备份失败不能留下半截文件');
+  // 备份失败不是损坏：磁盘问题解决后重试必须能正常迁移，用户不需要导出再导入。
+  fs.rmdirSync(blockedBackup.filePath + '.v4.bak');
+  var retriedMigration = blockedBackup.read();
+  assert.strictEqual(retriedMigration.book.v, 5, '重试后旧账本应迁移成功');
+  assert.strictEqual(retriedMigration.migratedFromVersion, 4);
+  assert.strictEqual(retriedMigration.book.entries.length, 1);
+  assert.ok(fs.existsSync(retriedMigration.migrationBackupPath), '重试成功后仍要保留迁移备份');
+
+  // 备份成功但 v5 写盘失败：同样不能判成损坏，原始 v4 账本必须还能重试。
+  var failedWrite = storeAt('迁移写盘失败');
+  fs.mkdirSync(path.dirname(failedWrite.filePath), { recursive: true });
+  fs.writeFileSync(failedWrite.filePath, validLegacyRaw, 'utf8');
+  fs.mkdirSync(failedWrite.filePath + '.tmp-' + process.pid);
+  assert.throws(function () { failedWrite.read(); }, function (error) {
+    return error && error.code === 'MIGRATION_WRITE_FAILED' && error.retryable === true;
+  }, '迁移结果写盘失败必须是可重试的 MIGRATION_WRITE_FAILED');
+  assert.strictEqual(fs.readFileSync(failedWrite.filePath, 'utf8'), validLegacyRaw,
+    '迁移写盘失败时原始 v4 主文件不能被覆盖');
+  fs.rmdirSync(failedWrite.filePath + '.tmp-' + process.pid);
+  var retriedWrite = failedWrite.read();
+  assert.strictEqual(retriedWrite.book.v, 5, '临时文件冲突解除后重试应成功');
+  assert.strictEqual(retriedWrite.book.entries[0].id, 'legacy');
+
+  // ---- v5 损坏、重复账户 ID 与缺少显式类型的旧补丁必须拒绝 ----
+  var corruptV5 = storeAt('坏v5');
+  var corruptV5Raw = JSON.stringify({
+    version: 1,
+    revision: 1,
+    book: { v: 5, entries: [], checkins: [], plans: [] },
+    deletedEntries: [],
+    deletedPlans: [],
+    deletedAccounts: []
+  });
+  fs.mkdirSync(path.dirname(corruptV5.filePath), { recursive: true });
+  fs.writeFileSync(corruptV5.filePath, corruptV5Raw, 'utf8');
+  assert.throws(function () { corruptV5.read(); }, function (error) {
+    return error && error.code === 'BOOK_CORRUPT';
+  });
+  assert.strictEqual(fs.readFileSync(corruptV5.filePath, 'utf8'), corruptV5Raw);
+
+  var duplicateAccountStore = storeAt('重复账户');
+  var duplicateAccountRaw = JSON.stringify({
+    version: 1,
+    revision: 1,
+    book: {
+      v: 5,
+      entries: [],
+      checkins: [],
+      plans: [],
+      accounts: [account('same', '甲', 0), account('same', '乙', 0)]
+    },
+    deletedEntries: [],
+    deletedPlans: [],
+    deletedAccounts: []
+  });
+  fs.mkdirSync(path.dirname(duplicateAccountStore.filePath), { recursive: true });
+  fs.writeFileSync(duplicateAccountStore.filePath, duplicateAccountRaw, 'utf8');
+  assert.throws(function () { duplicateAccountStore.read(); }, function (error) {
+    return error && error.code === 'BOOK_CORRUPT';
+  });
+  assert.strictEqual(fs.readFileSync(duplicateAccountStore.filePath, 'utf8'), duplicateAccountRaw);
+
+  var oldPatchRaw = fs.readFileSync(store.filePath, 'utf8');
+  var oldPatchRevision = store.read().revision;
+  var oldEntry = entry('old-client', 5);
+  delete oldEntry.type;
+  delete oldEntry.accountId;
+  assert.throws(function () {
+    store.applyPatch({
+      entries: { add: [{ value: oldEntry }], update: [], remove: [] },
+      plans: { add: [], update: [], remove: [] }
+    });
+  }, function (error) {
+    return error && error.code === 'PATCH_INVALID';
+  });
+  assert.strictEqual(store.read().revision, oldPatchRevision, '旧格式补丁不能改写 v5 账本');
+  assert.strictEqual(fs.readFileSync(store.filePath, 'utf8'), oldPatchRaw);
+
+  // ---- 收支统计、账户余额、改选账户、删除保护与账户墓碑 ----
+  var accountStore = storeAt('账户同步');
+  var accountBook = accountStore.initialize({
+    v: 5,
+    entries: [
+      entry('income-a', 50, '收入', 'income', 'cash'),
+      entry('expense-a', 20, '支出', 'expense', 'cash'),
+      entry('income-b', 200, '工资', 'income', 'bank'),
+      entry('expense-b', 30, '消费', 'expense', 'bank')
+    ],
+    checkins: [],
+    plans: [],
+    accounts: [
+      account('cash', '现金', 100),
+      account('bank', '银行卡', -20)
+    ]
+  });
+  assert.deepStrictEqual(core.summarizeEntries(accountBook.book.entries), {
+    income: 250,
+    expense: 50,
+    balance: 200
+  });
+  assert.strictEqual(core.calculateAccountBalance(accountBook.book.accounts[0], accountBook.book.entries), 130);
+  assert.strictEqual(core.calculateAccountBalance(accountBook.book.accounts[1], accountBook.book.entries), 150);
+
+  var renamedBank = account('bank', '工资卡', 10);
+  renamedBank.createdAt = 1;
+  var renamedResult = accountStore.applyPatch({
+    accounts: {
+      add: [],
+      update: [{
+        id: 'bank',
+        value: renamedBank,
+        baseHash: bookStoreModule.fingerprint(accountBook.book.accounts[1])
+      }],
+      remove: []
+    }
+  });
+  assert.strictEqual(renamedResult.book.accounts.filter(function (item) {
+    return item.id === 'bank';
+  })[0].name, '工资卡');
+  var addedAccount = accountStore.applyPatch({
+    accounts: {
+      add: [{ value: account('wallet', '零钱', 5) }],
+      update: [],
+      remove: []
+    },
+    entries: {
+      add: [{ value: entry('wallet-entry', 8, '零钱消费', 'expense', 'wallet') }],
+      update: [],
+      remove: []
+    }
+  });
+  assert.strictEqual(addedAccount.book.accounts.length, 3);
+  assert.strictEqual(core.calculateAccountBalance(addedAccount.book.accounts[2], addedAccount.book.entries), -3);
+
+  var beforeRefused = fs.readFileSync(accountStore.filePath, 'utf8');
+  assert.throws(function () {
+    accountStore.applyPatch({
+      accounts: { add: [], update: [], remove: [{ id: 'wallet' }] }
+    });
+  }, function (error) {
+    return error && error.code === 'ACCOUNT_IN_USE';
+  });
+  assert.strictEqual(fs.readFileSync(accountStore.filePath, 'utf8'), beforeRefused,
+    '被引用账户删除失败时账本文件不能变化');
+
+  var reassignedEntry = entry('wallet-entry', 8, '改选账户', 'expense', 'cash');
+  var removedUnused = accountStore.applyPatch({
+    accounts: {
+      add: [],
+      update: [],
+      remove: [{ id: 'wallet', baseHash: bookStoreModule.fingerprint(addedAccount.book.accounts[2]) }]
+    },
+    entries: {
+      add: [],
+      update: [{ id: 'wallet-entry', value: reassignedEntry, baseHash: bookStoreModule.fingerprint(
+        addedAccount.book.entries.filter(function (item) { return item.id === 'wallet-entry'; })[0]
+      ) }],
+      remove: []
+    }
+  });
+  assert.strictEqual(removedUnused.book.entries.filter(function (item) {
+    return item.id === 'wallet-entry';
+  })[0].accountId, 'cash');
+  assert.strictEqual(removedUnused.deletedAccounts.indexOf('wallet') >= 0, true);
+  assert.throws(function () {
+    accountStore.applyPatch({
+      accounts: { add: [], update: [], remove: [{ id: 'cash' }, { id: 'bank' }] }
+    });
+  }, function (error) {
+    return error && error.code === 'LAST_ACCOUNT';
+  });
+
+  var unusedDelete = accountStore.applyPatch({
+    accounts: { add: [{ value: account('temporary', '临时', 0) }] }
+  });
+  var deletedUnused = accountStore.applyPatch({
+    accounts: { add: [], update: [], remove: [{ id: 'temporary' }] }
+  });
+  assert.strictEqual(deletedUnused.deletedAccounts.indexOf('temporary') >= 0, true);
+  var clearedAccounts = accountStore.clear(deletedUnused.revision);
+  assert.strictEqual(clearedAccounts.book.entries.length, 0);
+  assert.deepStrictEqual(clearedAccounts.book.accounts.map(function (item) { return item.id; }),
+    ['cash', 'bank'], '清空记录后账户仍保留，避免初始余额和账户结构丢失');
+  assert.ok(clearedAccounts.deletedAccounts.indexOf('wallet') >= 0);
+
+  // ---- 极端迁移：主文件已经挪成 .bak、回滚也失败时不能静默覆盖或丢数据 ----
+  var rollbackStore = storeAt('迁移回滚失败');
+  var rollbackRaw = JSON.stringify({
+    version: 1,
+    revision: 4,
+    book: {
+      v: 4,
+      entries: [entry('legacy-rollback', 12, '回滚测试')],
+      checkins: [],
+      plans: []
+    },
+    deletedEntries: [],
+    deletedPlans: []
+  });
+  fs.mkdirSync(path.dirname(rollbackStore.filePath), { recursive: true });
+  fs.writeFileSync(rollbackStore.filePath, rollbackRaw, 'utf8');
+  var rollbackBackup = rollbackStore.filePath + '.bak';
+  var rollbackMigrationBackup = rollbackStore.filePath + '.v4.bak';
+  bookFileModule.setRenameForTesting(function (from, to) {
+    var source = String(from);
+    if (source.indexOf('.tmp-') >= 0) {
+      var writeFailure = new Error('模拟新账本就位失败');
+      writeFailure.code = 'EIO';
+      throw writeFailure;
+    }
+    if (source === rollbackBackup) {
+      var rollbackFailure = new Error('模拟回滚失败');
+      rollbackFailure.code = 'EIO';
+      throw rollbackFailure;
+    }
+    return fs.renameSync(from, to);
+  });
+  try {
+    assert.throws(function () { rollbackStore.read(); }, function (error) {
+      return error && error.code === 'MIGRATION_WRITE_FAILED' && error.retryable === true;
+    }, '新账本就位失败必须报可重试的 MIGRATION_WRITE_FAILED，而不是账本损坏');
+  } finally {
+    bookFileModule.setRenameForTesting(null);
+  }
+  assert.strictEqual(fs.existsSync(rollbackStore.filePath), false,
+    '回滚也失败时主文件名会短暂缺失，但数据必须都还在备份里');
+  assert.strictEqual(fs.readFileSync(rollbackBackup, 'utf8'), rollbackRaw,
+    '原始 v4 账本必须完整躺在 .bak 里');
+  assert.strictEqual(fs.readFileSync(rollbackMigrationBackup, 'utf8'), rollbackRaw,
+    '迁移备份 .v4.bak 必须同时保留');
+  assert.strictEqual(fs.existsSync(rollbackStore.filePath + '.tmp-' + process.pid), false,
+    '失败后不能留下半截临时文件');
+
+  // 下一次打开必须能从 .bak 恢复并完成迁移，原有账目一条都不能少
+  var recoveredRollback = rollbackStore.read();
+  assert.strictEqual(recoveredRollback.exists, true);
+  assert.strictEqual(recoveredRollback.recoveredFromBackup, true, '主文件缺失时必须走 .bak 恢复');
+  assert.strictEqual(recoveredRollback.book.v, 5);
+  assert.strictEqual(recoveredRollback.book.entries.length, 1);
+  assert.strictEqual(recoveredRollback.book.entries[0].id, 'legacy-rollback');
+  assert.strictEqual(recoveredRollback.book.entries[0].amount, 12);
+  assert.ok(fs.existsSync(rollbackMigrationBackup), '恢复后迁移备份仍要保留');
+
   console.log('✓ 唯一账本：迁移、原子落盘、补丁合并、覆盖提示、删除防复活和清空冲突均通过');
+  console.log('✓ 极端迁移：主文件挪成 .bak 且回滚失败时不丢数据，下次打开自动恢复并迁移');
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 }

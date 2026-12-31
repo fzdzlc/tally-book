@@ -86,8 +86,14 @@ function handleError(response, error) {
     BOOK_INVALID: 400,
     BOOK_MISSING: 404,
     BOOK_STALE: 409,
+    CLIENT_OUTDATED: 409,
+    ACCOUNT_IN_USE: 409,
+    LAST_ACCOUNT: 409,
+    ACCOUNT_MISSING: 400,
     CLEAR_REVISION_REQUIRED: 400,
     BOOK_CORRUPT: 500,
+    MIGRATION_BACKUP_FAILED: 503,
+    MIGRATION_WRITE_FAILED: 503,
     UNAUTHORIZED: 401,
     PAIR_CODE_INVALID: 401,
     BODY_TOO_LARGE: 413,
@@ -105,6 +111,12 @@ function handleError(response, error) {
     payload.book = error.book;
     payload.deletedEntries = error.deletedEntries || [];
     payload.deletedPlans = error.deletedPlans || [];
+    payload.deletedAccounts = error.deletedAccounts || [];
+  }
+  if (code === 'CLIENT_OUTDATED') {
+    payload.bookVersion = error.bookVersion;
+    payload.capabilities = error.capabilities;
+    payload.readOnly = true;
   }
   responseJson(response, status, payload);
 }

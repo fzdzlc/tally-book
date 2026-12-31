@@ -149,7 +149,20 @@ function boot(raw, options) {
 }
 
 function validEntry(id, amount) {
-  return { id: id, amount: amount, date: '2026-11-23', category: 'food', note: '测试', createdAt: 1 };
+  return {
+    id: id,
+    amount: amount,
+    type: 'expense',
+    accountId: 'account-default',
+    date: '2026-11-23',
+    category: 'food',
+    note: '测试',
+    createdAt: 1
+  };
+}
+
+function defaultAccount() {
+  return { id: 'account-default', name: '默认账户', initialBalance: 0, createdAt: 1 };
 }
 
 function isoDay(offset) {
@@ -173,7 +186,10 @@ test('合法账本仍可正常保存', function () {
   app.api.state.entries.push(validEntry('normal', 12));
   assert.strictEqual(app.api.save(), true);
   var saved = JSON.parse(app.values[STORE_KEY]);
-  assert.strictEqual(saved.v, 4);
+  assert.strictEqual(saved.v, 5);
+  assert.strictEqual(saved.entries[0].type, 'expense');
+  assert.strictEqual(saved.entries[0].accountId, 'account-default');
+  assert.strictEqual(saved.accounts[0].name, '默认账户');
   assert.strictEqual(saved.entries.length, 1);
   assert.deepStrictEqual(saved.plans, []);
 });
@@ -317,7 +333,7 @@ test('旧 v3 账本补 plans 并按账目日期识别签到', function () {
   assert.strictEqual(app.api.state.entries[0].id, 'old');
   assert.strictEqual(app.api.checkinDates().join(','), '2026-11-23');
   var saved = JSON.parse(app.values[STORE_KEY]);
-  assert.strictEqual(saved.v, 4);
+  assert.strictEqual(saved.v, 5);
   assert.strictEqual(saved.entries[0].id, 'old');
   assert.deepStrictEqual(saved.checkins, ['2026-11-23']);
   assert.deepStrictEqual(saved.plans, []);
@@ -356,7 +372,7 @@ test('新增计划置顶、勾选写入完成时间、恢复与删除', function
   assert.strictEqual(donePlan.done, true);
   assert.ok(donePlan.completedAt > 0);
   var saved = JSON.parse(app.values[STORE_KEY]);
-  assert.strictEqual(saved.v, 4);
+  assert.strictEqual(saved.v, 5);
   assert.strictEqual(saved.plans.filter(function (plan) { return plan.id === id; })[0].done, true);
 
   assert.strictEqual(app.api.setPlanDone(id, false), true);
@@ -499,7 +515,7 @@ test('旧账本迁移前修正日期并拒绝无法识别的记录', function ()
     ],
     plans: []
   });
-  assert.strictEqual(prepared.v, 4);
+  assert.strictEqual(prepared.v, 5);
   assert.strictEqual(prepared.entries[0].date, '2026-10-17');
   assert.strictEqual(prepared.entries[1].date, app.api.parseEntryDate(Date.now()).date);
   assert.strictEqual(prepared.entries[1].category, 'other');
@@ -529,8 +545,8 @@ test('首次合并跳过电脑已删除的记录并识别已落盘补丁', funct
   var localEntry = validEntry('deleted-on-computer', 9);
   var localNew = validEntry('only-on-phone', 7);
   var preview = app.api.buildFirstMergePreview(
-    { entries: [localEntry, localNew], plans: [] },
-    { entries: [], plans: [] },
+    { entries: [localEntry, localNew], plans: [], accounts: [defaultAccount()] },
+    { entries: [], plans: [], accounts: [defaultAccount()] },
     ['deleted-on-computer'],
     []
   );
@@ -548,11 +564,13 @@ test('首次合并跳过电脑已删除的记录并识别已落盘补丁', funct
   };
   assert.strictEqual(pageRules.patchMatchesRemoteBook({
     entries: [localNew],
-    plans: []
+    plans: [],
+    accounts: [defaultAccount()]
   }, patch), true);
   assert.strictEqual(pageRules.patchMatchesRemoteBook({
     entries: [localNew, localEntry],
-    plans: []
+    plans: [],
+    accounts: [defaultAccount()]
   }, patch), false);
 });
 
@@ -733,7 +751,7 @@ test('桌面关闭偏好独立保存，非法值回退到安全默认', function
 });
 
 test('任务完成音效默认开启，非法偏好回退并限制音量', function () {
-  var book = JSON.stringify({ v: 4, entries: [], checkins: [], plans: [] });
+  var book = JSON.stringify({ v: 5, entries: [], checkins: [], plans: [], accounts: [defaultAccount()] });
   var app = boot(book);
   assert.strictEqual(JSON.stringify(app.api.loadSoundPreference()),
     JSON.stringify({ enabled: true, preset: 'chime', volume: 60 }));

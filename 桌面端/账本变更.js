@@ -8,8 +8,10 @@ var MAX_TOMBSTONES = core.MAX_TOMBSTONES;
 var makeError = core.makeError;
 var normalizeEntry = core.normalizeEntry;
 var normalizePlan = core.normalizePlan;
+var normalizeAccount = core.normalizeAccount;
 var makeBook = core.makeBook;
 var normalizeBook = core.normalizeBook;
+var migrateBookV4ToV5 = core.migrateBookV4ToV5;
 
 function rememberDeleted(list, id) {
   var index = list.indexOf(id);
@@ -63,7 +65,7 @@ function assertPatchList(list, name) {
 function readPatchSide(patch, side, normalize) {
   var value = patch && patch[side];
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return { add: [], update: [], remove: [] };
+    return [];
   }
   var add = assertPatchList(value.add, side + '.add');
   var update = assertPatchList(value.update, side + '.update');
@@ -190,9 +192,16 @@ function assertCurrentRevision(current, expectedRevision, message) {
       revision: current.revision,
       book: current.book,
       deletedEntries: current.deletedEntries,
-      deletedPlans: current.deletedPlans
+      deletedPlans: current.deletedPlans,
+      deletedAccounts: current.deletedAccounts || []
     });
   }
+}
+
+function accountIsUsed(entries, accountId) {
+  return (Array.isArray(entries) ? entries : []).some(function (entry) {
+    return entry && entry.accountId === accountId;
+  });
 }
 
 function applyPatchToBook(current, patch, options) {
@@ -205,8 +214,12 @@ function applyPatchToBook(current, patch, options) {
     assertCurrentRevision(current, options.expectedRevision, '另一台设备刚刚更新过账本');
   }
 
-  var entries = current.book.entries.slice();
-  var plans = current.book.plans.slice();
+  var currentBook = current.book.v === BOOK_VERSION
+    ? current.book
+    : migrateBookV4ToV5(current.book, { strict: true });
+  var entries = currentBook.entries.slice();
+  var plans = currentBook.plans.slice();
+  var accounts = currentBook.accounts.slice();
   var result = {
     changed: false,
     added: [],
@@ -218,14 +231,45 @@ function applyPatchToBook(current, patch, options) {
   };
   var deletedEntries = (current.deletedEntries || []).slice();
   var deletedPlans = (current.deletedPlans || []).slice();
+  var deletedAccounts = (current.deletedAccounts || []).slice();
+  var accountOperations = readPatchSide(patch, 'accounts', normalizeAccount);
+  var accountWrites = accountOperations.filter(function (operation) {
+    return operation.type !== 'remove';
+  });
+  var accountRemovals = accountOperations.filter(function (operation) {
+    return operation.type === 'remove';
+  });
+  applySideOperations(accounts, accountWrites, 'account', result, deletedAccounts);
   applySideOperations(entries, readPatchSide(patch, 'entries', normalizeEntry), 'entry', result, deletedEntries);
   applySideOperations(plans, readPatchSide(patch, 'plans', normalizePlan), 'plan', result, deletedPlans);
 
+  var accountMap = indexById(accounts);
+  entries.forEach(function (entry) {
+    if (!accountMap[entry.accountId]) {
+      throw makeError('ACCOUNT_MISSING', '账目引用的账户不存在');
+    }
+  });
+  if (accountRemovals.length) {
+    var removing = accountRemovals.filter(function (operation) {
+      return !!accountMap[operation.id];
+    });
+    if (accounts.length - removing.length < 1) {
+      throw makeError('LAST_ACCOUNT', '账本至少需要保留一个账户');
+    }
+    removing.forEach(function (operation) {
+      if (accountIsUsed(entries, operation.id)) {
+        throw makeError('ACCOUNT_IN_USE', '这个账户还有账目，请先改选其他账户');
+      }
+    });
+    applySideOperations(accounts, accountRemovals, 'account', result, deletedAccounts);
+  }
+
   return {
     changed: result.changed,
-    book: makeBook(entries, plans),
+    book: makeBook(entries, plans, accounts),
     deletedEntries: deletedEntries,
     deletedPlans: deletedPlans,
+    deletedAccounts: deletedAccounts,
     effects: result
   };
 }
@@ -237,14 +281,24 @@ function clearBook(current, expectedRevision) {
     throw makeError('CLEAR_REVISION_REQUIRED', '清空账本必须带上当前修订号');
   }
   assertCurrentRevision(current, expected, '另一台设备刚刚更新过账本');
+  var currentBook = current.book.v === BOOK_VERSION
+    ? current.book
+    : migrateBookV4ToV5(current.book, { strict: true });
   var deletedEntries = (current.deletedEntries || []).slice();
   var deletedPlans = (current.deletedPlans || []).slice();
-  rememberDeletedMany(deletedEntries, current.book.entries);
-  rememberDeletedMany(deletedPlans, current.book.plans);
+  var deletedAccounts = (current.deletedAccounts || []).slice();
+  rememberDeletedMany(deletedEntries, currentBook.entries);
+  rememberDeletedMany(deletedPlans, currentBook.plans);
   return {
-    book: normalizeBook({ v: BOOK_VERSION, entries: [], plans: [] }),
+    book: normalizeBook({
+      v: BOOK_VERSION,
+      entries: [],
+      plans: [],
+      accounts: currentBook.accounts.slice()
+    }, { strict: true }),
     deletedEntries: deletedEntries,
-    deletedPlans: deletedPlans
+    deletedPlans: deletedPlans,
+    deletedAccounts: deletedAccounts
   };
 }
 

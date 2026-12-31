@@ -9,19 +9,29 @@
   }
 })(typeof window !== 'undefined' ? window : this, function (rules, core) {
   var REMOTE_NETWORK_ERROR = '连不上电脑，请确认两台设备连接同一个 Wi-Fi 或个人热点、电脑开着小账本，并允许 Windows 防火墙访问';
+  var BOOK_VERSION = core.BOOK_VERSION || 5;
 
   function emptyBook() {
-    return { v: 4, entries: [], checkins: [], plans: [] };
+    return {
+      v: BOOK_VERSION,
+      entries: [],
+      checkins: [],
+      plans: [],
+      accounts: [rules.defaultAccount()]
+    };
   }
 
   function serializeBook(book, today) {
-    var entries = Array.isArray(book && book.entries) ? book.entries : [];
+    var entries = rules.normalizeLocalEntries(
+      Array.isArray(book && book.entries) ? book.entries : []
+    ).entries;
     var plans = Array.isArray(book && book.plans) ? book.plans : [];
     return JSON.stringify({
-      v: 4,
+      v: BOOK_VERSION,
       entries: entries,
       checkins: rules.checkinDates(entries, today),
-      plans: plans
+      plans: plans,
+      accounts: rules.normalizeAccounts(book && book.accounts)
     });
   }
 
@@ -69,7 +79,26 @@
           throw new Error('账本结构不完整');
         }
         var migrated = false;
-        var normalizedEntries = rules.normalizeLocalEntries(data.entries);
+        var sourceVersion = Number(data.v);
+        var normalizedEntries;
+        if (sourceVersion === BOOK_VERSION) {
+          try {
+            normalizedEntries = {
+              entries: core.normalizeEntries(data.entries, { strict: true }),
+              badIds: false,
+              changed: false
+            };
+          } catch (error) {
+            return {
+              ok: false,
+              code: 'BOOK_CORRUPT',
+              raw: raw,
+              message: '本地账本记录结构不正确，已锁定保存；请先导出原始数据'
+            };
+          }
+        } else {
+          normalizedEntries = rules.normalizeLocalEntries(data.entries);
+        }
         if (normalizedEntries.badIds) {
           return {
             ok: false,
@@ -80,6 +109,46 @@
         }
         if (normalizedEntries.changed) migrated = true;
         var entries = normalizedEntries.entries;
+        var accounts;
+        if (data.accounts === undefined) {
+          if (sourceVersion === BOOK_VERSION) {
+            return {
+              ok: false,
+              code: 'BAD_ACCOUNTS',
+              raw: raw,
+              message: '本地账本账户结构不正确，已锁定保存；请先导出原始数据'
+            };
+          }
+          accounts = rules.normalizeAccounts([]);
+        } else {
+          if (!Array.isArray(data.accounts) || !data.accounts.length) {
+            return {
+              ok: false,
+              code: 'BAD_ACCOUNTS',
+              raw: raw,
+              message: '本地账本账户结构不正确，已锁定保存；请先导出原始数据'
+            };
+          }
+          var seenAccounts = Object.create(null);
+          accounts = [];
+          for (var accountIndex = 0; accountIndex < data.accounts.length; accountIndex++) {
+            var account = core.normalizeAccount(data.accounts[accountIndex]);
+            if (!account || seenAccounts[account.id]) {
+              return {
+                ok: false,
+                code: 'BAD_ACCOUNTS',
+                raw: raw,
+                message: '本地账本存在缺失、重复或异常的账户，已锁定保存；请先导出原始数据'
+              };
+            }
+            seenAccounts[account.id] = true;
+            accounts.push(account);
+          }
+        }
+        if (JSON.stringify(accounts) !== JSON.stringify(data.accounts)) migrated = true;
+        var ensuredAccounts = rules.ensureEntryAccounts(entries, accounts);
+        entries = ensuredAccounts.entries;
+        if (ensuredAccounts.changed) migrated = true;
         var dates = rules.checkinDates(entries, getToday());
         if (!Array.isArray(data.checkins) ||
             rules.normalizeCheckins(data.checkins).join(',') !== dates.join(',')) {
@@ -93,12 +162,15 @@
           plans = [];
           migrated = true;
         }
-        if (Number(data.v) !== 4) migrated = true;
+        if (Number(data.v) !== BOOK_VERSION) migrated = true;
+        if (migrated && Number(data.v) !== BOOK_VERSION) {
+          try { storage.setItem(recoveryKey, raw); } catch (backupError) { /* 原始主键保持不变 */ }
+        }
         return {
           ok: true,
           exists: true,
           migrated: migrated,
-          book: { v: 4, entries: entries, checkins: dates, plans: plans },
+          book: { v: BOOK_VERSION, entries: entries, checkins: dates, plans: plans, accounts: accounts },
           revision: 0,
           raw: raw
         };
@@ -177,6 +249,7 @@
           ok: false,
           code: result && result.code ? result.code : 'READ_FAILED',
           raw: result && result.raw,
+          retryable: !!(result && result.retryable),
           message: result && result.message ? result.message : '电脑账本读取失败'
         };
       }
@@ -273,6 +346,7 @@
           ok: false,
           code: result && result.code ? result.code : 'FAILED',
           raw: result && result.raw,
+          retryable: !!(result && result.retryable),
           message: result && result.message ? result.message : '电脑账本保存失败'
         };
       }
@@ -347,7 +421,11 @@
         ? Number(requestOptions.readTimeoutMs)
         : 8000;
       var url = config.url + pathname;
-      var headers = { Accept: 'application/json' };
+      // 读、写、配对都带版本头：旧 APK 没有这个头，电脑端才拦得住它的读取
+      var headers = {
+        Accept: 'application/json',
+        'X-Tally-Book-Version': String(BOOK_VERSION)
+      };
       if (body !== undefined && body !== null) headers['Content-Type'] = 'application/json';
       if (config.token) headers.Authorization = 'Bearer ' + config.token;
       var plugins = getNativePlugins();
@@ -450,6 +528,7 @@
         var raw = storage.getItem(key);
         var cached = raw ? JSON.parse(raw) : null;
         if (!cached || !cached.book || !Array.isArray(cached.book.entries)) return null;
+        if (Number(cached.book.v) !== BOOK_VERSION) return null;
         if (config) {
           if (cached.serverId && String(cached.serverId) !== String(config.serverId)) return null;
           if (cached.url && String(cached.url) !== String(config.url)) return null;
@@ -467,15 +546,84 @@
     return { read: read, write: write, clear: clear };
   }
 
+  /* ------------------------------------------------------------------ *
+   * 版本门禁：手机与电脑必须都是同一个账本版本
+   * 任何"电脑端账本版本不对"的情况都直接进入明确状态，不许降级继续用旧账本。
+   * ------------------------------------------------------------------ */
+  var VERSION_MISMATCH_MESSAGE = '手机和电脑的账本版本不一致，请先升级另一端（旧版电脑端或旧版手机端）后再连接';
+  var CLIENT_OUTDATED_MESSAGE = '手机端版本过旧，已锁定保存；请先升级手机端小账本';
+
+  function serverBookVersion(data) {
+    if (!data || typeof data !== 'object') return null;
+    var raw = data.bookVersion;
+    if (raw === undefined || raw === null || raw === '') return null;
+    var version = Number(raw);
+    return isFinite(version) ? version : null;
+  }
+
+  function versionMismatch(message) {
+    return {
+      ok: false,
+      online: true,
+      fatal: true,
+      code: 'VERSION_MISMATCH',
+      message: message || VERSION_MISMATCH_MESSAGE
+    };
+  }
+
+  // hello / pair 这类不带账本的响应：必须显式声明 bookVersion
+  function checkServerInfo(data) {
+    if (serverBookVersion(data) === BOOK_VERSION) return null;
+    return versionMismatch();
+  }
+
+  // 带账本的响应：bookVersion 与 book.v 必须同时是当前版本
+  function checkServerBook(data) {
+    if (serverBookVersion(data) === BOOK_VERSION && data.book &&
+        Number(data.book.v) === BOOK_VERSION) {
+      return null;
+    }
+    return versionMismatch();
+  }
+
+  // 轮询响应判定：旧端点(404)、缺 bookVersion、返回旧版本账本一律不应用
+  function remotePollOutcome(response, currentRevision) {
+    var status = Number(response && response.status) || 0;
+    var data = (response && response.data) || {};
+    if (status === 401) return { action: 'unauthorized' };
+    if (status === 204) return { action: 'unchanged' };
+    if (status === 404) return { action: 'mismatch', message: VERSION_MISMATCH_MESSAGE };
+    // 电脑端主动判定客户端过旧（读接口也拦）：直接带着它的原因停下
+    if (data.error === 'CLIENT_OUTDATED') {
+      return { action: 'mismatch', message: data.message || CLIENT_OUTDATED_MESSAGE };
+    }
+    if (status === 200 && data.book) {
+      var incompatible = checkServerBook(data);
+      if (incompatible) return { action: 'mismatch', message: incompatible.message };
+      if (Number(data.revision) <= Number(currentRevision)) return { action: 'unchanged' };
+      return { action: 'apply', book: data.book, revision: Number(data.revision) || 0 };
+    }
+    return { action: 'error' };
+  }
+
   function createRemoteBookRepository(options) {
     var transport = options.transport;
     var cache = options.cache;
     var rulesApi = options.rules || rules;
+    // 只有和电脑端确认过同一个账本版本后才允许写入，
+    // 否则会出现"旧电脑已经写成功、新手机才报版本错误"的破坏性顺序。
+    var serverVerified = false;
 
     async function load(config) {
       try {
         var response = await transport.request(config, '/api/book?since=0', 'GET');
         if (response.status === 200 && response.data && response.data.book) {
+          var incompatible = checkServerBook(response.data);
+          if (incompatible) {
+            serverVerified = false;
+            return incompatible;
+          }
+          serverVerified = true;
           cache.write(config, response.data.book, response.data.revision);
           return {
             ok: true,
@@ -487,6 +635,7 @@
         }
         if (response.status === 401) {
           cache.clear();
+          serverVerified = false;
           return {
             ok: false,
             online: false,
@@ -494,9 +643,19 @@
             message: '电脑已取消这台手机的配对'
           };
         }
-        throw new Error(response.data && response.data.message
-          ? response.data.message
-          : '电脑没有返回账本');
+        if (response.data && response.data.error === 'CLIENT_OUTDATED') {
+          serverVerified = false;
+          return {
+            ok: false,
+            online: true,
+            fatal: true,
+            code: 'CLIENT_OUTDATED',
+            message: response.data.message || CLIENT_OUTDATED_MESSAGE
+          };
+        }
+        // 旧端点可能返回 200 但没有 bookVersion，这类响应一律不认，也不许退回缓存继续用旧账本。
+        serverVerified = false;
+        return versionMismatch();
       } catch (error) {
         var cached = cache.read(config);
         return {
@@ -528,6 +687,10 @@
           raw: previous && previous.raw
         };
       }
+      // 写入前先确认电脑端确实是同一个账本版本，绝不先写再报版本错误。
+      if (!serverVerified) {
+        return versionMismatch('还没有确认电脑端的账本版本，这次没有写入；请先重新连接电脑');
+      }
       try {
         var response = await transport.request(config, '/api/book/apply', 'POST', { patch: patch });
         if (!stillCurrent(context)) return { ok: false, code: 'STALE_SESSION', silent: true };
@@ -540,20 +703,49 @@
             message: '电脑已取消这台手机的配对，请重新连接'
           };
         }
-        if (response.status !== 200 || !response.data || !response.data.book) {
-          throw new Error(response.data && response.data.message
-            ? response.data.message
-            : '电脑没有确认保存');
+        if (response.data && response.data.error === 'CLIENT_OUTDATED') {
+          serverVerified = false;
+          return {
+            ok: false,
+            online: true,
+            fatal: true,
+            code: 'CLIENT_OUTDATED',
+            message: response.data.message || CLIENT_OUTDATED_MESSAGE
+          };
         }
-        cache.write(config, response.data.book, response.data.revision);
-        return {
-          ok: true,
-          online: true,
-          book: response.data.book,
-          revision: Number(response.data.revision) || 0,
-          raw: JSON.stringify(response.data.book),
-          effects: response.data.effects || {}
-        };
+        if (response.status === 200 && response.data && response.data.book) {
+          var incompatible = checkServerBook(response.data);
+          if (incompatible) {
+            serverVerified = false;
+            return incompatible;
+          }
+          serverVerified = true;
+          cache.write(config, response.data.book, response.data.revision);
+          return {
+            ok: true,
+            online: true,
+            book: response.data.book,
+            revision: Number(response.data.revision) || 0,
+            raw: JSON.stringify(response.data.book),
+            effects: response.data.effects || {}
+          };
+        }
+        // 业务拒绝（ACCOUNT_IN_USE / LAST_ACCOUNT / PATCH_INVALID / BOOK_STALE ...）：
+        // 把电脑端的真实原因原样带回去，不能统一吞成 UNCONFIRMED「请重试」。
+        if (response.data && response.data.error) {
+          var businessError = {
+            ok: false,
+            online: true,
+            code: String(response.data.error),
+            message: response.data.message || '电脑没有确认保存'
+          };
+          if (response.data.book) {
+            businessError.book = response.data.book;
+            businessError.revision = response.data.revision;
+          }
+          return businessError;
+        }
+        throw new Error('电脑没有确认保存');
       } catch (error) {
         if (!stillCurrent(context)) return { ok: false, code: 'STALE_SESSION', silent: true };
         try {
@@ -568,8 +760,16 @@
               message: '电脑已取消这台手机的配对，请重新连接'
             };
           }
+          if (latest.status === 200 && latest.data && latest.data.book) {
+            var latestIncompatible = checkServerBook(latest.data);
+            if (latestIncompatible) {
+              serverVerified = false;
+              return latestIncompatible;
+            }
+          }
           if (latest.status === 200 && latest.data && latest.data.book &&
               rulesApi.patchMatchesRemoteBook(latest.data.book, patch)) {
+            serverVerified = true;
             cache.write(config, latest.data.book, latest.data.revision);
             return {
               ok: true,
@@ -598,6 +798,9 @@
     }
 
     async function clear(config, expectedRevision, context) {
+      if (!serverVerified) {
+        return versionMismatch('还没有确认电脑端的账本版本，这次没有清空；请先重新连接电脑');
+      }
       try {
         var response = await transport.request(
           config,
@@ -606,7 +809,19 @@
           { expectedRevision: expectedRevision }
         );
         if (!stillCurrent(context)) return { ok: false, code: 'STALE_SESSION', silent: true };
-        if (response.status === 409) {
+        // 升级提示优先于「账本已更新」：CLIENT_OUTDATED 也是 409，必须先认它，
+        // 否则会把「请升级另一端」误报成「刚被别的设备改过，请重试」。
+        if (response.data && response.data.error === 'CLIENT_OUTDATED') {
+          serverVerified = false;
+          return {
+            ok: false,
+            online: true,
+            fatal: true,
+            code: 'CLIENT_OUTDATED',
+            message: response.data.message || CLIENT_OUTDATED_MESSAGE
+          };
+        }
+        if (response.status === 409 && response.data && response.data.book) {
           return {
             ok: false,
             online: true,
@@ -624,23 +839,29 @@
             message: '电脑已取消这台手机的配对'
           };
         }
-        if (response.status !== 200 || !response.data || !response.data.book) {
+        if (response.status === 200 && response.data && response.data.book) {
+          var incompatible = checkServerBook(response.data);
+          if (incompatible) {
+            serverVerified = false;
+            return incompatible;
+          }
+          serverVerified = true;
+          cache.write(config, response.data.book, response.data.revision);
           return {
-            ok: false,
+            ok: true,
             online: true,
-            code: 'FAILED',
-            message: response.data && response.data.message
-              ? response.data.message
-              : '电脑没有确认清空'
+            book: response.data.book,
+            revision: Number(response.data.revision) || 0,
+            raw: JSON.stringify(response.data.book)
           };
         }
-        cache.write(config, response.data.book, response.data.revision);
         return {
-          ok: true,
+          ok: false,
           online: true,
-          book: response.data.book,
-          revision: Number(response.data.revision) || 0,
-          raw: JSON.stringify(response.data.book)
+          code: response.data && response.data.error ? String(response.data.error) : 'FAILED',
+          message: response.data && response.data.message
+            ? response.data.message
+            : '电脑没有确认清空'
         };
       } catch (error) {
         return {
@@ -652,7 +873,14 @@
       }
     }
 
-    return { load: load, commit: commit, clear: clear };
+    return {
+      load: load,
+      commit: commit,
+      clear: clear,
+      // 页面层在配对、首次合并、轮询确认成功后同步这一状态
+      markServerVerified: function (verified) { serverVerified = verified !== false; },
+      isServerVerified: function () { return serverVerified; }
+    };
   }
 
   return {
@@ -664,6 +892,12 @@
     createRemoteTransport: createRemoteTransport,
     createRemoteConfigStore: createRemoteConfigStore,
     createRemoteCacheStore: createRemoteCacheStore,
-    createRemoteBookRepository: createRemoteBookRepository
+    createRemoteBookRepository: createRemoteBookRepository,
+    checkServerInfo: checkServerInfo,
+    checkServerBook: checkServerBook,
+    remotePollOutcome: remotePollOutcome,
+    serverBookVersion: serverBookVersion,
+    VERSION_MISMATCH_MESSAGE: VERSION_MISMATCH_MESSAGE,
+    CLIENT_OUTDATED_MESSAGE: CLIENT_OUTDATED_MESSAGE
   };
 });

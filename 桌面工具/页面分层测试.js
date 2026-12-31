@@ -105,13 +105,19 @@ test('远程仓库只在请求仍属当前会话时落缓存', async function ()
       if (pathname === '/api/book?since=0') {
         return {
           status: 200,
-          data: { book: { entries: [entry('a', 5)], plans: [] }, revision: 2 }
+          data: {
+            bookVersion: 5,
+            book: { v: 5, entries: [entry('a', 5)], plans: [] },
+            revision: 2
+          }
         };
       }
       return { status: 401, data: { message: 'expired' } };
     }
   };
   var repository = storage.createRemoteBookRepository({ transport: transport, cache: cache });
+  // 页面只在配对/加载确认过 v5 协议后才允许写入，这里先模拟已确认。
+  repository.markServerVerified(true);
   var config = { url: 'http://192.168.1.2:47831', token: 't', serverId: 's' };
   var result = await repository.commit(
     config,
@@ -1117,7 +1123,16 @@ test('localStorage 读取抛错时本地结构化锁定，桌面与远程仍可�
         status: 200,
         text: async function () {
           return JSON.stringify({
-            book: { v: 4, entries: [entry('remote', 4)], plans: [] },
+            bookVersion: 5,
+            book: {
+              v: 5,
+              entries: [Object.assign(entry('remote', 4), {
+                type: 'expense',
+                accountId: 'account-default'
+              })],
+              plans: [],
+              accounts: [{ id: 'account-default', name: '默认账户', initialBalance: 0, createdAt: 1 }]
+            },
             revision: 5
           });
         }
@@ -1575,6 +1590,165 @@ test('选择器工厂只通过显式依赖完成日期/分类/时间键盘与提
     timeInput.events.map(function (event) { return event.type; }),
     ['input', 'change', 'input', 'change', 'input', 'change']
   );
+});
+
+function v5Book(entries) {
+  return {
+    v: 5,
+    entries: entries || [],
+    plans: [],
+    accounts: [{ id: 'account-default', name: '默认账户', initialBalance: 0, createdAt: 1 }]
+  };
+}
+
+function remoteHarness(responses) {
+  var queue = responses.slice();
+  var calls = [];
+  var writes = [];
+  var transport = {
+    request: async function (config, pathname, method) {
+      calls.push((method || 'GET') + ' ' + pathname);
+      if (!queue.length) throw new Error('没有更多预设响应：' + pathname);
+      var next = queue.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    }
+  };
+  var cache = {
+    write: function (config, book, revision) { writes.push({ book: book, revision: revision }); },
+    read: function () { return null; },
+    clear: function () {}
+  };
+  return {
+    repository: storage.createRemoteBookRepository({ transport: transport, cache: cache }),
+    calls: calls,
+    writes: writes,
+    config: { url: 'http://192.168.1.2:47831', token: 't', serverId: 's' },
+    context: { shouldContinue: function () { return true; } }
+  };
+}
+
+test('电脑端缺少 bookVersion 或返回 v4 账本时手机端拒绝连接', async function () {
+  var harness = remoteHarness([
+    // 旧电脑：200 但没有声明 bookVersion
+    { status: 200, data: { book: v5Book([]), revision: 3 } },
+    // 旧电脑：声明了版本但账本还是 v4
+    { status: 200, data: { bookVersion: 4, book: { v: 4, entries: [], plans: [] }, revision: 4 } },
+    // 老接口：直接 404
+    { status: 404, data: { error: 'NOT_FOUND' } }
+  ]);
+  for (var index = 0; index < 3; index++) {
+    var result = await harness.repository.load(harness.config);
+    assert.strictEqual(result.ok, false, '第 ' + (index + 1) + ' 种旧电脑必须拒绝');
+    assert.strictEqual(result.code, 'VERSION_MISMATCH');
+    assert.strictEqual(result.fromCache, undefined, '版本不一致时不许退回缓存继续用旧账本');
+    assert.ok(result.message.indexOf('升级') >= 0, '失败原因必须提示先升级另一端');
+  }
+  assert.strictEqual(harness.writes.length, 0, '不兼容的电脑不得写入缓存');
+});
+
+test('手机端在确认电脑版本之前不会发起任何写入', async function () {
+  var harness = remoteHarness([]);
+  var result = await harness.repository.commit(
+    harness.config,
+    { book: v5Book([]), revision: 0, raw: '{}' },
+    v5Book([entry('a', 5)]),
+    harness.context
+  );
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.code, 'VERSION_MISMATCH');
+  assert.deepStrictEqual(harness.calls, [], '未确认版本时连请求都不该发出去');
+});
+
+test('电脑端拒绝旧客户端时手机端锁定并保留升级提示', async function () {
+  var harness = remoteHarness([
+    { status: 409, data: { error: 'CLIENT_OUTDATED', bookVersion: 5, readOnly: true, message: '当前客户端不支持账本 v5，已拒绝写入；请更新手机端后再试' } }
+  ]);
+  harness.repository.markServerVerified(true);
+  var result = await harness.repository.commit(
+    harness.config,
+    { book: v5Book([]), revision: 1, raw: '{}' },
+    v5Book([entry('a', 6)]),
+    harness.context
+  );
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.code, 'CLIENT_OUTDATED');
+  assert.strictEqual(result.fatal, true);
+  assert.ok(result.message.indexOf('更新手机端') >= 0, '必须带上服务端的升级提示');
+  assert.strictEqual(harness.writes.length, 0);
+  assert.strictEqual(harness.repository.isServerVerified(), false, '被判定过旧后要停用写入');
+});
+
+test('清空的 409 先认出 CLIENT_OUTDATED 再处理 BOOK_STALE', async function () {
+  var harness = remoteHarness([
+    { status: 409, data: { error: 'CLIENT_OUTDATED', bookVersion: 5, readOnly: true, message: '请更新手机端后再试' } },
+    { status: 409, data: { error: 'BOOK_STALE', revision: 9, book: v5Book([]) } }
+  ]);
+  harness.repository.markServerVerified(true);
+  var outdated = await harness.repository.clear(harness.config, 1, harness.context);
+  assert.strictEqual(outdated.code, 'CLIENT_OUTDATED');
+  assert.strictEqual(outdated.fatal, true);
+
+  harness.repository.markServerVerified(true);
+  var stale = await harness.repository.clear(harness.config, 1, harness.context);
+  assert.strictEqual(stale.code, 'BOOK_STALE');
+  assert.strictEqual(stale.book.v, 5);
+});
+
+test('手机端保存遇到业务拒绝时显示电脑端的真实原因', async function () {
+  var harness = remoteHarness([
+    { status: 409, data: { error: 'ACCOUNT_IN_USE', message: '这个账户还有账目，请先改选其他账户' } },
+    { status: 400, data: { error: 'PATCH_INVALID', message: '账户内容不完整' } }
+  ]);
+  harness.repository.markServerVerified(true);
+  var used = await harness.repository.commit(
+    harness.config,
+    { book: v5Book([]), revision: 1, raw: '{}' },
+    v5Book([entry('a', 7)]),
+    harness.context
+  );
+  assert.strictEqual(used.ok, false);
+  assert.strictEqual(used.code, 'ACCOUNT_IN_USE');
+  assert.strictEqual(used.message, '这个账户还有账目，请先改选其他账户');
+  assert.notStrictEqual(used.code, 'UNCONFIRMED');
+
+  var invalid = await harness.repository.commit(
+    harness.config,
+    { book: v5Book([]), revision: 1, raw: '{}' },
+    v5Book([entry('b', 8)]),
+    harness.context
+  );
+  assert.strictEqual(invalid.code, 'PATCH_INVALID');
+  assert.strictEqual(invalid.message, '账户内容不完整');
+});
+
+test('轮询只接受版本一致的 v5 账本', function () {
+  var newer = storage.remotePollOutcome(
+    { status: 200, data: { bookVersion: 5, book: v5Book([entry('a', 5)]), revision: 7 } },
+    3
+  );
+  assert.strictEqual(newer.action, 'apply');
+  assert.strictEqual(newer.revision, 7);
+
+  assert.strictEqual(storage.remotePollOutcome({ status: 204, data: {} }, 3).action, 'unchanged');
+  assert.strictEqual(
+    storage.remotePollOutcome({ status: 200, data: { bookVersion: 5, book: v5Book([]), revision: 3 } }, 3).action,
+    'unchanged'
+  );
+  // 旧电脑/旧端点返回的账本一律不应用
+  assert.strictEqual(
+    storage.remotePollOutcome({ status: 404, data: { error: 'NOT_FOUND' } }, 3).action,
+    'mismatch'
+  );
+  assert.strictEqual(
+    storage.remotePollOutcome({ status: 200, data: { book: v5Book([]), revision: 9 } }, 3).action,
+    'mismatch'
+  );
+  assert.strictEqual(
+    storage.remotePollOutcome({ status: 200, data: { bookVersion: 5, book: { v: 4, entries: [] }, revision: 9 } }, 3).action,
+    'mismatch'
+  );
+  assert.strictEqual(storage.remotePollOutcome({ status: 401, data: {} }, 3).action, 'unauthorized');
 });
 
 (async function run() {

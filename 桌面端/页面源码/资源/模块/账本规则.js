@@ -8,6 +8,8 @@
     root.TallyRules = factory(root.TallyCore);
   }
 })(typeof window !== 'undefined' ? window : this, function (core) {
+  var BOOK_VERSION = core.BOOK_VERSION || 5;
+  var DEFAULT_ACCOUNT_ID = core.DEFAULT_ACCOUNT_ID || 'account-default';
   var CATEGORY_IDS = {
     food: true,
     transport: true,
@@ -21,6 +23,41 @@
     gift: true,
     other: true
   };
+
+  function defaultAccount() {
+    return {
+      id: DEFAULT_ACCOUNT_ID,
+      name: '默认账户',
+      initialBalance: 0,
+      createdAt: 1
+    };
+  }
+
+  function normalizeAccounts(list) {
+    var accounts = core.normalizeAccounts(list);
+    return accounts.length ? accounts : [defaultAccount()];
+  }
+
+  function ensureEntryAccounts(entries, accounts) {
+    var ids = Object.create(null);
+    accounts.forEach(function (account) { ids[account.id] = true; });
+    var fallbackAccountId = accounts[0] ? accounts[0].id : DEFAULT_ACCOUNT_ID;
+    var changed = false;
+    var output = entries.map(function (entry) {
+      if (ids[entry.accountId]) return entry;
+      changed = true;
+      return Object.assign({}, entry, { accountId: fallbackAccountId });
+    });
+    return { entries: output, changed: changed };
+  }
+
+  function summarizeEntries(list) {
+    return core.summarizeEntries(list);
+  }
+
+  function accountBalance(account, entries) {
+    return core.calculateAccountBalance(account, entries);
+  }
 
   function pad2(value) {
     return value < 10 ? '0' + value : String(value);
@@ -159,15 +196,25 @@
         changed = true;
         return;
       }
+      var type = raw.type === 'income' ? 'income' : 'expense';
+      if (raw.type !== 'expense' && raw.type !== 'income') changed = true;
+      var accountId = typeof raw.accountId === 'string' ? raw.accountId.trim() : '';
+      if (!accountId || accountId.length > 200) {
+        accountId = DEFAULT_ACCOUNT_ID;
+        changed = true;
+      }
       var category = typeof raw.category === 'string' &&
         Object.prototype.hasOwnProperty.call(CATEGORY_IDS, raw.category) ? raw.category : 'other';
       if (String(raw.id).trim() !== raw.id || typeof raw.amount !== 'number' ||
-          Math.round(amount * 100) / 100 !== amount || category !== raw.category) {
+          Math.round(amount * 100) / 100 !== amount || category !== raw.category ||
+          type !== raw.type || accountId !== raw.accountId) {
         changed = true;
       }
       entries.push(Object.assign({}, raw, {
         id: id,
         amount: Math.round(amount * 100) / 100,
+        type: type,
+        accountId: accountId,
         category: category
       }));
     });
@@ -212,6 +259,8 @@
       var entry = {
         id: id,
         amount: Math.round(amount * 100) / 100,
+        type: 'expense',
+        accountId: DEFAULT_ACCOUNT_ID,
         merchant: String(raw.merchant == null ? '' : raw.merchant).trim().slice(0, 200),
         date: date,
         time: time,
@@ -228,10 +277,11 @@
       entries.push(entry);
     });
     return {
-      v: 4,
+      v: BOOK_VERSION,
       entries: entries,
       checkins: [],
-      plans: core.normalizePlans(rawBook.plans)
+      plans: core.normalizePlans(rawBook.plans),
+      accounts: [defaultAccount()]
     };
   }
 
@@ -281,7 +331,8 @@
   function buildBookPatch(baseBook, nextBook) {
     return {
       entries: buildRecordPatch(baseBook && baseBook.entries, nextBook && nextBook.entries),
-      plans: buildRecordPatch(baseBook && baseBook.plans, nextBook && nextBook.plans)
+      plans: buildRecordPatch(baseBook && baseBook.plans, nextBook && nextBook.plans),
+      accounts: buildRecordPatch(baseBook && baseBook.accounts, nextBook && nextBook.accounts)
     };
   }
 
@@ -307,9 +358,19 @@
         progressSignature(record.progress)
       ]);
     }
+    if (kind === 'account') {
+      return JSON.stringify([
+        String(record.id),
+        String(record.name == null ? '' : record.name),
+        Math.round((Number(record.initialBalance) || 0) * 100) / 100,
+        Number(record.createdAt) || 0
+      ]);
+    }
     return JSON.stringify([
       String(record.id),
       Math.round((Number(record.amount) || 0) * 100) / 100,
+      String(record.type == null ? 'expense' : record.type),
+      String(record.accountId == null ? '' : record.accountId),
       String(record.merchant == null ? '' : record.merchant),
       String(record.date == null ? '' : record.date),
       String(record.time == null ? '' : record.time),
@@ -324,9 +385,11 @@
   function patchMatchesRemoteBook(book, patch) {
     var entries = indexRecords(book && book.entries);
     var plans = indexRecords(book && book.plans);
+    var accounts = indexRecords(book && book.accounts);
     var sides = [
       { kind: 'entry', operations: patch && patch.entries, current: entries },
-      { kind: 'plan', operations: patch && patch.plans, current: plans }
+      { kind: 'plan', operations: patch && patch.plans, current: plans },
+      { kind: 'account', operations: patch && patch.accounts, current: accounts }
     ];
     return sides.every(function (side) {
       var operations = side.operations || { add: [], update: [], remove: [] };
@@ -346,7 +409,7 @@
   }
 
   function patchIsEmpty(patch) {
-    var sides = [patch && patch.entries, patch && patch.plans];
+    var sides = [patch && patch.entries, patch && patch.plans, patch && patch.accounts];
     return sides.every(function (side) {
       return !side || (!side.add.length && !side.update.length && !side.remove.length);
     });
@@ -487,6 +550,14 @@
     var now = settings.now instanceof Date ? settings.now.getTime() : Number(settings.now) || Date.now();
     var existing = Object.create(null);
     var existingPlans = Object.create(null);
+    var existingAccounts = Object.create(null);
+    var accounts = normalizeAccounts(settings.currentAccounts);
+    accounts.forEach(function (account) { existingAccounts[account.id] = true; });
+    var fallbackAccountId = accounts[0] ? accounts[0].id : DEFAULT_ACCOUNT_ID;
+    var incomingAccounts = settings.incomingAccounts;
+    if (incomingAccounts === undefined) {
+      incomingAccounts = data && !Array.isArray(data) && Array.isArray(data.accounts) ? data.accounts : [];
+    }
     (Array.isArray(currentEntries) ? currentEntries : []).forEach(function (entry) {
       if (entry && entry.id !== undefined && entry.id !== null) existing[String(entry.id)] = true;
     });
@@ -501,9 +572,27 @@
       addedCheckins: 0,
       plansAdded: 0,
       plansDuplicate: 0,
-      plansInvalid: 0
+      plansInvalid: 0,
+      accountsAdded: 0,
+      accountsDuplicate: 0,
+      accountsInvalid: 0
     };
     var entries = [];
+
+    (Array.isArray(incomingAccounts) ? incomingAccounts : []).forEach(function (raw) {
+      var account = core.normalizeAccount(raw);
+      if (!account) {
+        report.accountsInvalid++;
+        return;
+      }
+      if (existingAccounts[account.id]) {
+        report.accountsDuplicate++;
+        return;
+      }
+      accounts.push(account);
+      existingAccounts[account.id] = true;
+      report.accountsAdded++;
+    });
 
     (Array.isArray(incoming) ? incoming : []).forEach(function (entry) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
@@ -525,6 +614,21 @@
       }
       var amount = Math.round(Number(entry.amount) * 100) / 100;
       if (!isFinite(amount) || amount <= 0 || amount > 1000000) {
+        report.invalid++;
+        return;
+      }
+      var type = 'expense';
+      if (entry.type !== undefined && entry.type !== null) {
+        if (entry.type !== 'expense' && entry.type !== 'income') {
+          report.invalid++;
+          return;
+        }
+        type = entry.type;
+      }
+      var accountId = entry.accountId === undefined || entry.accountId === null
+        ? fallbackAccountId
+        : String(entry.accountId).trim();
+      if (!accountId || accountId.length > 200 || !existingAccounts[accountId]) {
         report.invalid++;
         return;
       }
@@ -550,6 +654,8 @@
       entries.push({
         id: id,
         amount: amount,
+        type: type,
+        accountId: accountId,
         merchant: String(entry.merchant == null ? '' : entry.merchant).trim().slice(0, 200),
         date: date,
         time: time,
@@ -604,16 +710,19 @@
       report.plansAdded++;
     });
 
-    return { entries: entries, plans: plans, report: report };
+    return { entries: entries, plans: plans, accounts: accounts, report: report };
   }
 
-  function buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans) {
+  function buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans, deletedAccounts) {
     var remoteEntryIds = indexRecords(remoteBook && remoteBook.entries);
     var remotePlanIds = indexRecords(remoteBook && remoteBook.plans);
+    var remoteAccountIds = indexRecords(remoteBook && remoteBook.accounts);
     var deletedEntryIds = indexIds(deletedEntries);
     var deletedPlanIds = indexIds(deletedPlans);
+    var deletedAccountIds = indexIds(deletedAccounts);
     var entries = [];
     var plans = [];
+    var accounts = [];
     var duplicates = 0;
     var deleted = 0;
     (Array.isArray(localBook && localBook.entries) ? localBook.entries : []).forEach(function (entry) {
@@ -626,14 +735,41 @@
       else if (deletedPlanIds[String(plan.id)]) deleted++;
       else plans.push(plan);
     });
+    (Array.isArray(localBook && localBook.accounts) ? localBook.accounts : []).forEach(function (account) {
+      if (remoteAccountIds[String(account.id)]) duplicates++;
+      else if (deletedAccountIds[String(account.id)]) deleted++;
+      else accounts.push(account);
+    });
+    var mergedAccountIds = Object.create(null);
+    Object.keys(remoteAccountIds).forEach(function (id) { mergedAccountIds[id] = true; });
+    accounts.forEach(function (account) { mergedAccountIds[account.id] = true; });
+    entries = entries.filter(function (entry) {
+      if (mergedAccountIds[entry.accountId]) return true;
+      deleted++;
+      return false;
+    });
     return {
       entries: entries,
       plans: plans,
-      report: { entries: entries.length, plans: plans.length, duplicates: duplicates, deleted: deleted }
+      accounts: accounts,
+      report: {
+        entries: entries.length,
+        plans: plans.length,
+        accounts: accounts.length,
+        duplicates: duplicates,
+        deleted: deleted
+      }
     };
   }
 
   return {
+    BOOK_VERSION: BOOK_VERSION,
+    DEFAULT_ACCOUNT_ID: DEFAULT_ACCOUNT_ID,
+    defaultAccount: defaultAccount,
+    normalizeAccounts: normalizeAccounts,
+    ensureEntryAccounts: ensureEntryAccounts,
+    summarizeEntries: summarizeEntries,
+    accountBalance: accountBalance,
     pad2: pad2,
     toISO: toISO,
     todayISO: todayISO,

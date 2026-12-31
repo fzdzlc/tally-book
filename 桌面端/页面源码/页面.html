@@ -139,11 +139,16 @@
   <section class="view view-ledger" id="ledgerView">
 
   <!-- 本月概览 -->
-  <section class="hero" aria-label="本月支出概览">
+  <section class="hero" aria-label="本月收支概览">
     <div class="hero-main">
       <p class="hero-label" id="heroLabel">本月支出</p>
       <p class="hero-amount" id="heroAmount">¥0.00</p>
       <span class="hero-chip" id="heroTopCat">还没有记录</span>
+      <dl class="hero-summary" aria-label="当月收支概览">
+        <div><dt id="heroIncomeLabel">本月收入</dt><dd id="heroIncome">¥0.00</dd></div>
+        <div><dt id="heroExpenseLabel">本月支出</dt><dd id="heroExpense">¥0.00</dd></div>
+        <div><dt id="heroBalanceLabel">本月结余</dt><dd id="heroBalance">¥0.00</dd></div>
+      </dl>
     </div>
 
     <!-- 环比上月：填住 hero 中段，也是账本里唯一没出现过的信息 -->
@@ -171,6 +176,10 @@
         </div>
 
         <form class="entry-form" id="entryForm" novalidate autocomplete="off">
+          <div class="type-switch" id="entryTypeSwitch" role="radiogroup" aria-label="收支类型">
+            <button type="button" class="type-option" data-entry-type="expense" role="radio" aria-checked="true">支出</button>
+            <button type="button" class="type-option" data-entry-type="income" role="radio" aria-checked="false">收入</button>
+          </div>
           <div class="amount-row">
             <div class="amount-field">
               <span class="amount-cur" aria-hidden="true">¥</span>
@@ -188,6 +197,10 @@
           </div>
 
           <div class="entry-row">
+            <label class="field grow">
+              <span>账户</span>
+              <select id="entryAccount" aria-label="记账账户"></select>
+            </label>
             <div class="field">
               <label for="entryDate">日期</label>
               <span class="date-wrap">
@@ -205,7 +218,7 @@
 
       <section class="card stats">
         <div class="card-head">
-          <h2>消费统计</h2>
+          <h2>收支统计</h2>
           <p class="card-sub" id="statsScope">本月</p>
         </div>
         <div class="stats-total">
@@ -213,6 +226,11 @@
           <strong id="statsTotal">¥0.00</strong>
           <span class="stats-sub" id="statsCount">0 笔</span>
         </div>
+        <dl class="stats-summary" aria-label="当前范围收支">
+          <div><dt>收入</dt><dd id="statsIncome">¥0.00</dd></div>
+          <div><dt>支出</dt><dd id="statsExpense">¥0.00</dd></div>
+          <div><dt>结余</dt><dd id="statsBalance">¥0.00</dd></div>
+        </dl>
         <div class="donut-wrap">
           <svg id="donut" viewBox="0 0 140 140" width="140" height="140" role="img" aria-label="类别占比环形图"></svg>
           <ul class="legend" id="legend"></ul>
@@ -251,6 +269,18 @@
           <li><b id="ckMonth">0</b><span>本月签到</span></li>
           <li><b id="ckBest">0</b><span>最长连续</span></li>
         </ul>
+      </section>
+
+      <section class="card accounts-card" id="accountsCard" aria-labelledby="accountsTitle">
+        <div class="card-head accounts-head">
+          <div>
+            <h2 id="accountsTitle">账户</h2>
+            <p class="card-sub">初始余额 + 收入 − 支出</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnAddAccount">新增</button>
+        </div>
+        <ul class="account-list" id="accountList"></ul>
+        <p class="account-tip" id="accountTip" role="status"></p>
       </section>
 
       <section class="card data-card">
@@ -463,6 +493,19 @@
           <input type="text" id="mNote" maxlength="60" placeholder="选填，如：午饭">
         </label>
         <div class="field">
+          <span>类型</span>
+          <div class="type-switch" id="mTypeSwitch" role="radiogroup" aria-label="编辑收支类型">
+            <button type="button" class="type-option" data-entry-type="expense" role="radio" aria-checked="true">支出</button>
+            <button type="button" class="type-option" data-entry-type="income" role="radio" aria-checked="false">收入</button>
+          </div>
+        </div>
+        <label class="field">
+          <span>账户</span>
+          <div class="select-wrap">
+            <select id="mAccount" class="select-native-custom"></select>
+          </div>
+        </label>
+        <div class="field">
           <label for="mDate">日期</label>
           <span class="date-wrap">
             <input type="date" id="mDate" aria-haspopup="dialog" aria-expanded="false">
@@ -489,6 +532,35 @@
       <div class="spacer"></div>
       <button type="button" class="btn btn-ghost" data-close>取消</button>
       <button type="button" class="btn btn-primary" id="mSave">保存</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 账户编辑 -->
+<dialog class="modal" id="accountModal" hidden aria-labelledby="accountModalTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="accountModalTitle">新增账户</h2>
+      <button type="button" class="icon-btn" data-account-close aria-label="关闭">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <label class="field">
+          <span>账户名称</span>
+          <input type="text" id="accountName" maxlength="40" placeholder="例：现金、银行卡">
+        </label>
+        <label class="field">
+          <span>初始余额</span>
+          <input type="text" id="accountInitialBalance" inputmode="decimal" maxlength="20"
+                 placeholder="0.00" aria-label="初始余额，可为负数">
+        </label>
+      </div>
+      <p class="entry-tip" id="accountFormTip" role="status"></p>
+    </div>
+    <div class="modal-foot">
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-ghost" data-account-close>取消</button>
+      <button type="button" class="btn btn-primary" id="accountSave">保存</button>
     </div>
   </div>
 </dialog>

@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"1.10.0","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"2.0.0","platform":"android"};</script>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -1772,6 +1772,21 @@ html.is-mobile-app .topbar {
   font-weight: 500;
   white-space: nowrap;
 }
+.hero-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 10px 0 0;
+}
+.hero-summary > div { display: flex; align-items: baseline; gap: 5px; }
+.hero-summary dt { font-size: var(--fs-2xs); color: var(--muted); }
+.hero-summary dd {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 /* 环比上月：hero 中段的一块独立信息，左侧用细线分隔 */
 .hero-delta {
@@ -1817,7 +1832,7 @@ html.is-mobile-app .topbar {
 }
 .col-main, .col-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 
-/* 宽屏上三张功能卡等宽并排，数据卡横向收尾 */
+/* 宽屏上三张功能卡等宽并排，账户卡与数据卡依次收尾 */
 @media (min-width: 1241px) {
   .layout {
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -1827,6 +1842,8 @@ html.is-mobile-app .topbar {
   .entry-card { grid-column: span 4; }
   .stats { grid-column: span 4; }
   .checkin { grid-column: span 4; }
+  /* 账户卡不写列宽会被挤成 1/12 宽，列表直接塌掉；与数据卡一样横向收尾 */
+  .accounts-card { grid-column: 1 / -1; }
   .data-card { grid-column: 1 / -1; }
 }
 
@@ -2674,6 +2691,35 @@ html.fx-enabled .progress-item.is-latest .progress-node {
 
 /* ---------- 记一笔 ---------- */
 .entry-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.type-switch {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--glass-soft);
+}
+.type-option {
+  height: 28px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+/* 选中态同时认语义属性与类名：只靠 aria-checked 改样式容易被误删，也不好做视觉回归 */
+.type-option[aria-checked="true"],
+.type-option.is-active {
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+}
+.type-option[data-entry-type="income"][aria-checked="true"],
+.type-option[data-entry-type="income"].is-active { background: var(--ok); }
 
 /* 金额行：左边输入（带下划线），右边直接保存，省掉底部一整行按钮 */
 .amount-row { display: flex; align-items: center; gap: 12px; padding: 0 2px; }
@@ -2796,6 +2842,15 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
 }
 .entry-row .date-wrap { flex: 1 1 auto; }
 .entry-row .field input { border-color: transparent; background: transparent; box-shadow: none; }
+.entry-row .field select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  text-align: right;
+}
 .entry-row .field input:focus { box-shadow: 0 0 0 3px var(--brand-soft); }
 .entry-row #entryNote { flex: 1 1 auto; text-align: right; }
 .entry-row .field input[type="date"] { text-align: right; }
@@ -3120,6 +3175,7 @@ html.fx-enabled .row:hover .row-dot {
   font-weight: 600;
   letter-spacing: -.01em;
 }
+.row-amt.is-income { color: var(--ok); }
 .row-amt .cur { font-size: var(--fs-xs); font-weight: 500; opacity: .65; margin-right: 1px; }
 .row-actions { display: inline-flex; align-items: center; gap: 2px; }
 .row-btn {
@@ -3139,6 +3195,8 @@ html.fx-enabled .row:hover .row-dot {
 }
 .row:hover .row-btn, .row:focus-within .row-btn { opacity: 1; }
 .row-btn:hover { background: var(--fill-strong); color: var(--text); }
+.row-btn[disabled] { opacity: .28; cursor: not-allowed; }
+.row-btn[disabled]:hover { background: transparent; color: var(--muted); }
 .row-btn-del:hover {
   background: var(--danger-soft);
   border-color: color-mix(in srgb, var(--danger) 25%, transparent);
@@ -3207,6 +3265,28 @@ html.fx-enabled .row:hover .row-dot {
 .stats-label { width: 100%; font-size: var(--fs-xs); color: var(--muted); }
 .stats-total strong { font-size: var(--fs-xl); font-weight: 600; letter-spacing: -.02em; }
 .stats-sub { font-size: var(--fs-xs); color: var(--muted); }
+.stats-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+}
+.stats-summary > div {
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+}
+.stats-summary dt { font-size: var(--fs-2xs); color: var(--muted); }
+.stats-summary dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .donut-wrap { display: flex; align-items: center; gap: 16px; margin: 10px 0 2px; }
 #donut { flex: 0 0 auto; }
@@ -3361,6 +3441,67 @@ html.fx-enabled .row:hover .row-dot {
 .ck-sum-plans { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
 
 /* ---------- 数据 ---------- */
+.accounts-head { align-items: flex-start; margin-bottom: 8px; }
+.accounts-head > div { min-width: 0; }
+.account-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.account-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 8px 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+}
+.account-item > button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.account-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.account-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+.account-balance {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.account-balance.is-negative { color: var(--danger); }
+.account-actions { display: inline-flex; align-items: center; gap: 2px; }
+.account-actions .row-btn { opacity: .75; }
+.account-tip {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.account-tip:empty { display: none; }
+.account-tip.bad { color: var(--danger); }
+
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .data-note {
   margin-top: 10px;
@@ -4456,12 +4597,8 @@ html.is-dark .field select { color-scheme: dark; }
   .layout { display: flex; flex-direction: column; gap: var(--sp-4); align-items: stretch; }
   .col-main, .col-side { display: contents; }
 
-  /* 手机端表单压缩后，明细紧跟表单；签到与统计排在后面 */
-  .entry-card { order: 1; }
-  .records { order: 2; }
-  .checkin { order: 3; }
-  .stats { order: 4; }
-  .data-card { order: 5; }
+  /* 单列顺序即 DOM 顺序：视觉、阅读与 Tab 顺序保持一致。
+     不再用 order 打乱卡片次序，否则账户卡会被顶到「记一笔」前面。 */
 
   .hero { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
   .hero-delta {
@@ -4567,6 +4704,8 @@ html.is-dark .field select { color-scheme: dark; }
   .amount-cur { font-size: 19px; }
   .amount-eq { font-size: var(--fs-xs); }
   #btnSaveEntry { min-width: 84px; height: 44px; padding: 0 14px; }
+  /* 收支切换：手机上要点得准，命中高度提到 44 */
+  .type-option { height: 44px; padding: 0 18px; font-size: var(--fs-sm); }
 
   /* 分组行在手机上保持整行，控件加高到 44 */
   .entry-row .field, .entry-row .field.grow { min-height: 52px; }
@@ -4856,6 +4995,7 @@ html.is-dark .field select { color-scheme: dark; }
   .cat-pick { height: 44px; }
   .btn-sm { height: 44px; }
   .month-step { width: 44px; height: 44px; }
+  .type-option { height: 44px; }
 }
 
 /* 明细增量加载按钮 */
@@ -5181,11 +5321,16 @@ html.is-dark .field select { color-scheme: dark; }
   <section class="view view-ledger" id="ledgerView">
 
   <!-- 本月概览 -->
-  <section class="hero" aria-label="本月支出概览">
+  <section class="hero" aria-label="本月收支概览">
     <div class="hero-main">
       <p class="hero-label" id="heroLabel">本月支出</p>
       <p class="hero-amount" id="heroAmount">¥0.00</p>
       <span class="hero-chip" id="heroTopCat">还没有记录</span>
+      <dl class="hero-summary" aria-label="当月收支概览">
+        <div><dt id="heroIncomeLabel">本月收入</dt><dd id="heroIncome">¥0.00</dd></div>
+        <div><dt id="heroExpenseLabel">本月支出</dt><dd id="heroExpense">¥0.00</dd></div>
+        <div><dt id="heroBalanceLabel">本月结余</dt><dd id="heroBalance">¥0.00</dd></div>
+      </dl>
     </div>
 
     <!-- 环比上月：填住 hero 中段，也是账本里唯一没出现过的信息 -->
@@ -5213,6 +5358,10 @@ html.is-dark .field select { color-scheme: dark; }
         </div>
 
         <form class="entry-form" id="entryForm" novalidate autocomplete="off">
+          <div class="type-switch" id="entryTypeSwitch" role="radiogroup" aria-label="收支类型">
+            <button type="button" class="type-option" data-entry-type="expense" role="radio" aria-checked="true">支出</button>
+            <button type="button" class="type-option" data-entry-type="income" role="radio" aria-checked="false">收入</button>
+          </div>
           <div class="amount-row">
             <div class="amount-field">
               <span class="amount-cur" aria-hidden="true">¥</span>
@@ -5230,6 +5379,10 @@ html.is-dark .field select { color-scheme: dark; }
           </div>
 
           <div class="entry-row">
+            <label class="field grow">
+              <span>账户</span>
+              <select id="entryAccount" aria-label="记账账户"></select>
+            </label>
             <div class="field">
               <label for="entryDate">日期</label>
               <span class="date-wrap">
@@ -5247,7 +5400,7 @@ html.is-dark .field select { color-scheme: dark; }
 
       <section class="card stats">
         <div class="card-head">
-          <h2>消费统计</h2>
+          <h2>收支统计</h2>
           <p class="card-sub" id="statsScope">本月</p>
         </div>
         <div class="stats-total">
@@ -5255,6 +5408,11 @@ html.is-dark .field select { color-scheme: dark; }
           <strong id="statsTotal">¥0.00</strong>
           <span class="stats-sub" id="statsCount">0 笔</span>
         </div>
+        <dl class="stats-summary" aria-label="当前范围收支">
+          <div><dt>收入</dt><dd id="statsIncome">¥0.00</dd></div>
+          <div><dt>支出</dt><dd id="statsExpense">¥0.00</dd></div>
+          <div><dt>结余</dt><dd id="statsBalance">¥0.00</dd></div>
+        </dl>
         <div class="donut-wrap">
           <svg id="donut" viewBox="0 0 140 140" width="140" height="140" role="img" aria-label="类别占比环形图"></svg>
           <ul class="legend" id="legend"></ul>
@@ -5293,6 +5451,18 @@ html.is-dark .field select { color-scheme: dark; }
           <li><b id="ckMonth">0</b><span>本月签到</span></li>
           <li><b id="ckBest">0</b><span>最长连续</span></li>
         </ul>
+      </section>
+
+      <section class="card accounts-card" id="accountsCard" aria-labelledby="accountsTitle">
+        <div class="card-head accounts-head">
+          <div>
+            <h2 id="accountsTitle">账户</h2>
+            <p class="card-sub">初始余额 + 收入 − 支出</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnAddAccount">新增</button>
+        </div>
+        <ul class="account-list" id="accountList"></ul>
+        <p class="account-tip" id="accountTip" role="status"></p>
       </section>
 
       <section class="card data-card">
@@ -5505,6 +5675,19 @@ html.is-dark .field select { color-scheme: dark; }
           <input type="text" id="mNote" maxlength="60" placeholder="选填，如：午饭">
         </label>
         <div class="field">
+          <span>类型</span>
+          <div class="type-switch" id="mTypeSwitch" role="radiogroup" aria-label="编辑收支类型">
+            <button type="button" class="type-option" data-entry-type="expense" role="radio" aria-checked="true">支出</button>
+            <button type="button" class="type-option" data-entry-type="income" role="radio" aria-checked="false">收入</button>
+          </div>
+        </div>
+        <label class="field">
+          <span>账户</span>
+          <div class="select-wrap">
+            <select id="mAccount" class="select-native-custom"></select>
+          </div>
+        </label>
+        <div class="field">
           <label for="mDate">日期</label>
           <span class="date-wrap">
             <input type="date" id="mDate" aria-haspopup="dialog" aria-expanded="false">
@@ -5531,6 +5714,35 @@ html.is-dark .field select { color-scheme: dark; }
       <div class="spacer"></div>
       <button type="button" class="btn btn-ghost" data-close>取消</button>
       <button type="button" class="btn btn-primary" id="mSave">保存</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 账户编辑 -->
+<dialog class="modal" id="accountModal" hidden aria-labelledby="accountModalTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="accountModalTitle">新增账户</h2>
+      <button type="button" class="icon-btn" data-account-close aria-label="关闭">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <label class="field">
+          <span>账户名称</span>
+          <input type="text" id="accountName" maxlength="40" placeholder="例：现金、银行卡">
+        </label>
+        <label class="field">
+          <span>初始余额</span>
+          <input type="text" id="accountInitialBalance" inputmode="decimal" maxlength="20"
+                 placeholder="0.00" aria-label="初始余额，可为负数">
+        </label>
+      </div>
+      <p class="entry-tip" id="accountFormTip" role="status"></p>
+    </div>
+    <div class="modal-foot">
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-ghost" data-account-close>取消</button>
+      <button type="button" class="btn btn-primary" id="accountSave">保存</button>
     </div>
   </div>
 </dialog>
@@ -5767,13 +5979,20 @@ html.is-dark .field select { color-scheme: dark; }
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TallyCore = factory();
 })(typeof window !== 'undefined' ? window : this, function () {
-  var BOOK_VERSION = 4;
+  var BOOK_VERSION = 5;
+  var DEFAULT_ACCOUNT_ID = 'account-default';
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_TOMBSTONES = MAX_IMPORT_ENTRIES + 10000;
   var MAX_THUMB_LENGTH = 256 * 1024;
   var MAX_PLAN_PROGRESS = 500;
   var MAX_PLAN_TEXT = 100;
   var MAX_PLAN_PROGRESS_TEXT = 200;
+  var MAX_ACCOUNT_NAME = 40;
+  var MAX_ACCOUNT_BALANCE = 100000000;
+  var ENTRY_TYPES = {
+    expense: true,
+    income: true
+  };
   var CATEGORY_IDS = {
     food: true,
     transport: true,
@@ -5820,12 +6039,19 @@ html.is-dark .field select { color-scheme: dark; }
     return error;
   }
 
-  function normalizeEntry(raw) {
+  function normalizeEntry(raw, options) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
     var amount = Math.round(Number(raw.amount) * 100) / 100;
     if (!id || id.length > 200 || !isFinite(amount) || amount <= 0 || amount > 1000000) return null;
     if (typeof raw.date !== 'string' || !isISODate(raw.date)) return null;
+    var legacyV4 = !!(options && options.legacyV4);
+    var type = legacyV4 ? 'expense' : raw.type;
+    if (typeof type !== 'string' || !hasOwn(ENTRY_TYPES, type)) return null;
+    var accountId = legacyV4 ? DEFAULT_ACCOUNT_ID : raw.accountId;
+    if (typeof accountId !== 'string') return null;
+    accountId = accountId.trim();
+    if (!accountId || accountId.length > 200) return null;
 
     var time = String(raw.time == null ? '' : raw.time).trim();
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
@@ -5840,6 +6066,8 @@ html.is-dark .field select { color-scheme: dark; }
     var entry = {
       id: id,
       amount: amount,
+      type: type,
+      accountId: accountId,
       merchant: String(raw.merchant == null ? '' : raw.merchant).trim().slice(0, 200),
       date: raw.date,
       time: time,
@@ -5853,6 +6081,27 @@ html.is-dark .field select { color-scheme: dark; }
       entry.thumb = String(raw.thumb).slice(0, MAX_THUMB_LENGTH);
     }
     return entry;
+  }
+
+  function normalizeAccount(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
+    if (!id || id.length > 200) return null;
+    if (typeof raw.name !== 'string') return null;
+    var name = Array.from(raw.name.trim()).slice(0, MAX_ACCOUNT_NAME).join('');
+    if (!name) return null;
+    if (raw.initialBalance === undefined || raw.initialBalance === null ||
+        Array.isArray(raw.initialBalance)) return null;
+    var initialBalance = Math.round(Number(raw.initialBalance) * 100) / 100;
+    if (!isFinite(initialBalance) || Math.abs(initialBalance) > MAX_ACCOUNT_BALANCE) return null;
+    var createdAt = Number(raw.createdAt);
+    if (!isFinite(createdAt) || createdAt <= 0) createdAt = 1;
+    return {
+      id: id,
+      name: name,
+      initialBalance: initialBalance,
+      createdAt: createdAt
+    };
   }
 
   function normalizePlanProgressList(list) {
@@ -5904,7 +6153,7 @@ html.is-dark .field select { color-scheme: dark; }
     var seen = Object.create(null);
     var strict = !!(options && options.strict);
     (Array.isArray(list) ? list : []).forEach(function (raw) {
-      var entry = normalizeEntry(raw);
+      var entry = normalizeEntry(raw, options);
       if (!entry) {
         if (strict) throw makeError('PATCH_INVALID', '账目内容不完整');
         return;
@@ -5915,6 +6164,26 @@ html.is-dark .field select { color-scheme: dark; }
       }
       seen[entry.id] = true;
       out.push(entry);
+    });
+    return out;
+  }
+
+  function normalizeAccounts(list, options) {
+    var out = [];
+    var seen = Object.create(null);
+    var strict = !!(options && options.strict);
+    (Array.isArray(list) ? list : []).forEach(function (raw) {
+      var account = normalizeAccount(raw);
+      if (!account) {
+        if (strict) throw makeError('PATCH_INVALID', '账户内容不完整');
+        return;
+      }
+      if (seen[account.id]) {
+        if (strict) throw makeError('PATCH_INVALID', '账户 ID 重复');
+        return;
+      }
+      seen[account.id] = true;
+      out.push(account);
     });
     return out;
   }
@@ -5951,12 +6220,13 @@ html.is-dark .field select { color-scheme: dark; }
     return dates.sort();
   }
 
-  function makeBook(entries, plans) {
+  function makeBook(entries, plans, accounts) {
     return {
       v: BOOK_VERSION,
       entries: entries,
       checkins: checkinDates(entries),
-      plans: plans
+      plans: plans,
+      accounts: accounts
     };
   }
 
@@ -5967,7 +6237,69 @@ html.is-dark .field select { color-scheme: dark; }
     var entries = normalizeEntries(raw.entries, options);
     if (!Array.isArray(raw.plans)) throw makeError('BOOK_INVALID', '账本计划结构不完整');
     var plans = normalizePlans(raw.plans, options);
-    return makeBook(entries, plans);
+    if (!Array.isArray(raw.accounts)) throw makeError('BOOK_INVALID', '账本账户结构不完整');
+    var accounts = normalizeAccounts(raw.accounts, options);
+    if (!accounts.length) throw makeError('BOOK_INVALID', '账本至少需要一个账户');
+    var accountIds = Object.create(null);
+    accounts.forEach(function (account) { accountIds[account.id] = true; });
+    entries.forEach(function (entry) {
+      if (!accountIds[entry.accountId]) {
+        throw makeError('BOOK_INVALID', '账目引用了不存在的账户');
+      }
+    });
+    return makeBook(entries, plans, accounts);
+  }
+
+  function migrateBookV4ToV5(raw, options) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.v !== 4 ||
+        !Array.isArray(raw.entries)) {
+      throw makeError('BOOK_INVALID', '旧版账本结构不完整');
+    }
+    if (!Array.isArray(raw.plans)) throw makeError('BOOK_INVALID', '旧版账本计划结构不完整');
+    var settings = options || {};
+    var entries = normalizeEntries(raw.entries, {
+      strict: !!settings.strict,
+      legacyV4: true
+    });
+    var plans = normalizePlans(raw.plans, { strict: !!settings.strict });
+    var accounts = [{
+      id: DEFAULT_ACCOUNT_ID,
+      name: '默认账户',
+      initialBalance: 0,
+      createdAt: 1
+    }];
+    return makeBook(entries, plans, accounts);
+  }
+
+  function summarizeEntries(list) {
+    var income = 0;
+    var expense = 0;
+    (Array.isArray(list) ? list : []).forEach(function (entry) {
+      if (!entry) return;
+      var cents = Math.round(Number(entry.amount) * 100);
+      if (!isFinite(cents)) return;
+      if (entry.type === 'income') income += cents;
+      else expense += cents;
+    });
+    return {
+      income: income / 100,
+      expense: expense / 100,
+      balance: (income - expense) / 100
+    };
+  }
+
+  function calculateAccountBalance(account, entries) {
+    if (!account) return 0;
+    var cents = Math.round(Number(account.initialBalance) * 100);
+    if (!isFinite(cents)) cents = 0;
+    (Array.isArray(entries) ? entries : []).forEach(function (entry) {
+      if (!entry || entry.accountId !== account.id) return;
+      var amount = Math.round(Number(entry.amount) * 100);
+      if (!isFinite(amount)) return;
+      if (entry.type === 'income') cents += amount;
+      else cents -= amount;
+    });
+    return cents / 100;
   }
 
   function normalizeDeletedIds(list, label) {
@@ -5989,28 +6321,38 @@ html.is-dark .field select { color-scheme: dark; }
 
   return {
     BOOK_VERSION: BOOK_VERSION,
+    DEFAULT_ACCOUNT_ID: DEFAULT_ACCOUNT_ID,
     MAX_IMPORT_ENTRIES: MAX_IMPORT_ENTRIES,
     MAX_TOMBSTONES: MAX_TOMBSTONES,
     MAX_THUMB_LENGTH: MAX_THUMB_LENGTH,
     MAX_PLAN_PROGRESS: MAX_PLAN_PROGRESS,
     MAX_PLAN_TEXT: MAX_PLAN_TEXT,
     MAX_PLAN_PROGRESS_TEXT: MAX_PLAN_PROGRESS_TEXT,
+    MAX_ACCOUNT_NAME: MAX_ACCOUNT_NAME,
+    MAX_ACCOUNT_BALANCE: MAX_ACCOUNT_BALANCE,
+    ENTRY_TYPES: ENTRY_TYPES,
     pad2: pad2,
     todayISO: todayISO,
     isISODate: isISODate,
     hasOwn: hasOwn,
     makeError: makeError,
     normalizeEntry: normalizeEntry,
+    normalizeAccount: normalizeAccount,
     normalizePlanProgressList: normalizePlanProgressList,
     normalizePlan: normalizePlan,
     normalizeEntries: normalizeEntries,
+    normalizeAccounts: normalizeAccounts,
     normalizePlans: normalizePlans,
     checkinDates: checkinDates,
     makeBook: makeBook,
     normalizeBook: normalizeBook,
+    migrateBookV4ToV5: migrateBookV4ToV5,
+    summarizeEntries: summarizeEntries,
+    calculateAccountBalance: calculateAccountBalance,
     normalizeDeletedIds: normalizeDeletedIds
   };
 });
+
 </script>
 <script>
 /* ---- 桌面端/页面源码/资源/模块/账本规则.js ---- */
@@ -6024,6 +6366,8 @@ html.is-dark .field select { color-scheme: dark; }
     root.TallyRules = factory(root.TallyCore);
   }
 })(typeof window !== 'undefined' ? window : this, function (core) {
+  var BOOK_VERSION = core.BOOK_VERSION || 5;
+  var DEFAULT_ACCOUNT_ID = core.DEFAULT_ACCOUNT_ID || 'account-default';
   var CATEGORY_IDS = {
     food: true,
     transport: true,
@@ -6037,6 +6381,41 @@ html.is-dark .field select { color-scheme: dark; }
     gift: true,
     other: true
   };
+
+  function defaultAccount() {
+    return {
+      id: DEFAULT_ACCOUNT_ID,
+      name: '默认账户',
+      initialBalance: 0,
+      createdAt: 1
+    };
+  }
+
+  function normalizeAccounts(list) {
+    var accounts = core.normalizeAccounts(list);
+    return accounts.length ? accounts : [defaultAccount()];
+  }
+
+  function ensureEntryAccounts(entries, accounts) {
+    var ids = Object.create(null);
+    accounts.forEach(function (account) { ids[account.id] = true; });
+    var fallbackAccountId = accounts[0] ? accounts[0].id : DEFAULT_ACCOUNT_ID;
+    var changed = false;
+    var output = entries.map(function (entry) {
+      if (ids[entry.accountId]) return entry;
+      changed = true;
+      return Object.assign({}, entry, { accountId: fallbackAccountId });
+    });
+    return { entries: output, changed: changed };
+  }
+
+  function summarizeEntries(list) {
+    return core.summarizeEntries(list);
+  }
+
+  function accountBalance(account, entries) {
+    return core.calculateAccountBalance(account, entries);
+  }
 
   function pad2(value) {
     return value < 10 ? '0' + value : String(value);
@@ -6175,15 +6554,25 @@ html.is-dark .field select { color-scheme: dark; }
         changed = true;
         return;
       }
+      var type = raw.type === 'income' ? 'income' : 'expense';
+      if (raw.type !== 'expense' && raw.type !== 'income') changed = true;
+      var accountId = typeof raw.accountId === 'string' ? raw.accountId.trim() : '';
+      if (!accountId || accountId.length > 200) {
+        accountId = DEFAULT_ACCOUNT_ID;
+        changed = true;
+      }
       var category = typeof raw.category === 'string' &&
         Object.prototype.hasOwnProperty.call(CATEGORY_IDS, raw.category) ? raw.category : 'other';
       if (String(raw.id).trim() !== raw.id || typeof raw.amount !== 'number' ||
-          Math.round(amount * 100) / 100 !== amount || category !== raw.category) {
+          Math.round(amount * 100) / 100 !== amount || category !== raw.category ||
+          type !== raw.type || accountId !== raw.accountId) {
         changed = true;
       }
       entries.push(Object.assign({}, raw, {
         id: id,
         amount: Math.round(amount * 100) / 100,
+        type: type,
+        accountId: accountId,
         category: category
       }));
     });
@@ -6228,6 +6617,8 @@ html.is-dark .field select { color-scheme: dark; }
       var entry = {
         id: id,
         amount: Math.round(amount * 100) / 100,
+        type: 'expense',
+        accountId: DEFAULT_ACCOUNT_ID,
         merchant: String(raw.merchant == null ? '' : raw.merchant).trim().slice(0, 200),
         date: date,
         time: time,
@@ -6244,10 +6635,11 @@ html.is-dark .field select { color-scheme: dark; }
       entries.push(entry);
     });
     return {
-      v: 4,
+      v: BOOK_VERSION,
       entries: entries,
       checkins: [],
-      plans: core.normalizePlans(rawBook.plans)
+      plans: core.normalizePlans(rawBook.plans),
+      accounts: [defaultAccount()]
     };
   }
 
@@ -6297,7 +6689,8 @@ html.is-dark .field select { color-scheme: dark; }
   function buildBookPatch(baseBook, nextBook) {
     return {
       entries: buildRecordPatch(baseBook && baseBook.entries, nextBook && nextBook.entries),
-      plans: buildRecordPatch(baseBook && baseBook.plans, nextBook && nextBook.plans)
+      plans: buildRecordPatch(baseBook && baseBook.plans, nextBook && nextBook.plans),
+      accounts: buildRecordPatch(baseBook && baseBook.accounts, nextBook && nextBook.accounts)
     };
   }
 
@@ -6323,9 +6716,19 @@ html.is-dark .field select { color-scheme: dark; }
         progressSignature(record.progress)
       ]);
     }
+    if (kind === 'account') {
+      return JSON.stringify([
+        String(record.id),
+        String(record.name == null ? '' : record.name),
+        Math.round((Number(record.initialBalance) || 0) * 100) / 100,
+        Number(record.createdAt) || 0
+      ]);
+    }
     return JSON.stringify([
       String(record.id),
       Math.round((Number(record.amount) || 0) * 100) / 100,
+      String(record.type == null ? 'expense' : record.type),
+      String(record.accountId == null ? '' : record.accountId),
       String(record.merchant == null ? '' : record.merchant),
       String(record.date == null ? '' : record.date),
       String(record.time == null ? '' : record.time),
@@ -6340,9 +6743,11 @@ html.is-dark .field select { color-scheme: dark; }
   function patchMatchesRemoteBook(book, patch) {
     var entries = indexRecords(book && book.entries);
     var plans = indexRecords(book && book.plans);
+    var accounts = indexRecords(book && book.accounts);
     var sides = [
       { kind: 'entry', operations: patch && patch.entries, current: entries },
-      { kind: 'plan', operations: patch && patch.plans, current: plans }
+      { kind: 'plan', operations: patch && patch.plans, current: plans },
+      { kind: 'account', operations: patch && patch.accounts, current: accounts }
     ];
     return sides.every(function (side) {
       var operations = side.operations || { add: [], update: [], remove: [] };
@@ -6362,7 +6767,7 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   function patchIsEmpty(patch) {
-    var sides = [patch && patch.entries, patch && patch.plans];
+    var sides = [patch && patch.entries, patch && patch.plans, patch && patch.accounts];
     return sides.every(function (side) {
       return !side || (!side.add.length && !side.update.length && !side.remove.length);
     });
@@ -6503,6 +6908,14 @@ html.is-dark .field select { color-scheme: dark; }
     var now = settings.now instanceof Date ? settings.now.getTime() : Number(settings.now) || Date.now();
     var existing = Object.create(null);
     var existingPlans = Object.create(null);
+    var existingAccounts = Object.create(null);
+    var accounts = normalizeAccounts(settings.currentAccounts);
+    accounts.forEach(function (account) { existingAccounts[account.id] = true; });
+    var fallbackAccountId = accounts[0] ? accounts[0].id : DEFAULT_ACCOUNT_ID;
+    var incomingAccounts = settings.incomingAccounts;
+    if (incomingAccounts === undefined) {
+      incomingAccounts = data && !Array.isArray(data) && Array.isArray(data.accounts) ? data.accounts : [];
+    }
     (Array.isArray(currentEntries) ? currentEntries : []).forEach(function (entry) {
       if (entry && entry.id !== undefined && entry.id !== null) existing[String(entry.id)] = true;
     });
@@ -6517,9 +6930,27 @@ html.is-dark .field select { color-scheme: dark; }
       addedCheckins: 0,
       plansAdded: 0,
       plansDuplicate: 0,
-      plansInvalid: 0
+      plansInvalid: 0,
+      accountsAdded: 0,
+      accountsDuplicate: 0,
+      accountsInvalid: 0
     };
     var entries = [];
+
+    (Array.isArray(incomingAccounts) ? incomingAccounts : []).forEach(function (raw) {
+      var account = core.normalizeAccount(raw);
+      if (!account) {
+        report.accountsInvalid++;
+        return;
+      }
+      if (existingAccounts[account.id]) {
+        report.accountsDuplicate++;
+        return;
+      }
+      accounts.push(account);
+      existingAccounts[account.id] = true;
+      report.accountsAdded++;
+    });
 
     (Array.isArray(incoming) ? incoming : []).forEach(function (entry) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
@@ -6541,6 +6972,21 @@ html.is-dark .field select { color-scheme: dark; }
       }
       var amount = Math.round(Number(entry.amount) * 100) / 100;
       if (!isFinite(amount) || amount <= 0 || amount > 1000000) {
+        report.invalid++;
+        return;
+      }
+      var type = 'expense';
+      if (entry.type !== undefined && entry.type !== null) {
+        if (entry.type !== 'expense' && entry.type !== 'income') {
+          report.invalid++;
+          return;
+        }
+        type = entry.type;
+      }
+      var accountId = entry.accountId === undefined || entry.accountId === null
+        ? fallbackAccountId
+        : String(entry.accountId).trim();
+      if (!accountId || accountId.length > 200 || !existingAccounts[accountId]) {
         report.invalid++;
         return;
       }
@@ -6566,6 +7012,8 @@ html.is-dark .field select { color-scheme: dark; }
       entries.push({
         id: id,
         amount: amount,
+        type: type,
+        accountId: accountId,
         merchant: String(entry.merchant == null ? '' : entry.merchant).trim().slice(0, 200),
         date: date,
         time: time,
@@ -6620,16 +7068,19 @@ html.is-dark .field select { color-scheme: dark; }
       report.plansAdded++;
     });
 
-    return { entries: entries, plans: plans, report: report };
+    return { entries: entries, plans: plans, accounts: accounts, report: report };
   }
 
-  function buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans) {
+  function buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans, deletedAccounts) {
     var remoteEntryIds = indexRecords(remoteBook && remoteBook.entries);
     var remotePlanIds = indexRecords(remoteBook && remoteBook.plans);
+    var remoteAccountIds = indexRecords(remoteBook && remoteBook.accounts);
     var deletedEntryIds = indexIds(deletedEntries);
     var deletedPlanIds = indexIds(deletedPlans);
+    var deletedAccountIds = indexIds(deletedAccounts);
     var entries = [];
     var plans = [];
+    var accounts = [];
     var duplicates = 0;
     var deleted = 0;
     (Array.isArray(localBook && localBook.entries) ? localBook.entries : []).forEach(function (entry) {
@@ -6642,14 +7093,41 @@ html.is-dark .field select { color-scheme: dark; }
       else if (deletedPlanIds[String(plan.id)]) deleted++;
       else plans.push(plan);
     });
+    (Array.isArray(localBook && localBook.accounts) ? localBook.accounts : []).forEach(function (account) {
+      if (remoteAccountIds[String(account.id)]) duplicates++;
+      else if (deletedAccountIds[String(account.id)]) deleted++;
+      else accounts.push(account);
+    });
+    var mergedAccountIds = Object.create(null);
+    Object.keys(remoteAccountIds).forEach(function (id) { mergedAccountIds[id] = true; });
+    accounts.forEach(function (account) { mergedAccountIds[account.id] = true; });
+    entries = entries.filter(function (entry) {
+      if (mergedAccountIds[entry.accountId]) return true;
+      deleted++;
+      return false;
+    });
     return {
       entries: entries,
       plans: plans,
-      report: { entries: entries.length, plans: plans.length, duplicates: duplicates, deleted: deleted }
+      accounts: accounts,
+      report: {
+        entries: entries.length,
+        plans: plans.length,
+        accounts: accounts.length,
+        duplicates: duplicates,
+        deleted: deleted
+      }
     };
   }
 
   return {
+    BOOK_VERSION: BOOK_VERSION,
+    DEFAULT_ACCOUNT_ID: DEFAULT_ACCOUNT_ID,
+    defaultAccount: defaultAccount,
+    normalizeAccounts: normalizeAccounts,
+    ensureEntryAccounts: ensureEntryAccounts,
+    summarizeEntries: summarizeEntries,
+    accountBalance: accountBalance,
     pad2: pad2,
     toISO: toISO,
     todayISO: todayISO,
@@ -6693,19 +7171,29 @@ html.is-dark .field select { color-scheme: dark; }
   }
 })(typeof window !== 'undefined' ? window : this, function (rules, core) {
   var REMOTE_NETWORK_ERROR = '连不上电脑，请确认两台设备连接同一个 Wi-Fi 或个人热点、电脑开着小账本，并允许 Windows 防火墙访问';
+  var BOOK_VERSION = core.BOOK_VERSION || 5;
 
   function emptyBook() {
-    return { v: 4, entries: [], checkins: [], plans: [] };
+    return {
+      v: BOOK_VERSION,
+      entries: [],
+      checkins: [],
+      plans: [],
+      accounts: [rules.defaultAccount()]
+    };
   }
 
   function serializeBook(book, today) {
-    var entries = Array.isArray(book && book.entries) ? book.entries : [];
+    var entries = rules.normalizeLocalEntries(
+      Array.isArray(book && book.entries) ? book.entries : []
+    ).entries;
     var plans = Array.isArray(book && book.plans) ? book.plans : [];
     return JSON.stringify({
-      v: 4,
+      v: BOOK_VERSION,
       entries: entries,
       checkins: rules.checkinDates(entries, today),
-      plans: plans
+      plans: plans,
+      accounts: rules.normalizeAccounts(book && book.accounts)
     });
   }
 
@@ -6753,7 +7241,26 @@ html.is-dark .field select { color-scheme: dark; }
           throw new Error('账本结构不完整');
         }
         var migrated = false;
-        var normalizedEntries = rules.normalizeLocalEntries(data.entries);
+        var sourceVersion = Number(data.v);
+        var normalizedEntries;
+        if (sourceVersion === BOOK_VERSION) {
+          try {
+            normalizedEntries = {
+              entries: core.normalizeEntries(data.entries, { strict: true }),
+              badIds: false,
+              changed: false
+            };
+          } catch (error) {
+            return {
+              ok: false,
+              code: 'BOOK_CORRUPT',
+              raw: raw,
+              message: '本地账本记录结构不正确，已锁定保存；请先导出原始数据'
+            };
+          }
+        } else {
+          normalizedEntries = rules.normalizeLocalEntries(data.entries);
+        }
         if (normalizedEntries.badIds) {
           return {
             ok: false,
@@ -6764,6 +7271,46 @@ html.is-dark .field select { color-scheme: dark; }
         }
         if (normalizedEntries.changed) migrated = true;
         var entries = normalizedEntries.entries;
+        var accounts;
+        if (data.accounts === undefined) {
+          if (sourceVersion === BOOK_VERSION) {
+            return {
+              ok: false,
+              code: 'BAD_ACCOUNTS',
+              raw: raw,
+              message: '本地账本账户结构不正确，已锁定保存；请先导出原始数据'
+            };
+          }
+          accounts = rules.normalizeAccounts([]);
+        } else {
+          if (!Array.isArray(data.accounts) || !data.accounts.length) {
+            return {
+              ok: false,
+              code: 'BAD_ACCOUNTS',
+              raw: raw,
+              message: '本地账本账户结构不正确，已锁定保存；请先导出原始数据'
+            };
+          }
+          var seenAccounts = Object.create(null);
+          accounts = [];
+          for (var accountIndex = 0; accountIndex < data.accounts.length; accountIndex++) {
+            var account = core.normalizeAccount(data.accounts[accountIndex]);
+            if (!account || seenAccounts[account.id]) {
+              return {
+                ok: false,
+                code: 'BAD_ACCOUNTS',
+                raw: raw,
+                message: '本地账本存在缺失、重复或异常的账户，已锁定保存；请先导出原始数据'
+              };
+            }
+            seenAccounts[account.id] = true;
+            accounts.push(account);
+          }
+        }
+        if (JSON.stringify(accounts) !== JSON.stringify(data.accounts)) migrated = true;
+        var ensuredAccounts = rules.ensureEntryAccounts(entries, accounts);
+        entries = ensuredAccounts.entries;
+        if (ensuredAccounts.changed) migrated = true;
         var dates = rules.checkinDates(entries, getToday());
         if (!Array.isArray(data.checkins) ||
             rules.normalizeCheckins(data.checkins).join(',') !== dates.join(',')) {
@@ -6777,12 +7324,15 @@ html.is-dark .field select { color-scheme: dark; }
           plans = [];
           migrated = true;
         }
-        if (Number(data.v) !== 4) migrated = true;
+        if (Number(data.v) !== BOOK_VERSION) migrated = true;
+        if (migrated && Number(data.v) !== BOOK_VERSION) {
+          try { storage.setItem(recoveryKey, raw); } catch (backupError) { /* 原始主键保持不变 */ }
+        }
         return {
           ok: true,
           exists: true,
           migrated: migrated,
-          book: { v: 4, entries: entries, checkins: dates, plans: plans },
+          book: { v: BOOK_VERSION, entries: entries, checkins: dates, plans: plans, accounts: accounts },
           revision: 0,
           raw: raw
         };
@@ -6861,6 +7411,7 @@ html.is-dark .field select { color-scheme: dark; }
           ok: false,
           code: result && result.code ? result.code : 'READ_FAILED',
           raw: result && result.raw,
+          retryable: !!(result && result.retryable),
           message: result && result.message ? result.message : '电脑账本读取失败'
         };
       }
@@ -6957,6 +7508,7 @@ html.is-dark .field select { color-scheme: dark; }
           ok: false,
           code: result && result.code ? result.code : 'FAILED',
           raw: result && result.raw,
+          retryable: !!(result && result.retryable),
           message: result && result.message ? result.message : '电脑账本保存失败'
         };
       }
@@ -7031,7 +7583,11 @@ html.is-dark .field select { color-scheme: dark; }
         ? Number(requestOptions.readTimeoutMs)
         : 8000;
       var url = config.url + pathname;
-      var headers = { Accept: 'application/json' };
+      // 读、写、配对都带版本头：旧 APK 没有这个头，电脑端才拦得住它的读取
+      var headers = {
+        Accept: 'application/json',
+        'X-Tally-Book-Version': String(BOOK_VERSION)
+      };
       if (body !== undefined && body !== null) headers['Content-Type'] = 'application/json';
       if (config.token) headers.Authorization = 'Bearer ' + config.token;
       var plugins = getNativePlugins();
@@ -7134,6 +7690,7 @@ html.is-dark .field select { color-scheme: dark; }
         var raw = storage.getItem(key);
         var cached = raw ? JSON.parse(raw) : null;
         if (!cached || !cached.book || !Array.isArray(cached.book.entries)) return null;
+        if (Number(cached.book.v) !== BOOK_VERSION) return null;
         if (config) {
           if (cached.serverId && String(cached.serverId) !== String(config.serverId)) return null;
           if (cached.url && String(cached.url) !== String(config.url)) return null;
@@ -7151,15 +7708,84 @@ html.is-dark .field select { color-scheme: dark; }
     return { read: read, write: write, clear: clear };
   }
 
+  /* ------------------------------------------------------------------ *
+   * 版本门禁：手机与电脑必须都是同一个账本版本
+   * 任何"电脑端账本版本不对"的情况都直接进入明确状态，不许降级继续用旧账本。
+   * ------------------------------------------------------------------ */
+  var VERSION_MISMATCH_MESSAGE = '手机和电脑的账本版本不一致，请先升级另一端（旧版电脑端或旧版手机端）后再连接';
+  var CLIENT_OUTDATED_MESSAGE = '手机端版本过旧，已锁定保存；请先升级手机端小账本';
+
+  function serverBookVersion(data) {
+    if (!data || typeof data !== 'object') return null;
+    var raw = data.bookVersion;
+    if (raw === undefined || raw === null || raw === '') return null;
+    var version = Number(raw);
+    return isFinite(version) ? version : null;
+  }
+
+  function versionMismatch(message) {
+    return {
+      ok: false,
+      online: true,
+      fatal: true,
+      code: 'VERSION_MISMATCH',
+      message: message || VERSION_MISMATCH_MESSAGE
+    };
+  }
+
+  // hello / pair 这类不带账本的响应：必须显式声明 bookVersion
+  function checkServerInfo(data) {
+    if (serverBookVersion(data) === BOOK_VERSION) return null;
+    return versionMismatch();
+  }
+
+  // 带账本的响应：bookVersion 与 book.v 必须同时是当前版本
+  function checkServerBook(data) {
+    if (serverBookVersion(data) === BOOK_VERSION && data.book &&
+        Number(data.book.v) === BOOK_VERSION) {
+      return null;
+    }
+    return versionMismatch();
+  }
+
+  // 轮询响应判定：旧端点(404)、缺 bookVersion、返回旧版本账本一律不应用
+  function remotePollOutcome(response, currentRevision) {
+    var status = Number(response && response.status) || 0;
+    var data = (response && response.data) || {};
+    if (status === 401) return { action: 'unauthorized' };
+    if (status === 204) return { action: 'unchanged' };
+    if (status === 404) return { action: 'mismatch', message: VERSION_MISMATCH_MESSAGE };
+    // 电脑端主动判定客户端过旧（读接口也拦）：直接带着它的原因停下
+    if (data.error === 'CLIENT_OUTDATED') {
+      return { action: 'mismatch', message: data.message || CLIENT_OUTDATED_MESSAGE };
+    }
+    if (status === 200 && data.book) {
+      var incompatible = checkServerBook(data);
+      if (incompatible) return { action: 'mismatch', message: incompatible.message };
+      if (Number(data.revision) <= Number(currentRevision)) return { action: 'unchanged' };
+      return { action: 'apply', book: data.book, revision: Number(data.revision) || 0 };
+    }
+    return { action: 'error' };
+  }
+
   function createRemoteBookRepository(options) {
     var transport = options.transport;
     var cache = options.cache;
     var rulesApi = options.rules || rules;
+    // 只有和电脑端确认过同一个账本版本后才允许写入，
+    // 否则会出现"旧电脑已经写成功、新手机才报版本错误"的破坏性顺序。
+    var serverVerified = false;
 
     async function load(config) {
       try {
         var response = await transport.request(config, '/api/book?since=0', 'GET');
         if (response.status === 200 && response.data && response.data.book) {
+          var incompatible = checkServerBook(response.data);
+          if (incompatible) {
+            serverVerified = false;
+            return incompatible;
+          }
+          serverVerified = true;
           cache.write(config, response.data.book, response.data.revision);
           return {
             ok: true,
@@ -7171,6 +7797,7 @@ html.is-dark .field select { color-scheme: dark; }
         }
         if (response.status === 401) {
           cache.clear();
+          serverVerified = false;
           return {
             ok: false,
             online: false,
@@ -7178,9 +7805,19 @@ html.is-dark .field select { color-scheme: dark; }
             message: '电脑已取消这台手机的配对'
           };
         }
-        throw new Error(response.data && response.data.message
-          ? response.data.message
-          : '电脑没有返回账本');
+        if (response.data && response.data.error === 'CLIENT_OUTDATED') {
+          serverVerified = false;
+          return {
+            ok: false,
+            online: true,
+            fatal: true,
+            code: 'CLIENT_OUTDATED',
+            message: response.data.message || CLIENT_OUTDATED_MESSAGE
+          };
+        }
+        // 旧端点可能返回 200 但没有 bookVersion，这类响应一律不认，也不许退回缓存继续用旧账本。
+        serverVerified = false;
+        return versionMismatch();
       } catch (error) {
         var cached = cache.read(config);
         return {
@@ -7212,6 +7849,10 @@ html.is-dark .field select { color-scheme: dark; }
           raw: previous && previous.raw
         };
       }
+      // 写入前先确认电脑端确实是同一个账本版本，绝不先写再报版本错误。
+      if (!serverVerified) {
+        return versionMismatch('还没有确认电脑端的账本版本，这次没有写入；请先重新连接电脑');
+      }
       try {
         var response = await transport.request(config, '/api/book/apply', 'POST', { patch: patch });
         if (!stillCurrent(context)) return { ok: false, code: 'STALE_SESSION', silent: true };
@@ -7224,20 +7865,49 @@ html.is-dark .field select { color-scheme: dark; }
             message: '电脑已取消这台手机的配对，请重新连接'
           };
         }
-        if (response.status !== 200 || !response.data || !response.data.book) {
-          throw new Error(response.data && response.data.message
-            ? response.data.message
-            : '电脑没有确认保存');
+        if (response.data && response.data.error === 'CLIENT_OUTDATED') {
+          serverVerified = false;
+          return {
+            ok: false,
+            online: true,
+            fatal: true,
+            code: 'CLIENT_OUTDATED',
+            message: response.data.message || CLIENT_OUTDATED_MESSAGE
+          };
         }
-        cache.write(config, response.data.book, response.data.revision);
-        return {
-          ok: true,
-          online: true,
-          book: response.data.book,
-          revision: Number(response.data.revision) || 0,
-          raw: JSON.stringify(response.data.book),
-          effects: response.data.effects || {}
-        };
+        if (response.status === 200 && response.data && response.data.book) {
+          var incompatible = checkServerBook(response.data);
+          if (incompatible) {
+            serverVerified = false;
+            return incompatible;
+          }
+          serverVerified = true;
+          cache.write(config, response.data.book, response.data.revision);
+          return {
+            ok: true,
+            online: true,
+            book: response.data.book,
+            revision: Number(response.data.revision) || 0,
+            raw: JSON.stringify(response.data.book),
+            effects: response.data.effects || {}
+          };
+        }
+        // 业务拒绝（ACCOUNT_IN_USE / LAST_ACCOUNT / PATCH_INVALID / BOOK_STALE ...）：
+        // 把电脑端的真实原因原样带回去，不能统一吞成 UNCONFIRMED「请重试」。
+        if (response.data && response.data.error) {
+          var businessError = {
+            ok: false,
+            online: true,
+            code: String(response.data.error),
+            message: response.data.message || '电脑没有确认保存'
+          };
+          if (response.data.book) {
+            businessError.book = response.data.book;
+            businessError.revision = response.data.revision;
+          }
+          return businessError;
+        }
+        throw new Error('电脑没有确认保存');
       } catch (error) {
         if (!stillCurrent(context)) return { ok: false, code: 'STALE_SESSION', silent: true };
         try {
@@ -7252,8 +7922,16 @@ html.is-dark .field select { color-scheme: dark; }
               message: '电脑已取消这台手机的配对，请重新连接'
             };
           }
+          if (latest.status === 200 && latest.data && latest.data.book) {
+            var latestIncompatible = checkServerBook(latest.data);
+            if (latestIncompatible) {
+              serverVerified = false;
+              return latestIncompatible;
+            }
+          }
           if (latest.status === 200 && latest.data && latest.data.book &&
               rulesApi.patchMatchesRemoteBook(latest.data.book, patch)) {
+            serverVerified = true;
             cache.write(config, latest.data.book, latest.data.revision);
             return {
               ok: true,
@@ -7282,6 +7960,9 @@ html.is-dark .field select { color-scheme: dark; }
     }
 
     async function clear(config, expectedRevision, context) {
+      if (!serverVerified) {
+        return versionMismatch('还没有确认电脑端的账本版本，这次没有清空；请先重新连接电脑');
+      }
       try {
         var response = await transport.request(
           config,
@@ -7290,7 +7971,19 @@ html.is-dark .field select { color-scheme: dark; }
           { expectedRevision: expectedRevision }
         );
         if (!stillCurrent(context)) return { ok: false, code: 'STALE_SESSION', silent: true };
-        if (response.status === 409) {
+        // 升级提示优先于「账本已更新」：CLIENT_OUTDATED 也是 409，必须先认它，
+        // 否则会把「请升级另一端」误报成「刚被别的设备改过，请重试」。
+        if (response.data && response.data.error === 'CLIENT_OUTDATED') {
+          serverVerified = false;
+          return {
+            ok: false,
+            online: true,
+            fatal: true,
+            code: 'CLIENT_OUTDATED',
+            message: response.data.message || CLIENT_OUTDATED_MESSAGE
+          };
+        }
+        if (response.status === 409 && response.data && response.data.book) {
           return {
             ok: false,
             online: true,
@@ -7308,23 +8001,29 @@ html.is-dark .field select { color-scheme: dark; }
             message: '电脑已取消这台手机的配对'
           };
         }
-        if (response.status !== 200 || !response.data || !response.data.book) {
+        if (response.status === 200 && response.data && response.data.book) {
+          var incompatible = checkServerBook(response.data);
+          if (incompatible) {
+            serverVerified = false;
+            return incompatible;
+          }
+          serverVerified = true;
+          cache.write(config, response.data.book, response.data.revision);
           return {
-            ok: false,
+            ok: true,
             online: true,
-            code: 'FAILED',
-            message: response.data && response.data.message
-              ? response.data.message
-              : '电脑没有确认清空'
+            book: response.data.book,
+            revision: Number(response.data.revision) || 0,
+            raw: JSON.stringify(response.data.book)
           };
         }
-        cache.write(config, response.data.book, response.data.revision);
         return {
-          ok: true,
+          ok: false,
           online: true,
-          book: response.data.book,
-          revision: Number(response.data.revision) || 0,
-          raw: JSON.stringify(response.data.book)
+          code: response.data && response.data.error ? String(response.data.error) : 'FAILED',
+          message: response.data && response.data.message
+            ? response.data.message
+            : '电脑没有确认清空'
         };
       } catch (error) {
         return {
@@ -7336,7 +8035,14 @@ html.is-dark .field select { color-scheme: dark; }
       }
     }
 
-    return { load: load, commit: commit, clear: clear };
+    return {
+      load: load,
+      commit: commit,
+      clear: clear,
+      // 页面层在配对、首次合并、轮询确认成功后同步这一状态
+      markServerVerified: function (verified) { serverVerified = verified !== false; },
+      isServerVerified: function () { return serverVerified; }
+    };
   }
 
   return {
@@ -7348,7 +8054,13 @@ html.is-dark .field select { color-scheme: dark; }
     createRemoteTransport: createRemoteTransport,
     createRemoteConfigStore: createRemoteConfigStore,
     createRemoteCacheStore: createRemoteCacheStore,
-    createRemoteBookRepository: createRemoteBookRepository
+    createRemoteBookRepository: createRemoteBookRepository,
+    checkServerInfo: checkServerInfo,
+    checkServerBook: checkServerBook,
+    remotePollOutcome: remotePollOutcome,
+    serverBookVersion: serverBookVersion,
+    VERSION_MISMATCH_MESSAGE: VERSION_MISMATCH_MESSAGE,
+    CLIENT_OUTDATED_MESSAGE: CLIENT_OUTDATED_MESSAGE
   };
 });
 
@@ -7362,8 +8074,15 @@ html.is-dark .field select { color-scheme: dark; }
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TallyBookSession = factory();
 })(typeof window !== 'undefined' ? window : this, function () {
+  var BOOK_VERSION = 5;
+  var DEFAULT_ACCOUNT_ID = 'account-default';
+
+  function defaultAccount() {
+    return { id: DEFAULT_ACCOUNT_ID, name: '默认账户', initialBalance: 0, createdAt: 1 };
+  }
+
   function emptyBook() {
-    return { v: 4, entries: [], checkins: [], plans: [] };
+    return { v: BOOK_VERSION, entries: [], checkins: [], plans: [], accounts: [defaultAccount()] };
   }
 
   function createBookSession(options) {
@@ -7395,9 +8114,12 @@ html.is-dark .field select { color-scheme: dark; }
     function currentBook() {
       var book = getBook();
       return {
-        v: 4,
+        v: BOOK_VERSION,
         entries: book && Array.isArray(book.entries) ? book.entries : [],
-        plans: book && Array.isArray(book.plans) ? book.plans : []
+        plans: book && Array.isArray(book.plans) ? book.plans : [],
+        accounts: book && Array.isArray(book.accounts) && book.accounts.length
+          ? book.accounts
+          : [defaultAccount()]
       };
     }
 
@@ -7408,9 +8130,12 @@ html.is-dark .field select { color-scheme: dark; }
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
             !Array.isArray(parsed.entries)) return null;
         return {
-          v: 4,
+          v: BOOK_VERSION,
           entries: parsed.entries,
-          plans: Array.isArray(parsed.plans) ? parsed.plans : []
+          plans: Array.isArray(parsed.plans) ? parsed.plans : [],
+          accounts: Array.isArray(parsed.accounts) && parsed.accounts.length
+            ? parsed.accounts
+            : [defaultAccount()]
         };
       } catch (error) {
         return null;
@@ -10435,6 +11160,9 @@ html.is-dark .field select { color-scheme: dark; }
   ];
   var CAT_MAP = Object.create(null);
   CATS.forEach(function (c) { CAT_MAP[c.id] = c; });
+  var BOOK_VERSION = window.TallyCore.BOOK_VERSION;
+  var DEFAULT_ACCOUNT_ID = window.TallyCore.DEFAULT_ACCOUNT_ID;
+  var ENTRY_TYPE_TEXT = { expense: '支出', income: '收入' };
 
   var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   var STORE_KEY = 'xiaozhangben.v1';
@@ -10692,9 +11420,13 @@ html.is-dark .field select { color-scheme: dark; }
   var state = {
     entries: [],                 // 已入账记录
     plans: [],                   // 日常计划：{ id, text, done, createdAt, completedAt, progress }
+    accounts: [],                // 账户：{ id, name, initialBalance, createdAt }
     entryCat: '',                // 记一笔表单当前选中的分类
+    entryType: 'expense',        // 记一笔表单当前选中的收支类型
+    entryAccountId: DEFAULT_ACCOUNT_ID,
     filter: { range: 'month', month: '', from: '', to: '', cats: [], q: '' },
-    editingId: null
+    editingId: null,
+    editingAccountId: null
   };
 
   var currentView = 'ledger';
@@ -10712,6 +11444,7 @@ html.is-dark .field select { color-scheme: dark; }
   var motionView = null;
   var lastStorageWarnAt = 0;          // 跨标签页冲突提示的节流时间
   var bookLocked = false;             // 原始账本无法解析时禁止覆盖
+  var loadRetryBlocked = false;       // 迁移备份/写盘失败：可重试，不算账本损坏
   var recoveryRaw = '';               // 待恢复的原始账本，不用内存里的空账本替代它
   var pendingImport = null;           // 已预览、尚未确认写入的导入计划
   var entryDatePinned = false;        // 用户手动选了历史日期后，跨零点不自动改
@@ -10751,6 +11484,8 @@ html.is-dark .field select { color-scheme: dark; }
   var pairingBusy = false;
   var shareSession = 0;
   var syncStartupMessage = '';
+  var remoteVersionLocked = false;
+  var remoteVersionMessage = '';
   var shareUiBound = false;
   var mobileAddressEditing = false;
   var mobileAddressDraft = '';
@@ -10759,11 +11494,12 @@ html.is-dark .field select { color-scheme: dark; }
 
   var bookSession = sessionApi.createBookSession({
     getBook: function () {
-      return { v: 4, entries: state.entries, plans: state.plans };
+      return { v: BOOK_VERSION, entries: state.entries, plans: state.plans, accounts: state.accounts };
     },
     setBook: function (book) {
       state.entries = Array.isArray(book && book.entries) ? book.entries : [];
       state.plans = Array.isArray(book && book.plans) ? book.plans : [];
+      state.accounts = rules.normalizeAccounts(book && book.accounts);
     }
   });
   var remoteTransport = storageApi.createRemoteTransport({
@@ -10839,6 +11575,79 @@ html.is-dark .field select { color-scheme: dark; }
     return rules.normalizeLocalEntries(list);
   }
 
+  function normalizeAccounts(list) {
+    return rules.normalizeAccounts(list);
+  }
+
+  function entryTypeOf(entry) {
+    return entry && entry.type === 'income' ? 'income' : 'expense';
+  }
+
+  function accountById(id) {
+    return state.accounts.filter(function (account) { return account.id === id; })[0] || null;
+  }
+
+  function accountName(id) {
+    var account = accountById(id);
+    return account ? account.name : '默认账户';
+  }
+
+  function summarizeEntries(list) {
+    return rules.summarizeEntries(list);
+  }
+
+  function syncAccountSelection() {
+    if (!accountById(state.entryAccountId)) {
+      state.entryAccountId = accountById(DEFAULT_ACCOUNT_ID)
+        ? DEFAULT_ACCOUNT_ID
+        : (state.accounts[0] ? state.accounts[0].id : DEFAULT_ACCOUNT_ID);
+    }
+    if (el.entryAccount) el.entryAccount.value = state.entryAccountId;
+  }
+
+  // 收支切换的语义与视觉一次写完：aria-checked 给读屏，is-active 给样式。
+  // 两项都保持 tabindex 0，未选中项也永远能用 Tab 到达，不会被键盘丢掉。
+  function applyTypeSwitchState(container, activeType) {
+    if (!container) return;
+    $$('.type-option', container).forEach(function (button) {
+      var on = button.getAttribute('data-entry-type') === activeType;
+      button.setAttribute('aria-checked', on ? 'true' : 'false');
+      button.classList.toggle('is-active', on);
+      button.setAttribute('tabindex', '0');
+    });
+  }
+
+  function syncEntryTypeSwitch() {
+    applyTypeSwitchState(el.entryTypeSwitch, state.entryType);
+  }
+
+  // 单选组键盘约定：方向键循环、Home/End 到首尾、Enter/Space 选中当前项。
+  function bindTypeSwitchKeys(container, choose) {
+    if (!container) return;
+    container.addEventListener('keydown', function (e) {
+      var options = $$('.type-option', container);
+      if (!options.length) return;
+      var index = options.indexOf(document.activeElement);
+      if (index < 0) index = 0;
+      var next = index;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        next = (index + options.length - 1) % options.length;
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        next = (index + 1) % options.length;
+      } else if (e.key === 'Home') {
+        next = 0;
+      } else if (e.key === 'End') {
+        next = options.length - 1;
+      } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+        next = index;
+      } else {
+        return;
+      }
+      e.preventDefault();
+      choose(options[next], true);
+    });
+  }
+
   function loadLocalBook() {
     var result = bookSession.loadLocal();
     if (!result.ok) {
@@ -10849,22 +11658,58 @@ html.is-dark .field select { color-scheme: dark; }
         toast(result.message || '当前浏览器不允许读取本地账本，保存已停用', 'bad');
         return;
       }
+      if (isRetryableLoad(result)) {
+        blockRetryableLoad(result);
+        return;
+      }
       console.warn('读取本地数据失败');
       lockBook(result.message, result.raw);
       return;
     }
     state.entries = result.book.entries;
     state.plans = normalizePlans(result.book.plans);
+    state.accounts = normalizeAccounts(result.book.accounts);
+    syncAccountSelection();
     bookLocked = false;
+    loadRetryBlocked = false;
     recoveryRaw = '';
     if (result.migrated) save();
   }
 
+  // 迁移备份/迁移写盘失败是临时问题：原始 v4 文件没被覆盖，可以重试，
+  // 不能当成「账本损坏」永久锁死。
+  function isRetryableLoad(result) {
+    if (!result) return false;
+    if (result.retryable) return true;
+    return result.code === 'MIGRATION_BACKUP_FAILED' || result.code === 'MIGRATION_WRITE_FAILED';
+  }
+
+  function blockRetryableLoad(result) {
+    bookLocked = true;          // 账本还没读成功，先不允许写入，免得空账本覆盖原文件
+    loadRetryBlocked = true;
+    recoveryRaw = result && result.raw ? result.raw : '';
+    if (recoveryRaw) {
+      try { browserStorage.setItem(RECOVERY_KEY, recoveryRaw); } catch (error) { /* 保留原始数据 */ }
+    }
+    if (el.storeNote) {
+      el.storeNote.textContent = '账本迁移没完成，原始文件还在；可以重试或先导出原始数据';
+      el.storeNote.style.color = 'var(--danger)';
+    }
+    toast(result && result.message
+      ? result.message
+      : '账本迁移没完成，原始文件没被覆盖；可以重试', 'warn', {
+      label: '重试',
+      onClick: function () { load(); }
+    });
+  }
+
   function lockBook(message, raw) {
     bookLocked = true;
+    loadRetryBlocked = false;
     recoveryRaw = raw || '';
     state.entries = [];
     state.plans = [];
+    state.accounts = [];
     bookSession.setRaw(null);
     if (raw) {
       try { browserStorage.setItem(RECOVERY_KEY, raw); } catch (error) { /* 保留原始数据 */ }
@@ -10886,18 +11731,27 @@ html.is-dark .field select { color-scheme: dark; }
       : null;
     state.entries = Array.isArray(book && book.entries) ? book.entries : [];
     state.plans = normalizePlans(book && book.plans);
+    state.accounts = normalizeAccounts(book && book.accounts);
+    syncAccountSelection();
     var nextRevision = Number(revision) || bookSession.revision;
     if (!sessionAccepted) {
       // 只有需要会话自己接管时才会写回 raw；否则这次整本序列化 + 全表签到计算完全是白做的
       var nextRaw = raw || JSON.stringify({
-        v: 4,
+        v: BOOK_VERSION,
         entries: state.entries,
         checkins: checkinDates(),
-        plans: state.plans
+        plans: state.plans,
+        accounts: state.accounts
       });
-      bookSession.acceptBook({ v: 4, entries: state.entries, plans: state.plans }, nextRevision, nextRaw);
+      bookSession.acceptBook({
+        v: BOOK_VERSION,
+        entries: state.entries,
+        plans: state.plans,
+        accounts: state.accounts
+      }, nextRevision, nextRaw);
     }
     bookLocked = false;
+    loadRetryBlocked = false;
     recoveryRaw = '';
 
     if (previousEditingId) {
@@ -10963,6 +11817,36 @@ html.is-dark .field select { color-scheme: dark; }
     if (!online && wasOnline && message) toast(message, 'warn');
   }
 
+  // 版本门禁：只要有一端不是同一个账本版本，就明确停在这里，
+  // 不轮询、不合并、不写入，也不把电脑上的旧数据应用到页面。
+  function clearRemoteVersionLock() {
+    if (!remoteVersionLocked) return;
+    remoteVersionLocked = false;
+    remoteVersionMessage = '';
+    if (el.btnSaveEntry) el.btnSaveEntry.disabled = false;
+  }
+
+  function lockRemoteVersion(message) {
+    remoteVersionLocked = true;
+    remoteVersionMessage = message || storageApi.VERSION_MISMATCH_MESSAGE;
+    stopRemotePolling();
+    if (remoteRepository && typeof remoteRepository.markServerVerified === 'function') {
+      remoteRepository.markServerVerified(false);
+    }
+    syncStartupMessage = remoteVersionMessage;
+    if (el.btnSaveEntry) el.btnSaveEntry.disabled = true;
+    updateSyncNotes();
+    toast(remoteVersionMessage, 'bad');
+  }
+
+  // 把版本门禁的返回值变成可抛出的错误，让配对/合并/改地址统一走同一个提示
+  function throwIfVersionMismatch(versionError) {
+    if (!versionError) return;
+    var failure = new Error(versionError.message || storageApi.VERSION_MISMATCH_MESSAGE);
+    failure.code = 'VERSION_MISMATCH';
+    throw failure;
+  }
+
   async function refreshDesktopBook() {
     if (!desktopBridge || !desktopBridge.getBook) return;
     var result = await bookSession.refreshDesktop();
@@ -10994,6 +11878,11 @@ html.is-dark .field select { color-scheme: dark; }
   async function loadDesktopBook() {
     var result = await bookSession.loadDesktop();
     if (!result || !result.ok) {
+      if (isRetryableLoad(result)) {
+        blockRetryableLoad(result);
+        updateSyncNotes();
+        return;
+      }
       lockBook(result && result.message ? result.message : '电脑账本读取失败', result && result.raw);
       return;
     }
@@ -11006,17 +11895,21 @@ html.is-dark .field select { color-scheme: dark; }
     var result = await bookSession.loadRemote(config);
     if (result && result.ok) {
       applyLoadedBook(result.book, result.revision, result.raw, true);
+      clearRemoteVersionLock();
       if (result.fromCache) {
         updateRemoteConnection(false);
         setSyncStartupMessage(result.message || '无法连接电脑');
       } else {
         updateRemoteConnection(true);
       }
+    } else if (result && (result.code === 'VERSION_MISMATCH' || result.code === 'CLIENT_OUTDATED')) {
+      // 版本不一致：明确进入「请先升级另一端」，停轮询、停保存，不应用电脑上的数据
+      lockRemoteVersion(result.message);
     } else {
       updateRemoteConnection(false);
       setSyncStartupMessage(result && result.message ? result.message : '无法连接电脑');
+      startRemotePolling();
     }
-    startRemotePolling();
     updateSyncNotes();
   }
 
@@ -11030,7 +11923,11 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   function serializeBook() {
-    return storageApi.serializeBook({ entries: state.entries, plans: state.plans }, todayISO());
+    return storageApi.serializeBook({
+      entries: state.entries,
+      plans: state.plans,
+      accounts: state.accounts
+    }, todayISO());
   }
 
   function warnStorageConflict() {
@@ -11063,6 +11960,14 @@ html.is-dark .field select { color-scheme: dark; }
         warnStorageConflict();
       } else if (result.code === 'BOOK_CORRUPT') {
         lockBook(result.message || '电脑账本损坏，已停止写入', result.raw);
+      } else if (isRetryableLoad(result)) {
+        blockRetryableLoad(result);
+      } else if (result.code === 'CLIENT_OUTDATED' || result.code === 'VERSION_MISMATCH') {
+        lockRemoteVersion(result.message);
+      } else if (result.code === 'BOOK_STALE' && result.book) {
+        applyLoadedBook(result.book, result.revision, result.raw || JSON.stringify(result.book), true);
+        renderAll();
+        toast(result.message || '另一台设备刚更新过账本，这次没有写入；请确认后再试', 'warn');
       } else if (result.code === 'UNAUTHORIZED') {
         updateRemoteConnection(false);
         toast(result.message || '电脑已取消这台手机的配对，请重新连接', 'bad');
@@ -11073,12 +11978,14 @@ html.is-dark .field select { color-scheme: dark; }
         updateRemoteConnection(true);
         toast(result.message || '电脑连接已恢复，但这次保存没有落盘；请重试', 'bad');
       } else if (!result.silent) {
+        // 账户占用、账户缺失、旧补丁非法等业务拒绝：直接显示电脑端给出的真实原因
         toast(result.message || (mode === 'remote' ? '电脑没有确认保存' : '保存失败'), 'bad');
       }
       return false;
     }
     if (mode === 'remote') {
       updateRemoteConnection(true);
+      clearRemoteVersionLock();
       if (result.recoveredSave) toast('电脑已保存成功，连接刚刚恢复', 'warn');
     }
     if (result.effects && result.effects.droppedThumbs && result.message) {
@@ -11115,6 +12022,10 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   function save() {
+    if (remoteVersionLocked) {
+      toast(remoteVersionMessage || storageApi.VERSION_MISMATCH_MESSAGE, 'bad');
+      return Promise.resolve(false);
+    }
     if (bookSession.mode === 'desktop') return saveDesktop();
     if (bookSession.mode === 'remote') return saveRemote();
     return saveLocal();
@@ -11122,13 +12033,22 @@ html.is-dark .field select { color-scheme: dark; }
 
   function clearSharedBook() {
     if (bookSession.mode === 'local') return undefined;
+    if (remoteVersionLocked) {
+      toast(remoteVersionMessage || storageApi.VERSION_MISMATCH_MESSAGE, 'bad');
+      return Promise.resolve(false);
+    }
     var mode = bookSession.mode;
     return bookSession.clear().then(function (result) {
       schedulePendingDesktopRefresh();
       updateSyncNotes();
       if (!result || !result.ok) {
         if (!result) return false;
-        if (result.code === 'BOOK_STALE' && result.book) {
+        // 升级提示必须先于「账本已更新」：CLIENT_OUTDATED 也是 409
+        if (result.code === 'CLIENT_OUTDATED' || result.code === 'VERSION_MISMATCH') {
+          lockRemoteVersion(result.message);
+        } else if (isRetryableLoad(result)) {
+          blockRetryableLoad(result);
+        } else if (result.code === 'BOOK_STALE' && result.book) {
           applyLoadedBook(result.book, result.revision, result.raw || JSON.stringify(result.book), true);
           renderAll();
           toast('另一台设备刚更新过账本，为安全起见没有清空；请确认后再试', 'warn');
@@ -11163,15 +12083,19 @@ html.is-dark .field select { color-scheme: dark; }
   var el = {};
   var DOM_IDS = [
     'heroLabel', 'heroAmount', 'heroCount', 'heroAvg', 'heroAvgCell', 'heroDeltaValue',
-    'heroDeltaNote', 'heroMax', 'heroTopCat', 'entryForm', 'entryAmount', 'amountEq',
+    'heroDeltaNote', 'heroMax', 'heroTopCat', 'heroIncomeLabel', 'heroExpenseLabel',
+    'heroBalanceLabel', 'heroIncome', 'heroExpense', 'heroBalance',
+    'entryForm', 'entryTypeSwitch', 'entryAccount', 'entryAmount', 'amountEq',
     'catPicker', 'entryDate', 'entryNote', 'entryTip', 'btnSaveEntry', 'listSummary',
     'recordList', 'listMore', 'catRow', 'monthNav', 'monthPrev', 'monthNext',
     'monthCurrent', 'monthNow', 'customRange', 'dateFrom', 'dateTo', 'searchInput',
-    'statsScope', 'statsTotal', 'statsCount', 'donut', 'legend', 'bars',
+    'statsScope', 'statsTotal', 'statsCount', 'statsIncome', 'statsExpense', 'statsBalance',
+    'donut', 'legend', 'bars',
     'barsTitle', 'checkinCard', 'checkinBadge', 'checkinHint', 'checkinStreak', 'checkinGrid',
     'ckTotal', 'ckMonth', 'ckBest', 'importModal', 'importModalBody', 'importModalTitle',
-    'importRun', 'modal', 'mAmount', 'mNote', 'mDate', 'mTime',
-    'mCategory', 'mSave', 'mDelete',
+    'importRun', 'modal', 'mAmount', 'mNote', 'mDate', 'mTime', 'mTypeSwitch', 'mAccount',
+    'mCategory', 'mSave', 'mDelete', 'accountModal', 'accountModalTitle', 'accountName',
+    'accountInitialBalance', 'accountFormTip', 'accountSave', 'btnAddAccount', 'accountList', 'accountTip',
     'toastWrap', 'spotlight', 'navLedger', 'navPlans', 'planNavCount', 'ledgerView',
     'plansView', 'planForm', 'planInput', 'planFormTip', 'plansPendingCount', 'plansDoneCount',
     'pendingGroupCount', 'doneGroupCount', 'pendingPlanList', 'donePlanList', 'plansMainView', 'planProgressView',
@@ -11555,10 +12479,12 @@ html.is-dark .field select { color-scheme: dark; }
     var total = 0;
     var max = 0;
     var count = 0;
+    var expenseCount = 0;
     var prevTotal = 0;
     var spentDays = 0;
     var spentSeen = Object.create(null);
     var byCat = Object.create(null);
+    var monthEntries = [];
 
     // 一次遍历同时算出本月合计/最大单笔/记账天数/分类占比/上月合计，
     // 避免每次交互对全本 entries 做四遍独立扫描。
@@ -11567,26 +12493,38 @@ html.is-dark .field select { color-scheme: dark; }
       if (!d) return;
       var amount = Number(e.amount) || 0;
       if ((!b.from || d >= b.from) && (!b.to || d <= b.to)) {
-        total += amount;
+        monthEntries.push(e);
         count++;
-        if (amount > max) max = amount;
-        if (!spentSeen[d]) {
-          spentSeen[d] = true;
-          spentDays++;
+        if (entryTypeOf(e) === 'expense') {
+          expenseCount++;
+          total += amount;
+          if (amount > max) max = amount;
+          if (!spentSeen[d]) {
+            spentSeen[d] = true;
+            spentDays++;
+          }
+          byCat[e.category] = (byCat[e.category] || 0) + amount;
         }
-        byCat[e.category] = (byCat[e.category] || 0) + amount;
       }
       if ((!prevBounds.from || d >= prevBounds.from) && (!prevBounds.to || d <= prevBounds.to)) {
-        prevTotal += amount;
+        if (entryTypeOf(e) === 'expense') prevTotal += amount;
       }
     });
+    var summary = summarizeEntries(monthEntries);
 
     if (el.heroLabel) {
       el.heroLabel.textContent = isCurrent ? '本月支出' : monthLabel(month) + '支出';
     }
     el.heroAmount.textContent = money(total);
+    var monthText = isCurrent ? '本月' : monthLabel(month);
+    if (el.heroIncomeLabel) el.heroIncomeLabel.textContent = monthText + '收入';
+    if (el.heroExpenseLabel) el.heroExpenseLabel.textContent = monthText + '支出';
+    if (el.heroBalanceLabel) el.heroBalanceLabel.textContent = monthText + '结余';
+    if (el.heroIncome) el.heroIncome.textContent = money(summary.income);
+    if (el.heroExpense) el.heroExpense.textContent = money(summary.expense);
+    if (el.heroBalance) el.heroBalance.textContent = money(summary.balance);
     el.heroCount.textContent = String(count);
-    el.heroAvg.textContent = spentDays ? money(total / spentDays) : '—';
+    el.heroAvg.textContent = spentDays && total > 0 ? money(total / spentDays) : '—';
     el.heroMax.textContent = money(max);
     if (el.heroAvgCell) {
       var scopeText = isCurrent ? '本月' : monthLabel(month);
@@ -11607,8 +12545,8 @@ html.is-dark .field select { color-scheme: dark; }
       }
     }
 
-    if (!count) {
-      el.heroTopCat.textContent = isCurrent ? '还没有本月记录' : '该月没有记录';
+    if (!expenseCount) {
+      el.heroTopCat.textContent = isCurrent ? '本月没有支出' : '该月没有支出';
       return;
     }
     var topId = Object.keys(byCat).sort(function (a, c) { return byCat[c] - byCat[a]; })[0];
@@ -11677,10 +12615,11 @@ html.is-dark .field select { color-scheme: dark; }
     var list = listArg || getFiltered();
     // 一条记录都没有时，筛选区没有意义，先藏起来让空状态更干净
     if (el.filters) el.filters.hidden = state.entries.length === 0;
-    var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+    var summary = summarizeEntries(list);
 
     el.listSummary.textContent = state.entries.length
-      ? '筛选出 ' + list.length + ' 笔 · 合计 ' + money(total)
+      ? '筛选出 ' + list.length + ' 笔 · 收入 ' + money(summary.income) +
+        ' · 支出 ' + money(summary.expense) + ' · 结余 ' + money(summary.balance)
       : '共 0 笔';
 
     if (!list.length) {
@@ -11709,8 +12648,8 @@ html.is-dark .field select { color-scheme: dark; }
         groups.push(map[key]);
       }
       map[key].items.push(e);
-      map[key].total += Number(e.amount) || 0;
     });
+    groups.forEach(function (group) { group.total = summarizeEntries(group.items).balance; });
 
     var preview = previewGroups(groups);
     var hasMore = preview.length < groups.length;
@@ -11736,23 +12675,28 @@ html.is-dark .field select { color-scheme: dark; }
       var gLabel = gDate ? dayLabel(gDate) : (g.date || '日期缺失');
       var rows = g.items.map(function (e) {
         var cat = CAT_MAP[e.category] || CAT_MAP.other;
+        var type = entryTypeOf(e);
+        var typeText = ENTRY_TYPE_TEXT[type];
         // 有备注/商户就拿它当标题；没有则用分类名当标题，此时副标题不重复分类
         var ownTitle = e.merchant || e.note || '';
         var title = ownTitle || cat.name;
         var subParts = [];
+        subParts.push(typeText);
+        subParts.push(accountName(e.accountId));
         if (ownTitle) subParts.push(cat.name);
         if (e.time) subParts.push(e.time);
         if (e.note && title !== e.note) subParts.push(e.note);
 
         return '<li class="row' + (e.id === lastAddedId ? ' just-added' : '') + '" data-id="' + escapeHTML(e.id) + '">' +
-          '<span class="row-dot" style="background:' + cat.color + '" aria-hidden="true"></span>' +
+          '<span class="row-dot" style="background:' + (type === 'income' ? 'var(--ok)' : cat.color) + '" aria-hidden="true"></span>' +
           '<button type="button" class="row-open" data-row-open aria-label="编辑 ' +
-            escapeHTML(title) + ' ' + money(e.amount) + '">' +
+            escapeHTML(title) + ' ' + typeText + ' ' + money(e.amount) + '">' +
             '<span class="row-main">' +
               '<span class="row-title">' + escapeHTML(title) + '</span>' +
               '<span class="row-sub">' + escapeHTML(subParts.join(' · ')) + '</span>' +
             '</span>' +
-            '<span class="row-amt"><span class="cur">¥</span>' + moneyPlain(e.amount) + '</span>' +
+            '<span class="row-amt' + (type === 'income' ? ' is-income' : '') + '">' +
+              (type === 'income' ? '+' : '-') + '<span class="cur">¥</span>' + moneyPlain(e.amount) + '</span>' +
           '</button>' +
           '<span class="row-actions">' +
             '<button type="button" class="row-btn" data-row-edit aria-label="编辑 ' + escapeHTML(title) + '">' +
@@ -11856,16 +12800,24 @@ html.is-dark .field select { color-scheme: dark; }
 
   function renderStats(listArg) {
     var list = listArg || getFiltered();
-    var total = list.reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
+    var summary = summarizeEntries(list);
+    var total = summary.expense;
+    var expenseCount = list.filter(function (entry) {
+      return entryTypeOf(entry) === 'expense';
+    }).length;
 
     el.statsScope.textContent = state.filter.range === 'month'
       ? monthLabel(selectedMonth())
       : (RANGE_TEXT[state.filter.range] || '');
     el.statsTotal.textContent = money(total);
-    el.statsCount.textContent = list.length + ' 笔';
+    el.statsCount.textContent = expenseCount + ' 笔';
+    if (el.statsIncome) el.statsIncome.textContent = money(summary.income);
+    if (el.statsExpense) el.statsExpense.textContent = money(summary.expense);
+    if (el.statsBalance) el.statsBalance.textContent = money(summary.balance);
 
     var byCat = Object.create(null);
     list.forEach(function (e) {
+      if (entryTypeOf(e) !== 'expense') return;
       var c = e.category || 'other';
       byCat[c] = (byCat[c] || 0) + (Number(e.amount) || 0);
     });
@@ -12104,6 +13056,7 @@ html.is-dark .field select { color-scheme: dark; }
     }
 
     list.forEach(function (e) {
+      if (entryTypeOf(e) !== 'expense') return;
       var d = entryDate(e);
       if (!d) return;
       var bucketIndex = bucketIndexForDate(d);
@@ -12146,11 +13099,50 @@ html.is-dark .field select { color-scheme: dark; }
     }
   }
 
+  function fillAccountOptions(select, selected) {
+    if (!select) return;
+    select.innerHTML = state.accounts.map(function (account) {
+      return '<option value="' + escapeHTML(account.id) + '"' +
+        (account.id === selected ? ' selected' : '') + '>' + escapeHTML(account.name) + '</option>';
+    }).join('');
+    if (selected && accountById(selected)) select.value = selected;
+  }
+
+  function renderEntryAccounts() {
+    syncAccountSelection();
+    fillAccountOptions(el.entryAccount, state.entryAccountId);
+    syncEntryTypeSwitch();
+  }
+
+  function renderAccounts() {
+    if (!el.accountList) return;
+    el.accountList.innerHTML = state.accounts.map(function (account) {
+      var used = state.entries.filter(function (entry) { return entry.accountId === account.id; }).length;
+      var balance = rules.accountBalance(account, state.entries);
+      var canDelete = used === 0 && state.accounts.length > 1;
+      return '<li class="account-item" data-account-id="' + escapeHTML(account.id) + '">' +
+        '<button type="button" data-account-edit aria-label="编辑账户 ' + escapeHTML(account.name) + '">' +
+          '<span class="account-name">' + escapeHTML(account.name) + '</span>' +
+          '<span class="account-meta">初始 ' + money(account.initialBalance) + ' · ' + used + ' 笔</span>' +
+        '</button>' +
+        '<span class="account-actions">' +
+          '<span class="account-balance' + (balance < 0 ? ' is-negative' : '') + '">' + money(balance) + '</span>' +
+          '<button type="button" class="row-btn row-btn-del" data-account-delete ' +
+            (canDelete ? '' : 'disabled ') +
+            'title="' + (used ? '先改选这些账目的账户' : (state.accounts.length > 1 ? '删除账户' : '至少保留一个账户')) + '" ' +
+            'aria-label="删除账户 ' + escapeHTML(account.name) + '">' + trashIconMarkup(14) + '</button>' +
+        '</span>' +
+      '</li>';
+    }).join('');
+  }
+
   function renderLedger() {
     var list = getFiltered();   // 明细与统计共用一份结果，省掉一次 filter + sort
     safeRender('概览', renderHero);
     safeRender('明细', function () { renderList(list); });
     safeRender('统计', function () { renderStats(list); });
+    safeRender('账户选择', renderEntryAccounts);
+    safeRender('账户', renderAccounts);
     safeRender('签到', renderCheckin);
     safeRender('时间范围', syncRangeUI);
     safeRender('计划计数', updatePlanCounts);
@@ -12905,6 +13897,13 @@ html.is-dark .field select { color-scheme: dark; }
       }
       return;
     }
+    syncAccountSelection();
+    var account = accountById(state.entryAccountId);
+    if (!account) {
+      setEntryTip('请选择一个账户', 'bad');
+      if (el.entryAccount) el.entryAccount.focus();
+      return;
+    }
 
     var dateVal = (el.entryDate && el.entryDate.value) || toISO(new Date());
     var note = (el.entryNote && el.entryNote.value || '').trim();
@@ -12918,6 +13917,8 @@ html.is-dark .field select { color-scheme: dark; }
     state.entries.push({
       id: newId,
       amount: amount,
+      type: state.entryType === 'income' ? 'income' : 'expense',
+      accountId: account.id,
       merchant: '',                       // 兼容字段，手动记账不再使用
       date: dateVal,
       time: dateVal === toISO(new Date()) ? nowTime() : '',
@@ -12944,7 +13945,8 @@ html.is-dark .field select { color-scheme: dark; }
     if (el.entryNote && el.entryNote.value === submittedNoteText) el.entryNote.value = '';
     if (el.entryAmount) el.entryAmount.focus();
 
-    toast('已记 ' + money(amount) + ' · ' + (CAT_MAP[state.entryCat] || CAT_MAP.other).name);
+    toast('已记' + ENTRY_TYPE_TEXT[state.entryType] + ' ' + money(amount) + ' · ' +
+      account.name + ' · ' + (CAT_MAP[state.entryCat] || CAT_MAP.other).name);
     if (entryIso && !wasChecked && checkinSet()[entryIso]) {
       var dateText = entryIso === todayISO()
         ? '今天'
@@ -12992,6 +13994,8 @@ html.is-dark .field select { color-scheme: dark; }
     syncCategoryDisplay();
     el.mAmount.value = entry.amount;
     el.mNote.value = entry.note || '';
+    applyTypeSwitchState(el.mTypeSwitch, entryTypeOf(entry));
+    fillAccountOptions(el.mAccount, entry.accountId || state.entryAccountId);
     el.mDate.value = entry.date ? entryDate(entry) : toISO(new Date());
     el.mTime.value = entry.time || '';
 
@@ -13041,11 +14045,25 @@ html.is-dark .field select { color-scheme: dark; }
       el.mDate.focus();
       return;
     }
+    var editTypeButton = el.mTypeSwitch
+      ? $('.type-option[aria-checked="true"]', el.mTypeSwitch)
+      : null;
+    var editType = editTypeButton && editTypeButton.getAttribute('data-entry-type') === 'income'
+      ? 'income'
+      : 'expense';
+    var editAccount = accountById(el.mAccount && el.mAccount.value);
+    if (!editAccount) {
+      toast('请选择一个账户', 'warn');
+      if (el.mAccount) el.mAccount.focus();
+      return;
+    }
 
     var snapshot = JSON.parse(JSON.stringify(entry));
     var saveToken = ++editorSaveToken;
 
     entry.amount = Math.round(check.value * 100) / 100;
+    entry.type = editType;
+    entry.accountId = editAccount.id;
     entry.note = (el.mNote.value || '').trim();
     entry.date = el.mDate.value;
     entry.time = el.mTime.value || '';
@@ -13124,6 +14142,126 @@ html.is-dark .field select { color-scheme: dark; }
   }
 
   /* ------------------------------------------------------------------ *
+   * 账户
+   * ------------------------------------------------------------------ */
+
+  function setAccountFormTip(message, type) {
+    if (!el.accountFormTip) return;
+    el.accountFormTip.textContent = message || '';
+    el.accountFormTip.className = 'entry-tip' + (type ? ' ' + type : '');
+  }
+
+  function openAccountModal(id) {
+    var account = id ? accountById(id) : null;
+    state.editingAccountId = account ? account.id : null;
+    el.accountModalTitle.textContent = account ? '编辑账户' : '新增账户';
+    el.accountName.value = account ? account.name : '';
+    el.accountInitialBalance.value = account ? String(account.initialBalance) : '0.00';
+    setAccountFormTip('');
+    showNativeLayer(el.accountModal);
+    if (el.accountName) {
+      el.accountName.focus();
+      el.accountName.select();
+    }
+  }
+
+  function closeAccountModal() {
+    if (!isLayerOpen(el.accountModal)) return;
+    hideNativeLayer(el.accountModal);
+    state.editingAccountId = null;
+    setAccountFormTip('');
+  }
+
+  function parseInitialBalance(raw) {
+    var text = normalizeAmountText(raw).trim();
+    if (!text) return { ok: true, value: 0 };
+    if (!/^[+-]?\d+(?:\.\d{1,2})?$/.test(text)) {
+      return { ok: false, message: '初始余额请输入最多两位小数的金额，可为负数' };
+    }
+    var value = Math.round(Number(text) * 100) / 100;
+    if (!isFinite(value) || Math.abs(value) > window.TallyCore.MAX_ACCOUNT_BALANCE) {
+      return { ok: false, message: '初始余额超出可保存范围' };
+    }
+    return { ok: true, value: value };
+  }
+
+  async function saveAccount() {
+    var name = Array.from(String(el.accountName.value || '').trim())
+      .slice(0, window.TallyCore.MAX_ACCOUNT_NAME).join('');
+    if (!name) {
+      setAccountFormTip('请填写账户名称', 'bad');
+      el.accountName.focus();
+      return;
+    }
+    var parsed = parseInitialBalance(el.accountInitialBalance.value);
+    if (!parsed.ok) {
+      setAccountFormTip(parsed.message, 'bad');
+      el.accountInitialBalance.focus();
+      el.accountInitialBalance.select();
+      return;
+    }
+    var id = state.editingAccountId;
+    var snapshot = state.accounts.slice();
+    var existing = id ? accountById(id) : null;
+    if (existing) {
+      state.accounts = state.accounts.map(function (account) {
+        if (account.id !== id) return account;
+        return Object.assign({}, account, { name: name, initialBalance: parsed.value });
+      });
+    } else {
+      var newId = 'account-' + uid();
+      state.accounts = state.accounts.concat({
+        id: newId,
+        name: name,
+        initialBalance: parsed.value,
+        createdAt: Date.now()
+      });
+      state.entryAccountId = newId;
+    }
+    if (!await save()) {
+      state.accounts = snapshot;
+      syncAccountSelection();
+      renderAll();
+      return;
+    }
+    closeAccountModal();
+    renderAll();
+    toast(existing ? '已保存账户' : '已新增账户 ' + name);
+  }
+
+  async function deleteAccount(id) {
+    var account = accountById(id);
+    if (!account) return;
+    var used = state.entries.filter(function (entry) { return entry.accountId === id; }).length;
+    if (used) {
+      toast('「' + account.name + '」下还有 ' + used + ' 笔账目，请先改选账户后再删除', 'warn');
+      return;
+    }
+    if (state.accounts.length <= 1) {
+      toast('至少保留一个账户', 'warn');
+      return;
+    }
+    var okDelete = await askConfirm({
+      title: '删除这个账户？',
+      message: account.name + ' · 初始余额 ' + money(account.initialBalance),
+      okText: '删除',
+      danger: true
+    });
+    if (!okDelete) return;
+    var snapshot = state.accounts.slice();
+    state.accounts = state.accounts.filter(function (item) { return item.id !== id; });
+    syncAccountSelection();
+    if (!await save()) {
+      state.accounts = snapshot;
+      syncAccountSelection();
+      renderAll();
+      return;
+    }
+    renderAll();
+    toast('已删除空账户 ' + account.name);
+  }
+
+  /* ------------------------------------------------------------------ *
    * 导入 / 导出
    * ------------------------------------------------------------------ */
 
@@ -13178,14 +14316,17 @@ html.is-dark .field select { color-scheme: dark; }
     }
     var payload = {
       app: '小账本',
-      version: 4,
+      version: BOOK_VERSION,
+      bookVersion: BOOK_VERSION,
       exportedAt: new Date().toISOString(),
       entries: state.entries,
       checkins: checkinDates(),
-      plans: state.plans
+      plans: state.plans,
+      accounts: state.accounts
     };
     saveTextFile(JSON.stringify(payload, null, 2), '小账本-' + toISO(new Date()) + '.json', 'application/json');
-    toast('已导出 ' + state.entries.length + ' 条记录、' + state.plans.length + ' 项计划');
+    toast('已导出 ' + state.entries.length + ' 条记录、' + state.plans.length +
+      ' 项计划、' + state.accounts.length + ' 个账户');
   }
 
   function downloadText(text, filename, type) {
@@ -13219,6 +14360,7 @@ html.is-dark .field select { color-scheme: dark; }
         if (!data || typeof data !== 'object') throw new Error('文件格式不正确');
         var incoming = [];
         var incomingPlans = [];
+        var incomingAccounts = [];
         if (Array.isArray(data)) {
           incoming = data;
         } else {
@@ -13228,15 +14370,19 @@ html.is-dark .field select { color-scheme: dark; }
           if (data.plans !== undefined && !Array.isArray(data.plans)) {
             throw new Error('plans 字段格式不正确');
           }
+          if (data.accounts !== undefined && !Array.isArray(data.accounts)) {
+            throw new Error('accounts 字段格式不正确');
+          }
           incoming = Array.isArray(data.entries) ? data.entries : [];
           incomingPlans = Array.isArray(data.plans) ? data.plans : [];
+          incomingAccounts = Array.isArray(data.accounts) ? data.accounts : [];
           if (!Array.isArray(data.entries) && !Array.isArray(data.plans)) {
             throw new Error('文件里没有 entries 或 plans 数组');
           }
         }
         if (incoming.length > MAX_IMPORT_ENTRIES) throw new Error('单次最多导入 50,000 条记录');
         if (incomingPlans.length > MAX_IMPORT_ENTRIES) throw new Error('单次最多导入 50,000 项计划');
-        pendingImport = prepareImport(data, incoming, incomingPlans);
+        pendingImport = prepareImport(data, incoming, incomingPlans, incomingAccounts);
         renderImportPreview(pendingImport);
       } catch (err) {
         pendingImport = null;
@@ -13247,14 +14393,19 @@ html.is-dark .field select { color-scheme: dark; }
     reader.readAsText(file);
   }
 
-  function prepareImport(data, incoming, incomingPlans) {
+  function prepareImport(data, incoming, incomingPlans, incomingAccounts) {
     var prepared = rules.prepareImport(
       data,
       incoming,
       incomingPlans,
       state.entries,
       state.plans,
-      { today: todayISO(), now: Date.now() }
+      {
+        today: todayISO(),
+        now: Date.now(),
+        currentAccounts: state.accounts,
+        incomingAccounts: incomingAccounts
+      }
     );
     prepared.raw = bookSession.raw;
     return prepared;
@@ -13278,9 +14429,12 @@ html.is-dark .field select { color-scheme: dark; }
         '<div class="is-skip"><b>' + r.plansDuplicate + '</b><span>重复计划</span></div>' +
         '<div class="is-fail"><b>' + r.plansInvalid + '</b><span>异常计划</span></div>' +
       '</div>' +
+      '<p class="import-note">将新增账户 ' + (r.accountsAdded || 0) +
+      ' 个；重复账户 ' + (r.accountsDuplicate || 0) + ' 个；异常账户 ' +
+      (r.accountsInvalid || 0) + ' 个。</p>' +
       '<p class="import-note">将新增 ' + r.addedCheckins + ' 天签到；记录金额须大于 0 且不超过 ¥1,000,000。' +
       (r.invalid || r.plansInvalid ? '<br>异常内容会被跳过，其余有效内容仍可确认导入。' : '') + '</p>';
-    el.importRun.disabled = !r.added && !r.plansAdded;
+    el.importRun.disabled = !r.added && !r.plansAdded && !r.accountsAdded;
     el.importRun.textContent = el.importRun.disabled ? '没有可合并内容' : '确认合并';
     motionCancel(el.importModal);
     showNativeLayer(el.importModal);
@@ -13313,12 +14467,17 @@ html.is-dark .field select { color-scheme: dark; }
 
     var beforeEntries = state.entries;
     var beforePlans = state.plans;
+    var beforeAccounts = state.accounts;
     var r = plan.report;
     state.entries = state.entries.concat(plan.entries);
     state.plans = state.plans.concat(plan.plans);
+    state.accounts = normalizeAccounts(plan.accounts || state.accounts);
+    syncAccountSelection();
     if (!await save()) {
       state.entries = beforeEntries;
       state.plans = beforePlans;
+      state.accounts = beforeAccounts;
+      syncAccountSelection();
       renderAll();
       return;
     }
@@ -13328,15 +14487,19 @@ html.is-dark .field select { color-scheme: dark; }
     var addedText = [];
     if (r.added) addedText.push(r.added + ' 条记录');
     if (r.plansAdded) addedText.push(r.plansAdded + ' 项计划');
-    var msg = addedText.length ? '已导入 ' + addedText.join('、') : '没有新增记录或计划';
+    if (r.accountsAdded) addedText.push(r.accountsAdded + ' 个账户');
+    var msg = addedText.length ? '已导入 ' + addedText.join('、') : '没有新增记录、计划或账户';
     var extra = [];
     if (r.duplicate) extra.push('跳过 ' + r.duplicate + ' 条重复');
     if (r.invalid) extra.push('跳过 ' + r.invalid + ' 条异常');
     if (r.plansDuplicate) extra.push('跳过 ' + r.plansDuplicate + ' 项重复计划');
     if (r.plansInvalid) extra.push('跳过 ' + r.plansInvalid + ' 项异常计划');
+    if (r.accountsDuplicate) extra.push('跳过 ' + r.accountsDuplicate + ' 个重复账户');
+    if (r.accountsInvalid) extra.push('跳过 ' + r.accountsInvalid + ' 个异常账户');
     if (r.repaired) extra.push('修正 ' + r.repaired + ' 条日期');
     if (r.addedCheckins) extra.push('新增 ' + r.addedCheckins + ' 天签到');
-    toast(msg + (extra.length ? ' · ' + extra.join(' · ') : ''), (r.invalid || r.plansInvalid) ? 'warn' : '');
+    toast(msg + (extra.length ? ' · ' + extra.join(' · ') : ''),
+      (r.invalid || r.plansInvalid || r.accountsInvalid) ? 'warn' : '');
   }
 
   /* ------------------------------------------------------------------ *
@@ -13380,6 +14543,42 @@ html.is-dark .field select { color-scheme: dark; }
       }
     });
 
+    // ---- 记一笔：收支类型与账户 ----
+    if (el.entryTypeSwitch) {
+      var chooseEntryType = function (button, focus) {
+        if (!button) return;
+        state.entryType = button.getAttribute('data-entry-type') === 'income' ? 'income' : 'expense';
+        syncEntryTypeSwitch();
+        setEntryTip('');
+        if (focus) button.focus();
+      };
+      el.entryTypeSwitch.addEventListener('click', function (e) {
+        var button = e.target.closest('.type-option');
+        if (!button) return;
+        chooseEntryType(button, false);
+      });
+      bindTypeSwitchKeys(el.entryTypeSwitch, chooseEntryType);
+    }
+    if (el.entryAccount) {
+      el.entryAccount.addEventListener('change', function () {
+        state.entryAccountId = el.entryAccount.value;
+      });
+    }
+    if (el.mTypeSwitch) {
+      var chooseEditType = function (button, focus) {
+        if (!button) return;
+        applyTypeSwitchState(el.mTypeSwitch,
+          button.getAttribute('data-entry-type') === 'income' ? 'income' : 'expense');
+        if (focus) button.focus();
+      };
+      el.mTypeSwitch.addEventListener('click', function (e) {
+        var button = e.target.closest('.type-option');
+        if (!button) return;
+        chooseEditType(button, false);
+      });
+      bindTypeSwitchKeys(el.mTypeSwitch, chooseEditType);
+    }
+
     // ---- 记一笔：分类选择 ----
     el.catPicker.addEventListener('click', function (e) {
       var btn = e.target.closest('.cat-pick');
@@ -13408,6 +14607,30 @@ html.is-dark .field select { color-scheme: dark; }
       e.preventDefault();
       saveEntry();
     });
+
+    // ---- 账户管理 ----
+    if (el.btnAddAccount) el.btnAddAccount.addEventListener('click', function () { openAccountModal(); });
+    if (el.accountList) {
+      el.accountList.addEventListener('click', function (e) {
+        var item = e.target.closest('.account-item');
+        if (!item) return;
+        if (e.target.closest('[data-account-delete]')) {
+          deleteAccount(item.getAttribute('data-account-id'));
+          return;
+        }
+        if (e.target.closest('[data-account-edit]')) {
+          openAccountModal(item.getAttribute('data-account-id'));
+        }
+      });
+    }
+    $$('[data-account-close]', el.accountModal).forEach(function (button) {
+      button.addEventListener('click', closeAccountModal);
+    });
+    bindNativeDialogCancel(el.accountModal, closeAccountModal);
+    el.accountModal.addEventListener('click', function (e) {
+      if (e.target === el.accountModal) closeAccountModal();
+    });
+    el.accountSave.addEventListener('click', saveAccount);
 
     // ---- 筛选：时间 ----
     $$('.chip[data-range]').forEach(function (btn) {
@@ -14550,6 +15773,7 @@ html.is-dark .field select { color-scheme: dark; }
   async function pollRemoteBook() {
     if (bookSession.mode !== 'remote' || !bookSession.remoteConfig || bookSession.saving || remotePollInFlight ||
         mobileAddressEditing || pairingBusy) return 'skip';
+    if (remoteVersionLocked) return 'skip';
     if (typeof document !== 'undefined' && document.hidden) return 'skip';
     var session = bookSession.remoteGeneration;
     remotePollInFlight = true;
@@ -14567,24 +15791,29 @@ html.is-dark .field select { color-scheme: dark; }
       );
       if (!bookSession.isRemoteGeneration(session) ||
           bookSession.mode !== 'remote' || !bookSession.remoteConfig) return 'skip';
-      if (response.status === 404 && remoteWaitSupported) {
-        // 电脑端还是旧版本：静默退回普通轮询。
-        remoteWaitSupported = false;
-        return 'idle';
+      // 旧端点(404)、缺 bookVersion、返回旧版本账本：一律不当成"没有变化"，
+      // 而是明确进入「请先升级另一端」，绝不应用旧数据。
+      var outcome = storageApi.remotePollOutcome(response, bookSession.revision);
+      if (outcome.action === 'mismatch') {
+        lockRemoteVersion(outcome.message);
+        return 'error';
       }
       if (bookSession.saving) return 'idle';
       if (response.status === 204) {
         if (!bookSession.remoteOnline) updateRemoteConnection(true);
         return remoteWaitSupported ? 'wait' : 'idle';
       }
-      if (response.status === 200 && response.data && response.data.book) {
-        if (Number(response.data.revision) <= bookSession.revision) return 'idle';
-        applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
-        writeRemoteCache(response.data.book, response.data.revision);
+      if (outcome.action === 'apply') {
+        if (remoteRepository && typeof remoteRepository.markServerVerified === 'function') {
+          remoteRepository.markServerVerified(true);
+        }
+        applyLoadedBook(outcome.book, outcome.revision, JSON.stringify(outcome.book));
+        writeRemoteCache(outcome.book, outcome.revision);
         updateRemoteConnection(true);
         renderAll();
         return 'changed';
       }
+      if (outcome.action === 'unchanged') return 'idle';
       if (response.status === 401) {
         clearRemoteCache();
         updateRemoteConnection(false);
@@ -14605,12 +15834,26 @@ html.is-dark .field select { color-scheme: dark; }
 
   function updateSyncNotes() {
     if (!el.storeNote) return;
+    if (loadRetryBlocked) {
+      el.storeNote.textContent = '账本迁移没完成，原始文件还在；可以重试或先导出原始数据';
+      el.storeNote.style.color = 'var(--danger)';
+      return;
+    }
     if (bookLocked) {
       el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
       el.storeNote.style.color = 'var(--danger)';
       return;
     }
     el.storeNote.style.color = '';
+    if (remoteVersionLocked) {
+      el.storeNote.textContent = '手机与电脑账本版本不一致，已锁定保存；请先升级另一端';
+      el.storeNote.style.color = 'var(--danger)';
+      if (el.dataNote) {
+        el.dataNote.textContent = remoteVersionMessage ||
+          '手机和电脑必须都是 v2.0.0（账本 v5）；升级另一端后再重新连接。';
+      }
+      return;
+    }
     if (bookSession.mode === 'remote') {
       el.storeNote.textContent = bookSession.remoteOnline
         ? '与电脑共用 · 已连接'
@@ -15002,8 +16245,8 @@ html.is-dark .field select { color-scheme: dark; }
     renderDesktopShare();
   }
 
-  function buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans) {
-    return rules.buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans);
+  function buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans, deletedAccounts) {
+    return rules.buildFirstMergePreview(localBook, remoteBook, deletedEntries, deletedPlans, deletedAccounts);
   }
 
   async function beginComputerPairing() {
@@ -15046,6 +16289,8 @@ html.is-dark .field select { color-scheme: dark; }
           ? pairResponse.data.message
           : '配对码不正确或已过期');
       }
+      // 配对响应必须显式声明同一个账本版本，缺字段也算旧电脑
+      throwIfVersionMismatch(storageApi.checkServerInfo(pairResponse.data));
       var config = {
         url: normalized.url,
         token: pairResponse.data.token,
@@ -15055,27 +16300,34 @@ html.is-dark .field select { color-scheme: dark; }
       var bookResponse = await remoteRequest('/api/book?since=0', 'GET', undefined, config);
       if (session !== shareSession) { pairingBusy = false; return; }
       if (bookResponse.status !== 200 || !bookResponse.data || !bookResponse.data.book) {
+        // 200 却没有账本，说明对端是旧端点；其它状态码按真实原因报
+        if (bookResponse.status === 200) throwIfVersionMismatch(storageApi.checkServerBook(bookResponse.data));
         throw new Error(bookResponse.data && bookResponse.data.message
           ? bookResponse.data.message
           : '电脑没有返回账本');
       }
+      throwIfVersionMismatch(storageApi.checkServerBook(bookResponse.data));
       var preview = buildFirstMergePreview({
         entries: state.entries,
-        plans: state.plans
-      }, bookResponse.data.book, bookResponse.data.deletedEntries, bookResponse.data.deletedPlans);
+        plans: state.plans,
+        accounts: state.accounts
+      }, bookResponse.data.book, bookResponse.data.deletedEntries, bookResponse.data.deletedPlans,
+      bookResponse.data.deletedAccounts);
       pendingPairing = {
         config: config,
         book: bookResponse.data.book,
         revision: bookResponse.data.revision,
         deletedEntries: bookResponse.data.deletedEntries || [],
         deletedPlans: bookResponse.data.deletedPlans || [],
+        deletedAccounts: bookResponse.data.deletedAccounts || [],
         mergeEntries: preview.entries,
         mergePlans: preview.plans,
+        mergeAccounts: preview.accounts || [],
         report: preview.report
       };
       syncStartupMessage = '';
       pairingBusy = false;
-      if (!preview.report.entries && !preview.report.plans) {
+      if (!preview.report.entries && !preview.report.plans && !preview.report.accounts) {
         await finishComputerPairing(false);
       } else {
         renderMobileShare();
@@ -15083,6 +16335,10 @@ html.is-dark .field select { color-scheme: dark; }
     } catch (error) {
       pairingBusy = false;
       syncStartupMessage = error && error.message ? error.message : '连接电脑失败';
+      pendingPairing = null;
+      if (error && error.code === 'VERSION_MISMATCH' && bookSession.mode === 'remote') {
+        lockRemoteVersion(syncStartupMessage);
+      }
       renderMobileShare();
     }
   }
@@ -15099,8 +16355,14 @@ html.is-dark .field select { color-scheme: dark; }
       var config = pendingPairing.config;
       var book = pendingPairing.book;
       var revision = pendingPairing.revision;
+      // 合并前再确认一次电脑带来的账本版本，旧电脑不许被写、也不许被应用
+      throwIfVersionMismatch(storageApi.checkServerBook({
+        bookVersion: book && book.v,
+        book: book
+      }));
       if (mergeLocal &&
-          (pendingPairing.mergeEntries.length || pendingPairing.mergePlans.length)) {
+          (pendingPairing.mergeEntries.length || pendingPairing.mergePlans.length ||
+            pendingPairing.mergeAccounts.length)) {
         var mergePatch = {
           entries: {
             add: pendingPairing.mergeEntries.map(function (record) { return { value: record }; }),
@@ -15111,6 +16373,11 @@ html.is-dark .field select { color-scheme: dark; }
             add: pendingPairing.mergePlans.map(function (record) { return { value: record }; }),
             update: [],
             remove: []
+          },
+          accounts: {
+            add: pendingPairing.mergeAccounts.map(function (record) { return { value: record }; }),
+            update: [],
+            remove: []
           }
         };
         var merged = await remoteRequest('/api/book/apply', 'POST', {
@@ -15118,21 +16385,34 @@ html.is-dark .field select { color-scheme: dark; }
           expectedRevision: pendingPairing.revision
         }, config);
         if (session !== shareSession) { pairingBusy = false; return; }
+        if (merged.data && merged.data.error === 'CLIENT_OUTDATED') {
+          var outdatedFailure = new Error(merged.data.message || storageApi.CLIENT_OUTDATED_MESSAGE);
+          outdatedFailure.code = 'CLIENT_OUTDATED';
+          throw outdatedFailure;
+        }
+        if (merged.status === 200 && merged.data && merged.data.book) {
+          throwIfVersionMismatch(storageApi.checkServerBook(merged.data));
+        }
         if (merged.status === 409 && merged.data && merged.data.book) {
           var latestPreview = buildFirstMergePreview({
             entries: state.entries,
-            plans: state.plans
-          }, merged.data.book, merged.data.deletedEntries, merged.data.deletedPlans);
+            plans: state.plans,
+            accounts: state.accounts
+          }, merged.data.book, merged.data.deletedEntries, merged.data.deletedPlans,
+          merged.data.deletedAccounts);
           pendingPairing.book = merged.data.book;
           pendingPairing.revision = merged.data.revision;
           pendingPairing.deletedEntries = merged.data.deletedEntries || [];
           pendingPairing.deletedPlans = merged.data.deletedPlans || [];
+          pendingPairing.deletedAccounts = merged.data.deletedAccounts || [];
           pendingPairing.mergeEntries = latestPreview.entries;
           pendingPairing.mergePlans = latestPreview.plans;
+          pendingPairing.mergeAccounts = latestPreview.accounts || [];
           pendingPairing.report = latestPreview.report;
           pairingBusy = false;
           syncStartupMessage = '电脑账本刚刚更新，已重新计算合并内容，请再确认一次';
-          if (!latestPreview.report.entries && !latestPreview.report.plans) {
+          if (!latestPreview.report.entries && !latestPreview.report.plans &&
+              !latestPreview.report.accounts) {
             await finishComputerPairing(false);
           } else {
             renderMobileShare();
@@ -15149,6 +16429,10 @@ html.is-dark .field select { color-scheme: dark; }
       }
       if (session !== shareSession) { pairingBusy = false; return; }
       persistRemoteConfig(config);
+      if (remoteRepository && typeof remoteRepository.markServerVerified === 'function') {
+        remoteRepository.markServerVerified(true);
+      }
+      clearRemoteVersionLock();
       bookSession.connectRemote(config, book, revision, JSON.stringify(book));
       applyLoadedBook(book, revision, JSON.stringify(book), true);
       writeRemoteCache(book, revision);
@@ -15163,6 +16447,10 @@ html.is-dark .field select { color-scheme: dark; }
     } catch (error) {
       pairingBusy = false;
       syncStartupMessage = error && error.message ? error.message : '连接电脑失败';
+      if (error && (error.code === 'VERSION_MISMATCH' || error.code === 'CLIENT_OUTDATED') &&
+          bookSession.mode === 'remote') {
+        lockRemoteVersion(syncStartupMessage);
+      }
       renderMobileShare();
     }
   }
@@ -15221,6 +16509,8 @@ html.is-dark .field select { color-scheme: dark; }
       if (String(helloResponse.data.serverId) !== String(currentConfig.serverId)) {
         throw new Error('这不是原来连接的电脑，请断开后重新连接');
       }
+      // 改地址也要确认新地址上的电脑是同一个账本版本
+      throwIfVersionMismatch(storageApi.checkServerInfo(helloResponse.data));
       var candidateConfig = {
         url: normalized.url,
         token: currentConfig.token,
@@ -15243,15 +16533,21 @@ html.is-dark .field select { color-scheme: dark; }
         throw new Error('电脑已取消这台手机的配对，请断开后重新配对');
       }
       if (response.status !== 200 || !response.data || !response.data.book) {
+        if (response.status === 200) throwIfVersionMismatch(storageApi.checkServerBook(response.data));
         throw new Error(response.data && response.data.message
           ? response.data.message
           : '电脑没有返回最新账本');
       }
+      throwIfVersionMismatch(storageApi.checkServerBook(response.data));
       persistRemoteConfig(candidateConfig);
       bookSession.setRemoteConfig(candidateConfig);
       applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
       writeRemoteCache(response.data.book, response.data.revision);
       bookSession.setRemoteOnline(true);
+      if (remoteRepository && typeof remoteRepository.markServerVerified === 'function') {
+        remoteRepository.markServerVerified(true);
+      }
+      clearRemoteVersionLock();
       syncStartupMessage = '';
       mobileAddressEditing = false;
       mobileAddressDraft = '';
@@ -15263,6 +16559,7 @@ html.is-dark .field select { color-scheme: dark; }
     } catch (error) {
       pairingBusy = false;
       syncStartupMessage = error && error.message ? error.message : '无法连接电脑';
+      if (error && error.code === 'VERSION_MISMATCH') lockRemoteVersion(syncStartupMessage);
       updateSyncNotes();
       renderMobileShare();
     } finally {
@@ -15298,13 +16595,19 @@ html.is-dark .field select { color-scheme: dark; }
         throw new Error('电脑已取消这台手机的配对，请断开后重新配对');
       }
       if (response.status !== 200 || !response.data || !response.data.book) {
+        if (response.status === 200) throwIfVersionMismatch(storageApi.checkServerBook(response.data));
         throw new Error(response.data && response.data.message
           ? response.data.message
           : '电脑没有返回账本');
       }
+      throwIfVersionMismatch(storageApi.checkServerBook(response.data));
       applyLoadedBook(response.data.book, response.data.revision, JSON.stringify(response.data.book));
       writeRemoteCache(response.data.book, response.data.revision);
       bookSession.setRemoteOnline(true);
+      if (remoteRepository && typeof remoteRepository.markServerVerified === 'function') {
+        remoteRepository.markServerVerified(true);
+      }
+      clearRemoteVersionLock();
       syncStartupMessage = '';
       pairingBusy = false;
       startRemotePolling();
@@ -15317,6 +16620,7 @@ html.is-dark .field select { color-scheme: dark; }
       pairingBusy = false;
       bookSession.setRemoteOnline(false);
       syncStartupMessage = error && error.message ? error.message : '无法连接电脑';
+      if (error && error.code === 'VERSION_MISMATCH') lockRemoteVersion(syncStartupMessage);
       updateSyncNotes();
       renderMobileShare();
     }
@@ -15869,6 +17173,7 @@ html.is-dark .field select { color-scheme: dark; }
     if (isThemePopOpen()) { closeThemePop(); return; }
     if (el.settingsPop && isLayerOpen(el.settingsPop)) { closeSettingsPop(true); return; }
     if (actionConfirmResolve) { closeActionConfirm(false); return; }
+    if (el.accountModal && isLayerOpen(el.accountModal)) { closeAccountModal(); return; }
     if (el.modal && isLayerOpen(el.modal)) { closeEditor(); return; }
     if (el.importModal && isLayerOpen(el.importModal)) { closeImport(); return; }
     if (el.updateModal && isLayerOpen(el.updateModal)) { closeUpdateModal(); return; }

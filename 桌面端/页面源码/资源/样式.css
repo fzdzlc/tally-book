@@ -1756,6 +1756,21 @@ html.is-mobile-app .topbar {
   font-weight: 500;
   white-space: nowrap;
 }
+.hero-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 10px 0 0;
+}
+.hero-summary > div { display: flex; align-items: baseline; gap: 5px; }
+.hero-summary dt { font-size: var(--fs-2xs); color: var(--muted); }
+.hero-summary dd {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 /* 环比上月：hero 中段的一块独立信息，左侧用细线分隔 */
 .hero-delta {
@@ -1801,7 +1816,7 @@ html.is-mobile-app .topbar {
 }
 .col-main, .col-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 
-/* 宽屏上三张功能卡等宽并排，数据卡横向收尾 */
+/* 宽屏上三张功能卡等宽并排，账户卡与数据卡依次收尾 */
 @media (min-width: 1241px) {
   .layout {
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -1811,6 +1826,8 @@ html.is-mobile-app .topbar {
   .entry-card { grid-column: span 4; }
   .stats { grid-column: span 4; }
   .checkin { grid-column: span 4; }
+  /* 账户卡不写列宽会被挤成 1/12 宽，列表直接塌掉；与数据卡一样横向收尾 */
+  .accounts-card { grid-column: 1 / -1; }
   .data-card { grid-column: 1 / -1; }
 }
 
@@ -2658,6 +2675,35 @@ html.fx-enabled .progress-item.is-latest .progress-node {
 
 /* ---------- 记一笔 ---------- */
 .entry-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.type-switch {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--glass-soft);
+}
+.type-option {
+  height: 28px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+/* 选中态同时认语义属性与类名：只靠 aria-checked 改样式容易被误删，也不好做视觉回归 */
+.type-option[aria-checked="true"],
+.type-option.is-active {
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+}
+.type-option[data-entry-type="income"][aria-checked="true"],
+.type-option[data-entry-type="income"].is-active { background: var(--ok); }
 
 /* 金额行：左边输入（带下划线），右边直接保存，省掉底部一整行按钮 */
 .amount-row { display: flex; align-items: center; gap: 12px; padding: 0 2px; }
@@ -2780,6 +2826,15 @@ html.fx-enabled .cat-pick[aria-checked="true"] .dot { transform: scale(1.25); bo
 }
 .entry-row .date-wrap { flex: 1 1 auto; }
 .entry-row .field input { border-color: transparent; background: transparent; box-shadow: none; }
+.entry-row .field select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  text-align: right;
+}
 .entry-row .field input:focus { box-shadow: 0 0 0 3px var(--brand-soft); }
 .entry-row #entryNote { flex: 1 1 auto; text-align: right; }
 .entry-row .field input[type="date"] { text-align: right; }
@@ -3104,6 +3159,7 @@ html.fx-enabled .row:hover .row-dot {
   font-weight: 600;
   letter-spacing: -.01em;
 }
+.row-amt.is-income { color: var(--ok); }
 .row-amt .cur { font-size: var(--fs-xs); font-weight: 500; opacity: .65; margin-right: 1px; }
 .row-actions { display: inline-flex; align-items: center; gap: 2px; }
 .row-btn {
@@ -3123,6 +3179,8 @@ html.fx-enabled .row:hover .row-dot {
 }
 .row:hover .row-btn, .row:focus-within .row-btn { opacity: 1; }
 .row-btn:hover { background: var(--fill-strong); color: var(--text); }
+.row-btn[disabled] { opacity: .28; cursor: not-allowed; }
+.row-btn[disabled]:hover { background: transparent; color: var(--muted); }
 .row-btn-del:hover {
   background: var(--danger-soft);
   border-color: color-mix(in srgb, var(--danger) 25%, transparent);
@@ -3191,6 +3249,28 @@ html.fx-enabled .row:hover .row-dot {
 .stats-label { width: 100%; font-size: var(--fs-xs); color: var(--muted); }
 .stats-total strong { font-size: var(--fs-xl); font-weight: 600; letter-spacing: -.02em; }
 .stats-sub { font-size: var(--fs-xs); color: var(--muted); }
+.stats-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+}
+.stats-summary > div {
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+}
+.stats-summary dt { font-size: var(--fs-2xs); color: var(--muted); }
+.stats-summary dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .donut-wrap { display: flex; align-items: center; gap: 16px; margin: 10px 0 2px; }
 #donut { flex: 0 0 auto; }
@@ -3345,6 +3425,67 @@ html.fx-enabled .row:hover .row-dot {
 .ck-sum-plans { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
 
 /* ---------- 数据 ---------- */
+.accounts-head { align-items: flex-start; margin-bottom: 8px; }
+.accounts-head > div { min-width: 0; }
+.account-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.account-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 8px 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+}
+.account-item > button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.account-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.account-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+.account-balance {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.account-balance.is-negative { color: var(--danger); }
+.account-actions { display: inline-flex; align-items: center; gap: 2px; }
+.account-actions .row-btn { opacity: .75; }
+.account-tip {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.account-tip:empty { display: none; }
+.account-tip.bad { color: var(--danger); }
+
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .data-note {
   margin-top: 10px;
@@ -4440,12 +4581,8 @@ html.is-dark .field select { color-scheme: dark; }
   .layout { display: flex; flex-direction: column; gap: var(--sp-4); align-items: stretch; }
   .col-main, .col-side { display: contents; }
 
-  /* 手机端表单压缩后，明细紧跟表单；签到与统计排在后面 */
-  .entry-card { order: 1; }
-  .records { order: 2; }
-  .checkin { order: 3; }
-  .stats { order: 4; }
-  .data-card { order: 5; }
+  /* 单列顺序即 DOM 顺序：视觉、阅读与 Tab 顺序保持一致。
+     不再用 order 打乱卡片次序，否则账户卡会被顶到「记一笔」前面。 */
 
   .hero { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
   .hero-delta {
@@ -4551,6 +4688,8 @@ html.is-dark .field select { color-scheme: dark; }
   .amount-cur { font-size: 19px; }
   .amount-eq { font-size: var(--fs-xs); }
   #btnSaveEntry { min-width: 84px; height: 44px; padding: 0 14px; }
+  /* 收支切换：手机上要点得准，命中高度提到 44 */
+  .type-option { height: 44px; padding: 0 18px; font-size: var(--fs-sm); }
 
   /* 分组行在手机上保持整行，控件加高到 44 */
   .entry-row .field, .entry-row .field.grow { min-height: 52px; }
@@ -4840,6 +4979,7 @@ html.is-dark .field select { color-scheme: dark; }
   .cat-pick { height: 44px; }
   .btn-sm { height: 44px; }
   .month-step { width: 44px; height: 44px; }
+  .type-option { height: 44px; }
 }
 
 /* 明细增量加载按钮 */

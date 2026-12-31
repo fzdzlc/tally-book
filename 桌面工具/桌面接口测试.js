@@ -91,6 +91,30 @@ assert.strictEqual(applied.revision, 2);
 assert.deepStrictEqual(applied.book, { entries: ['entry'] });
 assert.strictEqual(bookIpc.handlers['desktop:book-clear'](mainEvent, { expectedRevision: 2 }).revision, 2);
 
+// 迁移备份/写盘失败是环境问题，必须带着可重试标记和原始数据回到页面，不能变成「账本损坏」。
+var migrationIpc = createFakeIpc();
+bookInterface.register({
+  ipcMain: migrationIpc,
+  bookStore: {
+    read: function () {
+      var error = new Error('旧账本迁移备份写入失败：EISDIR；原始 v4 账本文件未被覆盖，可以稍后重试');
+      error.code = 'MIGRATION_BACKUP_FAILED';
+      error.retryable = true;
+      error.raw = '{"version":1,"book":{"v":4}}';
+      throw error;
+    },
+    initialize: function () { return {}; },
+    applyPatch: function () { return {}; },
+    clear: function () { return {}; }
+  },
+  isAllowedSender: function (event) { return event === mainEvent; }
+});
+var migrationRead = migrationIpc.handlers['desktop:book-read'](mainEvent);
+assert.strictEqual(migrationRead.ok, false);
+assert.strictEqual(migrationRead.code, 'MIGRATION_BACKUP_FAILED');
+assert.strictEqual(migrationRead.retryable, true, '迁移失败必须标记为可重试');
+assert.strictEqual(migrationRead.raw, '{"version":1,"book":{"v":4}}', '迁移失败也要能把原始数据导出');
+
 var shareIpc = createFakeIpc();
 var shareState = { enabled: false, running: false };
 var shareService = {

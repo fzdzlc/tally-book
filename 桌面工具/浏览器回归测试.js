@@ -153,6 +153,18 @@ async function main() {
     });
     await delay(100);
   }
+  async function pressKey(key, code, virtualKeyCode) {
+    await send('Page.bringToFront');
+    await send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown', key: key, code: code,
+      windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode
+    });
+    await send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: key, code: code,
+      windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode
+    });
+    await delay(80);
+  }
   async function clickShareAction(label) {
     await evaluate('(function () {' +
       'var button = Array.prototype.slice.call(document.querySelectorAll("#shareModalActions button")).filter(function (item) {' +
@@ -178,9 +190,13 @@ async function main() {
     await seed(seedV3);
 
     var migrated = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
-    assert.strictEqual(migrated.v, 4);
+    assert.strictEqual(migrated.v, 5);
     assert.strictEqual(migrated.entries.length, 1);
     assert.strictEqual(migrated.entries[0].id, 'old');
+    assert.strictEqual(migrated.entries[0].type, 'expense');
+    assert.strictEqual(migrated.entries[0].accountId, 'account-default');
+    assert.strictEqual(migrated.accounts.length, 1);
+    assert.strictEqual(migrated.accounts[0].name, '默认账户');
     assert.deepStrictEqual(migrated.checkins, ['2026-10-05']);
     assert.deepStrictEqual(migrated.plans, []);
     assert.strictEqual(await evaluate('TallyCheckin.stats().total'), 1);
@@ -216,7 +232,127 @@ async function main() {
     assert.strictEqual(desktop.recordsLast, true);
     assert.strictEqual(desktop.recordsBelowModules, true);
     await assertNoOverflow('桌面账本');
-    console.log('✓ 旧 v3 自动迁移到 v4，底部 Tab 栏与默认账本视图正确');
+    console.log('✓ 旧 v3 自动迁移到 v5，默认支出/账户、底部 Tab 栏与默认账本视图正确');
+
+    // v5 收支与账户：收入/支出/结余、账户余额、表单类型与账户、引用账户删除保护
+    var v5Now = new Date();
+    var v5Month = v5Now.getFullYear() + '-' +
+      String(v5Now.getMonth() + 1).padStart(2, '0');
+    var v5Seed = {
+      v: 5,
+      entries: [
+        {
+          id: 'seed-expense', amount: 10, type: 'expense', accountId: 'cash',
+          date: v5Month + '-15', time: '', category: 'food', note: '测试支出',
+          source: 'manual', edited: false, createdAt: 1
+        },
+        {
+          id: 'seed-income', amount: 100, type: 'income', accountId: 'bank',
+          date: v5Month + '-16', time: '', category: 'other', note: '测试收入',
+          source: 'manual', edited: false, createdAt: 2
+        }
+      ],
+      checkins: [],
+      plans: [],
+      accounts: [
+        { id: 'cash', name: '现金', initialBalance: 20, createdAt: 1 },
+        { id: 'bank', name: '银行卡', initialBalance: 100, createdAt: 2 }
+      ]
+    };
+    await seed(JSON.stringify(v5Seed));
+    var v5Summary = await evaluate('(function () {' +
+      'return {' +
+        'heroIncome: document.querySelector("#heroIncome").textContent,' +
+        'heroExpense: document.querySelector("#heroExpense").textContent,' +
+        'heroBalance: document.querySelector("#heroBalance").textContent,' +
+        'statsIncome: document.querySelector("#statsIncome").textContent,' +
+        'statsExpense: document.querySelector("#statsExpense").textContent,' +
+        'statsBalance: document.querySelector("#statsBalance").textContent,' +
+        'accounts: document.querySelector("#accountList").textContent' +
+      '};' +
+    '})()');
+    assert.strictEqual(v5Summary.heroIncome, '¥100.00');
+    assert.strictEqual(v5Summary.heroExpense, '¥10.00');
+    assert.strictEqual(v5Summary.heroBalance, '¥90.00');
+    assert.strictEqual(v5Summary.statsIncome, '¥100.00');
+    assert.strictEqual(v5Summary.statsExpense, '¥10.00');
+    assert.strictEqual(v5Summary.statsBalance, '¥90.00');
+    assert.ok(v5Summary.accounts.indexOf('现金') >= 0);
+    assert.ok(v5Summary.accounts.indexOf('¥10.00') >= 0, '现金余额应为初始 20 − 支出 10');
+    assert.ok(v5Summary.accounts.indexOf('银行卡') >= 0);
+    assert.ok(v5Summary.accounts.indexOf('¥200.00') >= 0, '银行卡余额应为初始 100 + 收入 100');
+
+    await evaluate('document.querySelector("#entryTypeSwitch [data-entry-type=income]").click()');
+    assert.strictEqual(await evaluate(
+      'document.querySelector("#entryTypeSwitch [data-entry-type=income]").getAttribute("aria-checked")'
+    ), 'true');
+    await evaluate('(function () {' +
+      'var amount = document.querySelector("#entryAmount");' +
+      'amount.value = "25"; amount.dispatchEvent(new Event("input", { bubbles: true }));' +
+      'document.querySelector(".cat-pick[data-cat=food]").click();' +
+      'var account = document.querySelector("#entryAccount");' +
+      'account.value = "cash"; account.dispatchEvent(new Event("change", { bubbles: true }));' +
+    '})()');
+    await evaluate('document.querySelector("#btnSaveEntry").click()');
+    await waitFor('(function () {' +
+      'var book = JSON.parse(localStorage.getItem(' + KEY_JSON + '));' +
+      'return book.entries.some(function (entry) {' +
+        'return entry.amount === 25 && entry.type === "income" && entry.accountId === "cash";' +
+      '});' +
+    '}())');
+    var savedV5 = await evaluate('JSON.parse(localStorage.getItem(' + KEY_JSON + '))');
+    assert.strictEqual(savedV5.entries.filter(function (entry) {
+      return entry.amount === 25;
+    })[0].type, 'income');
+    assert.strictEqual(savedV5.entries.filter(function (entry) {
+      return entry.amount === 25;
+    })[0].accountId, 'cash');
+
+    await evaluate('document.querySelector("#btnAddAccount").click()');
+    await evaluate('(function () {' +
+      'document.querySelector("#accountName").value = "零钱";' +
+      'document.querySelector("#accountInitialBalance").value = "5.50";' +
+      'document.querySelector("#accountSave").click();' +
+    '})()');
+    await waitFor('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).accounts.some(function (account) {' +
+      'return account.name === "零钱" && account.initialBalance === 5.5;' +
+    '})');
+    var addedAccountId = await evaluate('(function () {' +
+      'var book = JSON.parse(localStorage.getItem(' + KEY_JSON + '));' +
+      'return book.accounts.filter(function (account) { return account.name === "零钱"; })[0].id;' +
+    '})()');
+    await evaluate('(function () {' +
+      'var item = Array.prototype.slice.call(document.querySelectorAll("[data-account-id]")).filter(function (node) {' +
+        'return node.getAttribute("data-account-id") === ' + JSON.stringify(addedAccountId) + ';' +
+      '})[0];' +
+      'item.querySelector("[data-account-edit]").click();' +
+    '})()');
+    await evaluate('(function () {' +
+      'document.querySelector("#accountName").value = "零钱账户";' +
+      'document.querySelector("#accountInitialBalance").value = "6";' +
+      'document.querySelector("#accountSave").click();' +
+    '})()');
+    await waitFor('JSON.parse(localStorage.getItem(' + KEY_JSON + ')).accounts.some(function (account) {' +
+      'return account.name === "零钱账户" && account.initialBalance === 6;' +
+    '})');
+    assert.strictEqual(await evaluate(
+      'document.querySelector("[data-account-id=cash] [data-account-delete]").disabled'
+    ), true, '被引用账户的删除按钮必须禁用');
+    assert.strictEqual(await evaluate(
+      'JSON.parse(localStorage.getItem(' + KEY_JSON + ')).accounts.some(function (account) { return account.id === "cash"; })'
+    ), true, '被引用账户不能产生孤儿数据');
+    await seed(JSON.stringify({
+      v: 5,
+      entries: [{
+        id: 'old', amount: 8, type: 'expense', accountId: 'account-default',
+        date: '2026-10-05', time: '', category: 'food', note: '旧记录',
+        source: 'manual', edited: false, createdAt: 1
+      }],
+      checkins: ['2026-10-05'],
+      plans: [],
+      accounts: [{ id: 'account-default', name: '默认账户', initialBalance: 0, createdAt: 1 }]
+    }));
+    console.log('✓ v5 收支结余、账户余额、收支表单与引用账户删除保护正确');
 
     await setViewport(981, 900, false);
     var narrowDesktop = await evaluate('(function () {' +
@@ -805,8 +941,11 @@ async function main() {
     '})()');
     await waitFor('typeof window.__exportText === "string" && window.__exportText.length > 0');
     var exported = JSON.parse(await evaluate('window.__exportText'));
-    assert.strictEqual(exported.version, 4);
+    assert.strictEqual(exported.version, 5);
     assert.strictEqual(exported.entries.length, 1);
+    assert.strictEqual(exported.entries[0].type, 'expense');
+    assert.strictEqual(exported.entries[0].accountId, 'account-default');
+    assert.strictEqual(exported.accounts.length, 1);
     assert.strictEqual(exported.plans.length, 2);
     assert.strictEqual(exported.plans.filter(function (plan) {
       return plan.text === '第二件事';
@@ -1172,8 +1311,8 @@ async function main() {
         'bottomGap: Math.round(window.innerHeight - rect.bottom),' +
         'fullWidth: Math.round(rect.width) === window.innerWidth,' +
         'topRadius: getComputedStyle(card).borderTopLeftRadius,' +
-        'delWidth: Math.round(del.getBoundingClientRect().width),' +
-        'delHeight: Math.round(del.getBoundingClientRect().height),' +
+        'delWidth: del.offsetWidth,' +
+        'delHeight: del.offsetHeight,' +
         'anim: getComputedStyle(card).animationName' +
       '};' +
     '})()');
@@ -1368,6 +1507,8 @@ async function main() {
       return {
         id: id,
         amount: amount,
+        type: 'expense',
+        accountId: 'account-default',
         merchant: '',
         date: shareToday,
         time: '',
@@ -1383,19 +1524,21 @@ async function main() {
     var oldRemoteUrl = 'http://192.168.43.10:47831';
     var newRemoteUrl = 'http://192.168.137.1:47831';
     var firstRemoteBook = {
-      v: 4,
+      v: 5,
       entries: [remoteEntry('hotspot-old', 11, '热点旧记录')],
       checkins: [],
-      plans: []
+      plans: [],
+      accounts: [{ id: 'account-default', name: '默认账户', initialBalance: 0, createdAt: 1 }]
     };
     var updatedRemoteBook = {
-      v: 4,
+      v: 5,
       entries: [
         remoteEntry('hotspot-old', 11, '热点旧记录'),
         remoteEntry('hotspot-new', 22, '新地址记录')
       ],
       checkins: [],
-      plans: []
+      plans: [],
+      accounts: [{ id: 'account-default', name: '默认账户', initialBalance: 0, createdAt: 1 }]
     };
     var remoteConfig = {
       url: oldRemoteUrl,
@@ -1414,6 +1557,12 @@ async function main() {
       'window.__shareServerId = "server-hotspot";',
       'window.__shareBook = ' + JSON.stringify(firstRemoteBook) + ';',
       'window.__shareRevision = 3;',
+      // 版本门禁：每个响应都要显式声明 bookVersion，"missing" 表示旧电脑压根没有这个字段
+      'window.__shareHelloVersion = 5;',
+      'window.__sharePairVersion = 5;',
+      'window.__shareBookVersion = 5;',
+      'window.__shareApplyMode = "ok";',
+      'window.__shareClearMode = "ok";',
       'window.Capacitor = {',
       '  isNativePlatform: function () { return true; },',
       '  Plugins: {',
@@ -1426,10 +1575,16 @@ async function main() {
       '          data: options.data',
       '        });',
       '        if (window.__shareMode === "network") return Promise.reject(new Error("offline"));',
-      '        if (options.url.slice(-10) === "/api/hello") return Promise.resolve({',
-      '          status: 200,',
-      '          data: { app: "小账本", serverId: window.__shareServerId, serverName: "宿舍电脑", version: "1.6.2" }',
-      '        });',
+      '        if (options.url.slice(-10) === "/api/hello") {',
+      '          var helloPayload = {',
+      '            app: "小账本",',
+      '            serverId: window.__shareServerId,',
+      '            serverName: "宿舍电脑",',
+      '            version: "2.0.0"',
+      '          };',
+      '          if (window.__shareHelloVersion !== "missing") helloPayload.bookVersion = window.__shareHelloVersion;',
+      '          return Promise.resolve({ status: 200, data: helloPayload });',
+      '        }',
       '        if (window.__shareMode === "401") return Promise.resolve({',
       '          status: 401,',
       '          data: { error: "UNAUTHORIZED", message: "需要先在电脑端配对" }',
@@ -1441,19 +1596,69 @@ async function main() {
       '          });',
       '          return Promise.resolve({ status: 204, data: {} });',
       '        }',
-      '        if (options.url.slice(-9) === "/api/pair") return Promise.resolve({',
-      '          status: 200,',
-      '          data: {',
+      '        if (options.url.slice(-9) === "/api/pair") {',
+      '          var pairPayload = {',
       '            token: "pasted-token",',
       '            serverId: window.__shareServerId,',
       '            serverName: "宿舍电脑",',
-      '            version: "1.9.0"',
-      '          }',
-      '        });',
+      '            version: "2.0.0"',
+      '          };',
+      '          if (window.__sharePairVersion !== "missing") pairPayload.bookVersion = window.__sharePairVersion;',
+      '          return Promise.resolve({ status: 200, data: pairPayload });',
+      '        }',
+      '        if (options.url.indexOf("/api/book/apply") >= 0) {',
+      '          if (window.__shareApplyMode === "outdated") return Promise.resolve({',
+      '            status: 409,',
+      '            data: {',
+      '              error: "CLIENT_OUTDATED",',
+      '              bookVersion: 5,',
+      '              readOnly: true,',
+      '              message: "当前客户端不支持账本 v5，已拒绝写入；请更新手机端后再试"',
+      '            }',
+      '          });',
+      '          if (window.__shareApplyMode === "account") return Promise.resolve({',
+      '            status: 409,',
+      '            data: { error: "ACCOUNT_IN_USE", message: "这个账户还有账目，请先改选其他账户" }',
+      '          });',
+      '          return Promise.resolve({',
+      '            status: 200,',
+      '            data: {',
+      '              bookVersion: 5,',
+      '              revision: window.__shareRevision,',
+      '              book: window.__shareBook,',
+      '              effects: {}',
+      '            }',
+      '          });',
+      '        }',
+      '        if (options.url.indexOf("/api/book/clear") >= 0) {',
+      '          if (window.__shareClearMode === "outdated") return Promise.resolve({',
+      '            status: 409,',
+      '            data: {',
+      '              error: "CLIENT_OUTDATED",',
+      '              bookVersion: 5,',
+      '              readOnly: true,',
+      '              message: "当前客户端不支持账本 v5，已拒绝写入；请更新手机端后再试"',
+      '            }',
+      '          });',
+      '          return Promise.resolve({',
+      '            status: 200,',
+      '            data: {',
+      '              bookVersion: 5,',
+      '              revision: window.__shareRevision + 1,',
+      '              book: {',
+      '                v: 5,',
+      '                entries: [],',
+      '                plans: [],',
+      '                accounts: [{ id: "account-default", name: "默认账户", initialBalance: 0, createdAt: 1 }]',
+      '              }',
+      '            }',
+      '          });',
+      '        }',
       '        return Promise.resolve({',
       '          status: 200,',
       '          data: {',
       '            exists: true,',
+      '            bookVersion: window.__shareBookVersion,',
       '            revision: window.__shareRevision,',
       '            updatedAt: 1,',
       '            book: window.__shareBook,',
@@ -1620,10 +1825,22 @@ async function main() {
     }
     assert.ok(waitCallSeen.url.indexOf('since=') >= 0, '长轮询必须携带 since');
     assert.strictEqual(waitCallSeen.auth, 'Bearer hotspot-token', '长轮询必须复用设备令牌');
+    // 电脑端是老端点（没有 /api/book/wait）：不许静默回落继续用旧账本，必须停下来要求升级
     await evaluate('window.__shareWait = "return404"; window.__shareCalls = [];');
-    await waitFor('window.__shareCalls.some(function (call) { return call.url.indexOf("/api/book/wait") >= 0; }) && ' +
-      'window.__shareCalls.some(function (call) { return call.url.indexOf("/api/book?since=") >= 0; })', 8000);
-    console.log('✓ 手机稳定连接走 /api/book/wait，电脑端旧版本时回落普通轮询');
+    await waitFor('document.querySelector("#storeNote").textContent.indexOf("版本不一致") >= 0', 8000);
+    var oldEndpointState = await evaluate('(function () {' +
+      'return {' +
+        'note: document.querySelector("#storeNote").textContent,' +
+        'saveDisabled: document.querySelector("#btnSaveEntry").disabled,' +
+        'bookSinceCalls: window.__shareCalls.filter(function (call) {' +
+          'return call.url.indexOf("/api/book?since=") >= 0;' +
+        '}).length' +
+      '};' +
+    '})()');
+    assert.ok(oldEndpointState.note.indexOf('升级另一端') >= 0, '旧端点必须提示先升级另一端');
+    assert.strictEqual(oldEndpointState.saveDisabled, true, '旧端点必须锁定保存');
+    assert.strictEqual(oldEndpointState.bookSinceCalls, 0, '旧端点不许回落成普通轮询继续用旧账本');
+    console.log('✓ 手机稳定连接走 /api/book/wait，旧端点直接锁定并提示升级');
 
     // 连接串：整段粘贴即可配对，配对码自动带出
     await evaluate('localStorage.removeItem(' + JSON.stringify(shareConfigKey) + ');' +
@@ -1666,8 +1883,152 @@ async function main() {
     assert.strictEqual(pastedPair.data.code, '123456', '连接串里的配对码必须自动带出');
     assert.strictEqual(await evaluate('document.querySelector("#shareModal").hidden'), true);
     console.log('✓ 手机粘贴连接串即可配对，配对码自动识出');
+    // ---- 版本门禁：旧电脑、缺 bookVersion、v4 账本、CLIENT_OUTDATED 都不能写盘 ----
+    var pairAddress = oldRemoteUrl + '#123456';
+    async function resetShareMock(extra) {
+      await evaluate('localStorage.removeItem(' + JSON.stringify(shareConfigKey) + ');' +
+        'localStorage.removeItem(' + JSON.stringify(shareCacheKey) + ');');
+      await navigate();
+      await waitFor('!document.querySelector("#btnShare").hidden');
+      // 页面重载后 mock 脚本会把开关重置成默认值，覆盖只能在重载之后做
+      await evaluate('window.__shareMode = "ok"; window.__shareWait = "ok";' +
+        'window.__shareHelloVersion = 5; window.__sharePairVersion = 5;' +
+        'window.__shareBookVersion = 5; window.__shareApplyMode = "ok";' +
+        'window.__shareClearMode = "ok"; window.__shareServerId = "server-hotspot";' +
+        'window.__shareBook = ' + JSON.stringify(firstRemoteBook) + ';' +
+        'window.__shareRevision = 3; window.__shareCalls = [];' + (extra || ''));
+    }
+
+    async function connectShareComputer() {
+      await evaluate('document.querySelector("#btnShare").click()');
+      await waitFor('!!document.querySelector("#shareAddress")');
+      await evaluate('document.querySelector("#shareAddress").value = ' + JSON.stringify(pairAddress) + ';');
+      await clickShareAction('连接电脑');
+      await waitFor('(function () {' +
+        'if (localStorage.getItem(' + JSON.stringify(shareConfigKey) + ')) return true;' +
+        'return Array.prototype.some.call(document.querySelectorAll("#shareModalActions button"), function (item) {' +
+          'return item.textContent === "暂不合并，直接连接";' +
+        '});' +
+      '}())', 8000);
+      var mergePending = await evaluate('Array.prototype.some.call(' +
+        'document.querySelectorAll("#shareModalActions button"), function (item) {' +
+        'return item.textContent === "暂不合并，直接连接"; })');
+      if (mergePending) await clickShareAction('暂不合并，直接连接');
+      await waitFor('document.querySelector("#shareModal").hidden', 8000);
+    }
+
+    await resetShareMock('window.__sharePairVersion = "missing";');
+    await evaluate('document.querySelector("#btnShare").click()');
+    await waitFor('!!document.querySelector("#shareAddress")');
+    await evaluate('document.querySelector("#shareAddress").value = ' + JSON.stringify(pairAddress) + ';');
+    await clickShareAction('连接电脑');
+    await waitFor('document.querySelector("#shareModalBody").textContent.indexOf("请先升级另一端") >= 0', 8000);
+    var missingVersion = await evaluate('(function () {' +
+      'return {' +
+        'config: localStorage.getItem(' + JSON.stringify(shareConfigKey) + '),' +
+        'cache: localStorage.getItem(' + JSON.stringify(shareCacheKey) + '),' +
+        'bookCalls: window.__shareCalls.filter(function (call) {' +
+          'return call.url.indexOf("/api/book") >= 0;' +
+        '}).length' +
+      '};' +
+    '})()');
+    assert.strictEqual(missingVersion.config, null, '缺 bookVersion 的电脑不能被配对');
+    assert.strictEqual(missingVersion.cache, null, '缺 bookVersion 的电脑不能写缓存');
+    assert.strictEqual(missingVersion.bookCalls, 0, '配对被拦下后不能再拉账本');
+    console.log('✓ 电脑端缺 bookVersion 时提示先升级另一端，不配对也不拉账本');
+
+    await resetShareMock('window.__shareBook = { v: 4, entries: [{' +
+      ' id: "v4-old", amount: 9, merchant: "", date: ' + JSON.stringify(shareToday) + ',' +
+      ' time: "", category: "food", note: "v4旧记录", source: "manual", edited: false, createdAt: 1' +
+      '}], plans: [] };');
+    await evaluate('document.querySelector("#btnShare").click()');
+    await waitFor('!!document.querySelector("#shareAddress")');
+    await evaluate('document.querySelector("#shareAddress").value = ' + JSON.stringify(pairAddress) + ';');
+    await clickShareAction('连接电脑');
+    await waitFor('document.querySelector("#shareModalBody").textContent.indexOf("请先升级另一端") >= 0', 8000);
+    var v4BookState = await evaluate('(function () {' +
+      'return {' +
+        'config: localStorage.getItem(' + JSON.stringify(shareConfigKey) + '),' +
+        'cache: localStorage.getItem(' + JSON.stringify(shareCacheKey) + '),' +
+        'list: document.querySelector("#recordList").textContent' +
+      '};' +
+    '})()');
+    assert.strictEqual(v4BookState.config, null, '返回 v4 账本的电脑不能被连接');
+    assert.strictEqual(v4BookState.cache, null, 'v4 账本不能写进缓存');
+    assert.ok(v4BookState.list.indexOf('v4旧记录') < 0, 'v4 账本不能应用到页面');
+    console.log('✓ 电脑返回 v4 账本时不应用、不写缓存');
+
+    await resetShareMock();
+    await connectShareComputer();
+    // 手机端连配对和首次拉取都要带版本头
+    var connectHeaders = await evaluate('(function () {' +
+      'function hasVersion(call) { return call.headers && call.headers["X-Tally-Book-Version"] === "5"; }' +
+      'var calls = window.__shareCalls;' +
+      'return {' +
+        'pair: calls.filter(function (call) { return call.url.slice(-9) === "/api/pair"; }).every(hasVersion),' +
+        'read: calls.filter(function (call) {' +
+          'return call.url.indexOf("/api/book?since=0") >= 0;' +
+        '}).every(hasVersion)' +
+      '};' +
+    '})()');
+    assert.strictEqual(connectHeaders.pair, true, '配对请求必须带版本头');
+    assert.strictEqual(connectHeaders.read, true, '首次拉取账本必须带版本头');
+    await evaluate('window.__shareApplyMode = "outdated"; window.__shareCalls = [];');
+    await evaluate('(function () {' +
+      'var amount = document.querySelector("#entryAmount");' +
+      'amount.value = "88.88"; amount.dispatchEvent(new Event("input", { bubbles: true }));' +
+      'document.querySelector(".cat-pick[data-cat=food]").click();' +
+    '})()');
+    await evaluate('document.querySelector("#btnSaveEntry").click()');
+    await waitFor('document.querySelector("#storeNote").textContent.indexOf("版本不一致") >= 0', 8000);
+    var outdatedSave = await evaluate('(function () {' +
+      'return {' +
+        'note: document.querySelector("#storeNote").textContent,' +
+        'saveDisabled: document.querySelector("#btnSaveEntry").disabled,' +
+        'list: document.querySelector("#recordList").textContent,' +
+        'applyCalls: window.__shareCalls.filter(function (call) {' +
+          'return call.url.indexOf("/api/book/apply") >= 0;' +
+        '}).length,' +
+        'applyVersionHeader: window.__shareCalls.filter(function (call) {' +
+          'return call.url.indexOf("/api/book/apply") >= 0;' +
+        '}).every(function (call) { return call.headers["X-Tally-Book-Version"] === "5"; })' +
+      '};' +
+    '})()');
+    assert.ok(outdatedSave.note.indexOf('升级另一端') >= 0, 'CLIENT_OUTDATED 必须提示先升级另一端');
+    assert.strictEqual(outdatedSave.saveDisabled, true, '遇到 CLIENT_OUTDATED 必须锁定保存');
+    assert.ok(outdatedSave.list.indexOf('88.88') < 0, '被拒绝的保存不能留在页面上');
+    assert.strictEqual(outdatedSave.applyCalls, 1, '锁定后不能再发第二次写入');
+    assert.strictEqual(outdatedSave.applyVersionHeader, true, '写入请求必须带版本头');
+    console.log('✓ 手机端遇到 CLIENT_OUTDATED 锁定保存并提示升级');
+
+    await resetShareMock();
+    await connectShareComputer();
+    await evaluate('window.__shareClearMode = "outdated"; window.__shareCalls = [];' +
+      'document.querySelector("#btnClear").click();');
+    await waitActionConfirm();
+    await answerActionConfirm(true);
+    await waitFor('document.querySelector("#storeNote").textContent.indexOf("版本不一致") >= 0', 8000);
+    var outdatedClear = await evaluate('(function () {' +
+      'return {' +
+        'note: document.querySelector("#storeNote").textContent,' +
+        'toast: document.querySelector("#toastWrap").textContent,' +
+        'clearVersionHeader: window.__shareCalls.filter(function (call) {' +
+          'return call.url.indexOf("/api/book/clear") >= 0;' +
+        '}).every(function (call) { return call.headers["X-Tally-Book-Version"] === "5"; })' +
+      '};' +
+    '})()');
+    assert.ok(outdatedClear.note.indexOf('升级另一端') >= 0, '清空遇到 CLIENT_OUTDATED 必须提示升级');
+    assert.ok(outdatedClear.toast.indexOf('清空失败') < 0, '不能把升级提示误报成清空失败');
+    assert.ok(outdatedClear.toast.indexOf('请重试') < 0, '不能把升级提示误报成请重试');
+    assert.strictEqual(outdatedClear.clearVersionHeader, true, '清空请求必须带版本头');
+    console.log('✓ 清空遇到 409 CLIENT_OUTDATED 优先提示升级，不误报清空失败');
+
     // 还原成离线状态，保持后续用例的初始条件
-    await evaluate('window.__shareMode = "network";');
+    await evaluate('localStorage.removeItem(' + JSON.stringify(shareConfigKey) + ');' +
+      'localStorage.removeItem(' + JSON.stringify(shareCacheKey) + ');' +
+      'window.__shareApplyMode = "ok"; window.__shareClearMode = "ok";' +
+      'window.__shareMode = "network"; window.__shareWait = "ok";');
+    await navigate();
 
     await send('Page.removeScriptToEvaluateOnNewDocument', {
       identifier: shareMockScript.identifier
@@ -2180,7 +2541,126 @@ async function main() {
       '有输入后应立即恢复动画');
     console.log('✓ 空闲降级：8 秒无操作后动画全部暂停，再动一下立即恢复');
 
-    console.log('\n浏览器回归测试通过：24/24 组');
+    // ---- 390px 账户卡顺序与收支切换键盘/触控 ----
+    var today = new Date();
+    var todayIso = today.getFullYear() + '-' +
+      String(today.getMonth() + 1).padStart(2, '0') + '-' +
+      String(today.getDate()).padStart(2, '0');
+    await seed(JSON.stringify({
+      v: 5,
+      entries: [{
+        id: 'layout-entry', amount: 12, type: 'expense', accountId: 'account-default',
+        merchant: '', date: todayIso, time: '', category: 'food', note: '午饭',
+        source: 'manual', edited: false, createdAt: 1
+      }],
+      checkins: [todayIso],
+      plans: [],
+      accounts: [
+        { id: 'account-default', name: '默认账户', initialBalance: 0, createdAt: 1 },
+        { id: 'layout-cash', name: '现金', initialBalance: 50, createdAt: 2 }
+      ]
+    }));
+    await setViewport(390, 844, true);
+    var mobileOrder = await evaluate('(function () {' +
+      'var entry = document.querySelector("#entryForm").closest(".card");' +
+      'var accounts = document.querySelector("#accountsCard");' +
+      'var cards = Array.prototype.slice.call(' +
+        'document.querySelectorAll("#ledgerView .layout .card, #ledgerView .records"));' +
+      'var focusSelector = "button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex=\\"-1\\"])";' +
+      'var entryFocus = entry.querySelector(focusSelector);' +
+      'var accountsFocus = accounts.querySelector(focusSelector);' +
+      'var tops = cards.map(function (card) { return Math.round(card.getBoundingClientRect().top); });' +
+      'return {' +
+        'accountsAfterEntry: accounts.getBoundingClientRect().top > entry.getBoundingClientRect().bottom,' +
+        'accountsFollowsEntryInDom: (entry.compareDocumentPosition(accounts) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,' +
+        'entryFocusFirstInDom: (entryFocus.compareDocumentPosition(accountsFocus) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,' +
+        'tops: tops,' +
+        'topsAscending: tops.every(function (top, index) { return index === 0 || top >= tops[index - 1]; }),' +
+        'typeOptionHeight: document.querySelector("#entryTypeSwitch .type-option").getBoundingClientRect().height,' +
+        'typeTabindexes: Array.prototype.map.call(' +
+          'document.querySelectorAll("#entryTypeSwitch .type-option"),' +
+          'function (button) { return button.tabIndex; })' +
+      '};' +
+    '})()');
+    assert.strictEqual(mobileOrder.accountsAfterEntry, true,
+      '窄屏账户卡不应跑到记一笔前面：' + JSON.stringify(mobileOrder.tops));
+    assert.strictEqual(mobileOrder.accountsFollowsEntryInDom, true, '账户卡在 DOM 里应排在记一笔之后');
+    assert.strictEqual(mobileOrder.entryFocusFirstInDom, true, '记账卡的可聚焦元素应先于账户卡');
+    assert.strictEqual(mobileOrder.topsAscending, true, '单列卡片的视觉顺序应与 DOM 顺序一致：' +
+      JSON.stringify(mobileOrder.tops));
+    assert.ok(mobileOrder.typeOptionHeight >= 44,
+      '手机收支切换触控高度不足 44：' + mobileOrder.typeOptionHeight);
+    assert.deepStrictEqual(mobileOrder.typeTabindexes, [0, 0], '两个收支选项都应保留在 Tab 顺序里');
+    await assertNoOverflow('390px 账户卡顺序');
+    console.log('✓ 390px 账户卡排在记一笔之后，视觉顺序与 Tab 顺序一致');
+
+    async function entryTypeChecked() {
+      return await evaluate('(function () {' +
+        'var options = document.querySelectorAll("#entryTypeSwitch .type-option");' +
+        'return {' +
+          'expense: options[0].getAttribute("aria-checked"),' +
+          'income: options[1].getAttribute("aria-checked"),' +
+          'incomeActive: options[1].classList.contains("is-active"),' +
+          'focused: document.activeElement.getAttribute && document.activeElement.getAttribute("data-entry-type")' +
+        '};' +
+      '})()');
+    }
+    await evaluate('document.querySelector("#entryTypeSwitch .type-option[data-entry-type=expense]").focus()');
+    await pressKey('ArrowRight', 'ArrowRight', 39);
+    var afterArrowRight = await entryTypeChecked();
+    assert.strictEqual(afterArrowRight.income, 'true', 'ArrowRight 应切到收入');
+    assert.strictEqual(afterArrowRight.expense, 'false');
+    assert.strictEqual(afterArrowRight.incomeActive, true, '选中态应同时落到 is-active 类名');
+    assert.strictEqual(afterArrowRight.focused, 'income', '方向键切换后焦点应跟随选项');
+    await pressKey('ArrowLeft', 'ArrowLeft', 37);
+    assert.strictEqual((await entryTypeChecked()).expense, 'true', 'ArrowLeft 应切回支出');
+    await pressKey('End', 'End', 35);
+    assert.strictEqual((await entryTypeChecked()).income, 'true', 'End 应切到最后一个选项');
+    await pressKey('Home', 'Home', 36);
+    assert.strictEqual((await entryTypeChecked()).expense, 'true', 'Home 应切到第一个选项');
+    await evaluate('document.querySelector("#entryTypeSwitch .type-option[data-entry-type=income]").focus()');
+    await pressKey('Enter', 'Enter', 13);
+    assert.strictEqual((await entryTypeChecked()).income, 'true', 'Enter 应选中当前项');
+    await evaluate('document.querySelector("#entryTypeSwitch .type-option[data-entry-type=expense]").focus()');
+    await pressKey(' ', 'Space', 32);
+    assert.strictEqual((await entryTypeChecked()).expense, 'true', 'Space 应选中当前项');
+    console.log('✓ 收支切换支持方向键 / Home / End / Enter / Space，未选中项仍在 Tab 顺序');
+
+    await evaluate('document.querySelector(".row[data-id=layout-entry] [data-row-edit]").click()');
+    await waitFor('!document.querySelector("#modal").hidden');
+    await evaluate('document.querySelector("#mTypeSwitch .type-option[data-entry-type=expense]").focus()');
+    await pressKey('ArrowRight', 'ArrowRight', 39);
+    var modalSwitch = await evaluate('(function () {' +
+      'var options = document.querySelectorAll("#mTypeSwitch .type-option");' +
+      'return {' +
+        'income: options[1].getAttribute("aria-checked"),' +
+        'incomeActive: options[1].classList.contains("is-active"),' +
+        'focused: document.activeElement.getAttribute("data-entry-type"),' +
+        'tabindexes: Array.prototype.map.call(options, function (button) { return button.tabIndex; })' +
+      '};' +
+    '})()');
+    assert.strictEqual(modalSwitch.income, 'true', '编辑弹窗的收支切换也要支持方向键');
+    assert.strictEqual(modalSwitch.incomeActive, true);
+    assert.strictEqual(modalSwitch.focused, 'income');
+    assert.deepStrictEqual(modalSwitch.tabindexes, [0, 0]);
+    await evaluate('document.querySelector("#modal [data-close]").click()');
+    await delay(200);
+    console.log('✓ 编辑弹窗收支切换同样支持方向键且不把选项踢出 Tab 顺序');
+
+    await setViewport(1440, 900, false);
+    var wideAccounts = await evaluate('(function () {' +
+      'var accounts = document.querySelector("#accountsCard");' +
+      'return {' +
+        'width: Math.round(accounts.getBoundingClientRect().width),' +
+        'layoutWidth: Math.round(document.querySelector(".layout").getBoundingClientRect().width)' +
+      '};' +
+    '})()');
+    assert.ok(wideAccounts.width > 300, '宽屏账户卡不应被挤成 1/12 宽：' + wideAccounts.width);
+    assert.ok(wideAccounts.width <= wideAccounts.layoutWidth + 1);
+    await assertNoOverflow('1440px 账户卡');
+    console.log('✓ 1440px 账户卡横向收尾，不再被压缩成窄条');
+
+    console.log('\n浏览器回归测试通过：29/29 组');
   } finally {
     socket.close();
   }

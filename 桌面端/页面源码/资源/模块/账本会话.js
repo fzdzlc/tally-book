@@ -5,8 +5,15 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TallyBookSession = factory();
 })(typeof window !== 'undefined' ? window : this, function () {
+  var BOOK_VERSION = 5;
+  var DEFAULT_ACCOUNT_ID = 'account-default';
+
+  function defaultAccount() {
+    return { id: DEFAULT_ACCOUNT_ID, name: '默认账户', initialBalance: 0, createdAt: 1 };
+  }
+
   function emptyBook() {
-    return { v: 4, entries: [], checkins: [], plans: [] };
+    return { v: BOOK_VERSION, entries: [], checkins: [], plans: [], accounts: [defaultAccount()] };
   }
 
   function createBookSession(options) {
@@ -38,9 +45,12 @@
     function currentBook() {
       var book = getBook();
       return {
-        v: 4,
+        v: BOOK_VERSION,
         entries: book && Array.isArray(book.entries) ? book.entries : [],
-        plans: book && Array.isArray(book.plans) ? book.plans : []
+        plans: book && Array.isArray(book.plans) ? book.plans : [],
+        accounts: book && Array.isArray(book.accounts) && book.accounts.length
+          ? book.accounts
+          : [defaultAccount()]
       };
     }
 
@@ -51,9 +61,12 @@
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
             !Array.isArray(parsed.entries)) return null;
         return {
-          v: 4,
+          v: BOOK_VERSION,
           entries: parsed.entries,
-          plans: Array.isArray(parsed.plans) ? parsed.plans : []
+          plans: Array.isArray(parsed.plans) ? parsed.plans : [],
+          accounts: Array.isArray(parsed.accounts) && parsed.accounts.length
+            ? parsed.accounts
+            : [defaultAccount()]
         };
       } catch (error) {
         return null;

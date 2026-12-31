@@ -9,12 +9,14 @@ var fileStore = require('./账本文件.js');
 
 var makeError = core.makeError;
 var normalizeBook = core.normalizeBook;
+var migrateBookV4ToV5 = core.migrateBookV4ToV5;
 var normalizeEntry = core.normalizeEntry;
 var normalizePlan = core.normalizePlan;
 var checkinDates = core.checkinDates;
 var isISODate = core.isISODate;
 var readEnvelope = fileStore.readEnvelope;
 var writeEnvelope = fileStore.writeEnvelope;
+var migrateV4File = fileStore.migrateV4File;
 
 function createBookStore(options) {
   options = options || {};
@@ -45,8 +47,11 @@ function createBookStore(options) {
       book: envelope.book,
       deletedEntries: envelope.deletedEntries,
       deletedPlans: envelope.deletedPlans,
+      deletedAccounts: envelope.deletedAccounts || [],
       raw: envelope.raw,
-      recoveredFromBackup: recoveredFromBackup
+      recoveredFromBackup: recoveredFromBackup,
+      migratedFromVersion: envelope.migratedFromVersion || 0,
+      migrationBackupPath: envelope.migrationBackupPath || ''
     };
   }
 
@@ -58,6 +63,7 @@ function createBookStore(options) {
     var stamp = fileStamp();
     if (cachedEnvelope && cachedStamp === stamp) return snapshotOf(cachedEnvelope, false);
     var envelope = readEnvelope(filePath);
+    if (envelope && envelope.needsMigration) envelope = migrateV4File(filePath, envelope);
     var recoveredFromBackup = false;
     if (!envelope) {
       var backupPath = filePath + '.bak';
@@ -65,6 +71,7 @@ function createBookStore(options) {
         var backupEnvelope = readEnvelope(backupPath);
         if (backupEnvelope) {
           try { fs.copyFileSync(backupPath, filePath); } catch (ignored) {}
+          if (backupEnvelope.needsMigration) backupEnvelope = migrateV4File(filePath, backupEnvelope);
           envelope = backupEnvelope;
           recoveredFromBackup = true;
         }
@@ -78,15 +85,20 @@ function createBookStore(options) {
       book: null,
       deletedEntries: [],
       deletedPlans: [],
+      deletedAccounts: [],
       raw: '',
-      recoveredFromBackup: false
+      recoveredFromBackup: false,
+      migratedFromVersion: 0,
+      migrationBackupPath: ''
     };
   }
 
   function initialize(rawBook) {
     var current = read();
     if (current.exists) return current;
-    var book = normalizeBook(rawBook);
+    var book = rawBook && rawBook.v === 4
+      ? migrateBookV4ToV5(rawBook)
+      : normalizeBook(rawBook);
     var envelope = writeEnvelope(filePath, 1, book, [], []);
     remember(envelope);
     return snapshotOf(envelope, false);
@@ -107,6 +119,7 @@ function createBookStore(options) {
         book: next.book,
         deletedEntries: next.deletedEntries,
         deletedPlans: next.deletedPlans,
+        deletedAccounts: next.deletedAccounts,
         effects: next.effects
       };
     }
@@ -115,7 +128,8 @@ function createBookStore(options) {
       current.revision + 1,
       next.book,
       next.deletedEntries,
-      next.deletedPlans
+      next.deletedPlans,
+      next.deletedAccounts
     );
     remember(envelope);
     return {
@@ -126,6 +140,7 @@ function createBookStore(options) {
       book: envelope.book,
       deletedEntries: envelope.deletedEntries,
       deletedPlans: envelope.deletedPlans,
+      deletedAccounts: envelope.deletedAccounts,
       effects: next.effects
     };
   }
@@ -139,7 +154,8 @@ function createBookStore(options) {
       current.revision + 1,
       next.book,
       next.deletedEntries,
-      next.deletedPlans
+      next.deletedPlans,
+      next.deletedAccounts
     );
     remember(envelope);
     return {
@@ -149,7 +165,8 @@ function createBookStore(options) {
       updatedAt: envelope.updatedAt,
       book: envelope.book,
       deletedEntries: envelope.deletedEntries,
-      deletedPlans: envelope.deletedPlans
+      deletedPlans: envelope.deletedPlans,
+      deletedAccounts: envelope.deletedAccounts
     };
   }
 
@@ -169,6 +186,7 @@ module.exports = {
   normalizeBook: normalizeBook,
   normalizeEntry: normalizeEntry,
   normalizePlan: normalizePlan,
+  migrateBookV4ToV5: migrateBookV4ToV5,
   fingerprint: changes.fingerprint,
   checkinDates: checkinDates,
   isISODate: isISODate

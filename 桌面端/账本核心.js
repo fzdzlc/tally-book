@@ -5,13 +5,20 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TallyCore = factory();
 })(typeof window !== 'undefined' ? window : this, function () {
-  var BOOK_VERSION = 4;
+  var BOOK_VERSION = 5;
+  var DEFAULT_ACCOUNT_ID = 'account-default';
   var MAX_IMPORT_ENTRIES = 50000;
   var MAX_TOMBSTONES = MAX_IMPORT_ENTRIES + 10000;
   var MAX_THUMB_LENGTH = 256 * 1024;
   var MAX_PLAN_PROGRESS = 500;
   var MAX_PLAN_TEXT = 100;
   var MAX_PLAN_PROGRESS_TEXT = 200;
+  var MAX_ACCOUNT_NAME = 40;
+  var MAX_ACCOUNT_BALANCE = 100000000;
+  var ENTRY_TYPES = {
+    expense: true,
+    income: true
+  };
   var CATEGORY_IDS = {
     food: true,
     transport: true,
@@ -58,12 +65,19 @@
     return error;
   }
 
-  function normalizeEntry(raw) {
+  function normalizeEntry(raw, options) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
     var amount = Math.round(Number(raw.amount) * 100) / 100;
     if (!id || id.length > 200 || !isFinite(amount) || amount <= 0 || amount > 1000000) return null;
     if (typeof raw.date !== 'string' || !isISODate(raw.date)) return null;
+    var legacyV4 = !!(options && options.legacyV4);
+    var type = legacyV4 ? 'expense' : raw.type;
+    if (typeof type !== 'string' || !hasOwn(ENTRY_TYPES, type)) return null;
+    var accountId = legacyV4 ? DEFAULT_ACCOUNT_ID : raw.accountId;
+    if (typeof accountId !== 'string') return null;
+    accountId = accountId.trim();
+    if (!accountId || accountId.length > 200) return null;
 
     var time = String(raw.time == null ? '' : raw.time).trim();
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
@@ -78,6 +92,8 @@
     var entry = {
       id: id,
       amount: amount,
+      type: type,
+      accountId: accountId,
       merchant: String(raw.merchant == null ? '' : raw.merchant).trim().slice(0, 200),
       date: raw.date,
       time: time,
@@ -91,6 +107,27 @@
       entry.thumb = String(raw.thumb).slice(0, MAX_THUMB_LENGTH);
     }
     return entry;
+  }
+
+  function normalizeAccount(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var id = raw.id === undefined || raw.id === null ? '' : String(raw.id).trim();
+    if (!id || id.length > 200) return null;
+    if (typeof raw.name !== 'string') return null;
+    var name = Array.from(raw.name.trim()).slice(0, MAX_ACCOUNT_NAME).join('');
+    if (!name) return null;
+    if (raw.initialBalance === undefined || raw.initialBalance === null ||
+        Array.isArray(raw.initialBalance)) return null;
+    var initialBalance = Math.round(Number(raw.initialBalance) * 100) / 100;
+    if (!isFinite(initialBalance) || Math.abs(initialBalance) > MAX_ACCOUNT_BALANCE) return null;
+    var createdAt = Number(raw.createdAt);
+    if (!isFinite(createdAt) || createdAt <= 0) createdAt = 1;
+    return {
+      id: id,
+      name: name,
+      initialBalance: initialBalance,
+      createdAt: createdAt
+    };
   }
 
   function normalizePlanProgressList(list) {
@@ -142,7 +179,7 @@
     var seen = Object.create(null);
     var strict = !!(options && options.strict);
     (Array.isArray(list) ? list : []).forEach(function (raw) {
-      var entry = normalizeEntry(raw);
+      var entry = normalizeEntry(raw, options);
       if (!entry) {
         if (strict) throw makeError('PATCH_INVALID', '账目内容不完整');
         return;
@@ -153,6 +190,26 @@
       }
       seen[entry.id] = true;
       out.push(entry);
+    });
+    return out;
+  }
+
+  function normalizeAccounts(list, options) {
+    var out = [];
+    var seen = Object.create(null);
+    var strict = !!(options && options.strict);
+    (Array.isArray(list) ? list : []).forEach(function (raw) {
+      var account = normalizeAccount(raw);
+      if (!account) {
+        if (strict) throw makeError('PATCH_INVALID', '账户内容不完整');
+        return;
+      }
+      if (seen[account.id]) {
+        if (strict) throw makeError('PATCH_INVALID', '账户 ID 重复');
+        return;
+      }
+      seen[account.id] = true;
+      out.push(account);
     });
     return out;
   }
@@ -189,12 +246,13 @@
     return dates.sort();
   }
 
-  function makeBook(entries, plans) {
+  function makeBook(entries, plans, accounts) {
     return {
       v: BOOK_VERSION,
       entries: entries,
       checkins: checkinDates(entries),
-      plans: plans
+      plans: plans,
+      accounts: accounts
     };
   }
 
@@ -205,7 +263,69 @@
     var entries = normalizeEntries(raw.entries, options);
     if (!Array.isArray(raw.plans)) throw makeError('BOOK_INVALID', '账本计划结构不完整');
     var plans = normalizePlans(raw.plans, options);
-    return makeBook(entries, plans);
+    if (!Array.isArray(raw.accounts)) throw makeError('BOOK_INVALID', '账本账户结构不完整');
+    var accounts = normalizeAccounts(raw.accounts, options);
+    if (!accounts.length) throw makeError('BOOK_INVALID', '账本至少需要一个账户');
+    var accountIds = Object.create(null);
+    accounts.forEach(function (account) { accountIds[account.id] = true; });
+    entries.forEach(function (entry) {
+      if (!accountIds[entry.accountId]) {
+        throw makeError('BOOK_INVALID', '账目引用了不存在的账户');
+      }
+    });
+    return makeBook(entries, plans, accounts);
+  }
+
+  function migrateBookV4ToV5(raw, options) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.v !== 4 ||
+        !Array.isArray(raw.entries)) {
+      throw makeError('BOOK_INVALID', '旧版账本结构不完整');
+    }
+    if (!Array.isArray(raw.plans)) throw makeError('BOOK_INVALID', '旧版账本计划结构不完整');
+    var settings = options || {};
+    var entries = normalizeEntries(raw.entries, {
+      strict: !!settings.strict,
+      legacyV4: true
+    });
+    var plans = normalizePlans(raw.plans, { strict: !!settings.strict });
+    var accounts = [{
+      id: DEFAULT_ACCOUNT_ID,
+      name: '默认账户',
+      initialBalance: 0,
+      createdAt: 1
+    }];
+    return makeBook(entries, plans, accounts);
+  }
+
+  function summarizeEntries(list) {
+    var income = 0;
+    var expense = 0;
+    (Array.isArray(list) ? list : []).forEach(function (entry) {
+      if (!entry) return;
+      var cents = Math.round(Number(entry.amount) * 100);
+      if (!isFinite(cents)) return;
+      if (entry.type === 'income') income += cents;
+      else expense += cents;
+    });
+    return {
+      income: income / 100,
+      expense: expense / 100,
+      balance: (income - expense) / 100
+    };
+  }
+
+  function calculateAccountBalance(account, entries) {
+    if (!account) return 0;
+    var cents = Math.round(Number(account.initialBalance) * 100);
+    if (!isFinite(cents)) cents = 0;
+    (Array.isArray(entries) ? entries : []).forEach(function (entry) {
+      if (!entry || entry.accountId !== account.id) return;
+      var amount = Math.round(Number(entry.amount) * 100);
+      if (!isFinite(amount)) return;
+      if (entry.type === 'income') cents += amount;
+      else cents -= amount;
+    });
+    return cents / 100;
   }
 
   function normalizeDeletedIds(list, label) {
@@ -227,25 +347,34 @@
 
   return {
     BOOK_VERSION: BOOK_VERSION,
+    DEFAULT_ACCOUNT_ID: DEFAULT_ACCOUNT_ID,
     MAX_IMPORT_ENTRIES: MAX_IMPORT_ENTRIES,
     MAX_TOMBSTONES: MAX_TOMBSTONES,
     MAX_THUMB_LENGTH: MAX_THUMB_LENGTH,
     MAX_PLAN_PROGRESS: MAX_PLAN_PROGRESS,
     MAX_PLAN_TEXT: MAX_PLAN_TEXT,
     MAX_PLAN_PROGRESS_TEXT: MAX_PLAN_PROGRESS_TEXT,
+    MAX_ACCOUNT_NAME: MAX_ACCOUNT_NAME,
+    MAX_ACCOUNT_BALANCE: MAX_ACCOUNT_BALANCE,
+    ENTRY_TYPES: ENTRY_TYPES,
     pad2: pad2,
     todayISO: todayISO,
     isISODate: isISODate,
     hasOwn: hasOwn,
     makeError: makeError,
     normalizeEntry: normalizeEntry,
+    normalizeAccount: normalizeAccount,
     normalizePlanProgressList: normalizePlanProgressList,
     normalizePlan: normalizePlan,
     normalizeEntries: normalizeEntries,
+    normalizeAccounts: normalizeAccounts,
     normalizePlans: normalizePlans,
     checkinDates: checkinDates,
     makeBook: makeBook,
     normalizeBook: normalizeBook,
+    migrateBookV4ToV5: migrateBookV4ToV5,
+    summarizeEntries: summarizeEntries,
+    calculateAccountBalance: calculateAccountBalance,
     normalizeDeletedIds: normalizeDeletedIds
   };
 });

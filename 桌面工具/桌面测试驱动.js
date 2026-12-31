@@ -276,7 +276,7 @@ async function runSmokeTest(window, context) {
     }
     if (!exportedFiles.length) throw new Error('桌面导出没有生成备份文件');
     var exported = JSON.parse(fs.readFileSync(path.join(context.smokeDownloadDir, exportedFiles[0]), 'utf8'));
-    if (exported.version !== 4 || exported.entries.length !== 1 || exported.plans.length !== 1) {
+    if (exported.version !== 5 || exported.entries.length !== 1 || exported.plans.length !== 1) {
       throw new Error('桌面导出的备份内容不完整');
     }
 
@@ -364,7 +364,7 @@ async function runSmokeTest(window, context) {
 
     var pairResponse = await fetch('http://127.0.0.1:' + shareState.port + '/api/pair', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Tally-Book-Version': '5' },
       body: JSON.stringify({ code: shareState.pairingCode, deviceName: 'Electron 冒烟手机' })
     });
     if (pairResponse.status !== 200) throw new Error('手机配对失败：HTTP ' + pairResponse.status);
@@ -373,6 +373,8 @@ async function runSmokeTest(window, context) {
     var phoneEntry = {
       id: 'smoke-phone-entry',
       amount: 42.5,
+      type: 'expense',
+      accountId: 'account-default',
       merchant: '',
       date: localToday(),
       time: '',
@@ -386,6 +388,7 @@ async function runSmokeTest(window, context) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'X-Tally-Book-Version': '5',
         Authorization: 'Bearer ' + paired.token
       },
       body: JSON.stringify({

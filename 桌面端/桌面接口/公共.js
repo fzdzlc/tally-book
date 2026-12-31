@@ -25,6 +25,8 @@ function errorEnvelope(error) {
   if (error && error.book !== undefined) payload.book = error.book;
   if (error && error.deletedEntries !== undefined) payload.deletedEntries = error.deletedEntries;
   if (error && error.deletedPlans !== undefined) payload.deletedPlans = error.deletedPlans;
+  if (error && error.deletedAccounts !== undefined) payload.deletedAccounts = error.deletedAccounts;
+  if (error && error.retryable !== undefined) payload.retryable = !!error.retryable;
   return payload;
 }
 

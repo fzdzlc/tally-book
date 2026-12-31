@@ -4,16 +4,28 @@ var http = require('node:http');
 var path = require('node:path');
 
 var HTTP = require('./手机共用HTTP.js');
+var core = require('./账本核心.js');
 var deviceIdentity = require('./设备身份.js');
 var network = require('./手机共用网络.js');
 var settingsModule = require('./手机共用设置.js');
 var pairingModule = require('./手机共用配对.js');
 
+var BOOK_VERSION = core.BOOK_VERSION;
+var WRITE_VERSION_HEADER = 'x-tally-book-version';
 var BOOK_WAIT_DEFAULT_MS = 6000;
 var BOOK_WAIT_MIN_MS = 500;
 var BOOK_WAIT_MAX_MS = 8000;
 var BOOK_WAIT_MAX_WAITERS = 16;
 var BOOK_WAIT_TICK_MS = 400;
+
+function capabilities() {
+  return {
+    bookVersions: [BOOK_VERSION],
+    writeBookVersions: [BOOK_VERSION],
+    accountSync: true,
+    writeHeader: 'X-Tally-Book-Version'
+  };
+}
 
 function createShareService(options) {
   options = options || {};
@@ -46,12 +58,48 @@ function createShareService(options) {
   function bookPayload(snapshot) {
     return {
       exists: true,
+      bookVersion: BOOK_VERSION,
+      capabilities: capabilities(),
       revision: snapshot.revision,
       updatedAt: snapshot.updatedAt,
       book: snapshot.book,
       deletedEntries: snapshot.deletedEntries || [],
-      deletedPlans: snapshot.deletedPlans || []
+      deletedPlans: snapshot.deletedPlans || [],
+      deletedAccounts: snapshot.deletedAccounts || []
     };
+  }
+
+  // 写入成功后同样回带版本信息，手机端才能在响应后再校验一次；
+  // 版本不匹配的客户端在 requireWriteVersion 就被挡在写盘之前，不会走到这里。
+  function writeResultPayload(result) {
+    return Object.assign({}, result, {
+      bookVersion: BOOK_VERSION,
+      capabilities: capabilities()
+    });
+  }
+
+  // 客户端版本门禁：读写一律要求显式声明同一个账本版本。
+  // 旧 APK 不会带这个头，因此连读取都会被挡在返回账本之前。
+  function requireClientVersion(request, action) {
+    var presented = String(request.headers[WRITE_VERSION_HEADER] || '').trim();
+    if (presented === String(BOOK_VERSION)) return;
+    throw clientOutdatedError('当前客户端不支持账本 v' + BOOK_VERSION + '，已拒绝' +
+      (action || '访问') + '；请更新手机端后再试');
+  }
+
+  function clientOutdatedError(message) {
+    var error = HTTP.createHttpError(409, 'CLIENT_OUTDATED', message);
+    error.bookVersion = BOOK_VERSION;
+    error.capabilities = capabilities();
+    error.readOnly = true;
+    return error;
+  }
+
+  // 电脑上万一还是旧账本，也不许把旧结构发给手机端
+  function requireSnapshotVersion(snapshot) {
+    if (snapshot && snapshot.book && Number(snapshot.book.v) === BOOK_VERSION) return snapshot;
+    throw clientOutdatedError('电脑上的账本还不是 v' + BOOK_VERSION +
+      '，已停止返回账本；请先在电脑端完成升级');
   }
 
   function requireBookSnapshot() {
@@ -190,25 +238,28 @@ function createShareService(options) {
         app: '小账本',
         serverId: settings.serverId,
         serverName: network.hostName(),
-        version: appVersion
+        version: appVersion,
+        bookVersion: BOOK_VERSION,
+        capabilities: capabilities()
       });
       return;
     }
 
     if (request.method === 'POST' && pathname === '/api/pair') {
       HTTP.requireJsonContentType(request);
+      requireClientVersion(request, '配对');
       var pairBody = await HTTP.readJsonBody(request);
-      HTTP.responseJson(
-        response,
-        200,
-        pairing.pairDevice(pairBody, request.socket && request.socket.remoteAddress)
-      );
+      var paired = pairing.pairDevice(pairBody, request.socket && request.socket.remoteAddress);
+      paired.bookVersion = BOOK_VERSION;
+      paired.capabilities = capabilities();
+      HTTP.responseJson(response, 200, paired);
       return;
     }
 
     if (request.method === 'GET' && pathname === '/api/book') {
       pairing.requireAuthentication(request.headers.authorization);
-      var snapshot = requireBookSnapshot();
+      requireClientVersion(request, '读取账本');
+      var snapshot = requireSnapshotVersion(requireBookSnapshot());
       var since = Number(requestUrl.searchParams.get('since'));
       if (isFinite(since) && since > 0 && since === snapshot.revision) {
         HTTP.responseEmpty(response, 204);
@@ -221,7 +272,8 @@ function createShareService(options) {
     // 长轮询：手机端挂起一次请求，账本一变就返回，超时回 204 让手机端重新挂起。
     if (request.method === 'GET' && pathname === '/api/book/wait') {
       pairing.requireAuthentication(request.headers.authorization);
-      var waitSnapshot = requireBookSnapshot();
+      requireClientVersion(request, '读取账本');
+      var waitSnapshot = requireSnapshotVersion(requireBookSnapshot());
       var waitSince = Number(requestUrl.searchParams.get('since'));
       if (!isFinite(waitSince) || waitSince !== waitSnapshot.revision) {
         HTTP.responseJson(response, 200, bookPayload(waitSnapshot));
@@ -238,6 +290,7 @@ function createShareService(options) {
     if (request.method === 'POST' && pathname === '/api/book/apply') {
       pairing.requireAuthentication(request.headers.authorization);
       HTTP.requireJsonContentType(request);
+      requireClientVersion(request, '写入');
       var patchBody = await HTTP.readJsonBody(request);
       pairing.requireAuthentication(request.headers.authorization);
       var result = store.applyPatch(patchBody.patch || patchBody, {
@@ -247,13 +300,14 @@ function createShareService(options) {
         bookChangedHandler(result);
       }
       if (result.changed) flushBookWaiters();
-      HTTP.responseJson(response, 200, result);
+      HTTP.responseJson(response, 200, writeResultPayload(result));
       return;
     }
 
     if (request.method === 'POST' && pathname === '/api/book/clear') {
       pairing.requireAuthentication(request.headers.authorization);
       HTTP.requireJsonContentType(request);
+      requireClientVersion(request, '写入');
       var clearBody = await HTTP.readJsonBody(request);
       pairing.requireAuthentication(request.headers.authorization);
       var cleared = store.clear(clearBody.expectedRevision);
@@ -261,7 +315,7 @@ function createShareService(options) {
         bookChangedHandler(cleared);
       }
       if (cleared.changed) flushBookWaiters();
-      HTTP.responseJson(response, 200, cleared);
+      HTTP.responseJson(response, 200, writeResultPayload(cleared));
       return;
     }
 

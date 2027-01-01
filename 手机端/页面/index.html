@@ -1412,6 +1412,8 @@ html.is-mobile-app .topbar {
 .brand-text strong { font-size: var(--fs-base); font-weight: 600; letter-spacing: .01em; }
 .brand-text small { color: var(--muted); font-size: var(--fs-2xs); white-space: nowrap; }
 .topbar-note { color: var(--muted); font-size: var(--fs-xs); }
+/* 常态没有状态小字，空节点不占位，避免顶栏按钮之间多出空隙 */
+.topbar-note:empty { display: none; }
 
 .topbar-actions { position: relative; display: flex; align-items: center; gap: 10px; }
 /* 带文字的主题入口：图标单独包一层，切主题时只换图标不丢文字 */
@@ -5258,6 +5260,8 @@ html[data-background^="pixel-"] .records {
   html[data-background^="pixel-"] .records {
     background: color-mix(in srgb, var(--panel) 62%, transparent);
     border: 1px solid color-mix(in srgb, var(--glass-edge) 72%, transparent);
+    /* border 简写会重置四条边，顶边必须在简写之后再涂透明，否则顶部会留一条亮线 */
+    border-top-color: transparent;
     box-shadow:
       0 18px 40px -30px rgba(23, 26, 22, .32),
       inset 0 -1px 0 rgba(255, 255, 255, .18);
@@ -5270,6 +5274,7 @@ html[data-background^="pixel-"] .records {
   html.is-dark[data-background^="pixel-"] .records {
     background: color-mix(in srgb, var(--panel) 72%, transparent);
     border-color: color-mix(in srgb, var(--glass-edge) 46%, transparent);
+    border-top-color: transparent;
     box-shadow:
       0 20px 44px -30px rgba(0, 0, 0, .72),
       inset 0 -1px 0 rgba(255, 255, 255, .08);
@@ -5600,7 +5605,8 @@ html[data-background^="pixel-"] .records {
         </div>
       </div>
     <div class="topbar-actions">
-      <div class="topbar-note" id="storeNote">数据仅保存在本机浏览器</div>
+      <!-- 状态小字只在出错时显示；常态留空，避免顶栏多一行常驻文案 -->
+      <div class="topbar-note" id="storeNote"></div>
 
       <button type="button" class="icon-btn theme-btn update-btn" id="btnUpdate" hidden
               aria-haspopup="dialog" aria-expanded="false" title="检查更新" aria-label="检查软件更新">
@@ -16274,21 +16280,25 @@ html[data-background^="pixel-"] .records {
   }
 
   function updateSyncNotes() {
-    if (!el.storeNote) return;
-    if (loadRetryBlocked) {
-      el.storeNote.textContent = '账本迁移没完成，原始文件还在；可以重试或先导出原始数据';
-      el.storeNote.style.color = 'var(--danger)';
-      return;
+    // 顶栏状态小字只在出错时出现，常态留空（空节点由 CSS 隐藏）
+    if (el.storeNote) {
+      if (loadRetryBlocked) {
+        el.storeNote.textContent = '账本迁移没完成，原始文件还在；可以重试或先导出原始数据';
+        el.storeNote.style.color = 'var(--danger)';
+        return;
+      }
+      if (bookLocked) {
+        el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
+        el.storeNote.style.color = 'var(--danger)';
+        return;
+      }
+      el.storeNote.style.color = '';
+      el.storeNote.textContent = remoteVersionLocked
+        ? '手机与电脑账本版本不一致，已锁定保存；请先升级另一端'
+        : '';
+      if (remoteVersionLocked) el.storeNote.style.color = 'var(--danger)';
     }
-    if (bookLocked) {
-      el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
-      el.storeNote.style.color = 'var(--danger)';
-      return;
-    }
-    el.storeNote.style.color = '';
     if (remoteVersionLocked) {
-      el.storeNote.textContent = '手机与电脑账本版本不一致，已锁定保存；请先升级另一端';
-      el.storeNote.style.color = 'var(--danger)';
       if (el.dataNote) {
         el.dataNote.textContent = remoteVersionMessage ||
           '手机和电脑必须都是 v2.0.0（账本 v5）；升级另一端后再重新连接。';
@@ -16296,17 +16306,11 @@ html[data-background^="pixel-"] .records {
       return;
     }
     if (bookSession.mode === 'remote') {
-      el.storeNote.textContent = bookSession.remoteOnline
-        ? '与电脑共用 · 已连接'
-        : '与电脑共用 · 未连接，暂不能保存';
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划实时保存在电脑上；电脑关机、离开同一 Wi-Fi 或个人热点或断开连接时不能写入。';
       }
     } else if (bookSession.mode === 'desktop') {
       var sharing = !!(shareUiState && shareUiState.running);
-      el.storeNote.textContent = sharing
-        ? '手机共用已开启 · 账本只在这台电脑'
-        : '账目仅保存在这台电脑，不上传';
       if (el.dataNote && desktopInfo && desktopInfo.dataPath) {
         var dataText = baseDataNote || ('账目、签到和计划保存在 ' + desktopInfo.dataPath);
         dataText += sharing
@@ -16318,7 +16322,6 @@ html[data-background^="pixel-"] .records {
         el.dataNote.textContent = dataText;
       }
     } else if (nativePlugins()) {
-      el.storeNote.textContent = '数据仅保存在本机，不上传';
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
       }
@@ -17569,7 +17572,6 @@ html[data-background^="pixel-"] .records {
     document.documentElement.classList.add('is-desktop');
     bindCloseUi();
     if (el.btnUpdate) el.btnUpdate.hidden = false;
-    if (el.storeNote) el.storeNote.textContent = '账目仅保存在这台电脑，不上传';
     if (el.dataNote) {
       el.dataNote.textContent = '账目、签到和计划保存在程序目录旁边的「账本数据」文件夹；覆盖更新或重装小账本不会清空，建议定期导出备份。';
     }
@@ -17647,7 +17649,6 @@ html[data-background^="pixel-"] .records {
       mobileUpdateScheduled = true;
       setTimeout(function () { checkMobileUpdates('auto'); }, 5000);
     }
-    if (el.storeNote) el.storeNote.textContent = '数据仅保存在本机，不上传';
     if (el.dataNote) {
       el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
     }

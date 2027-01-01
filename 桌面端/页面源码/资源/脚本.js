@@ -4698,21 +4698,25 @@
   }
 
   function updateSyncNotes() {
-    if (!el.storeNote) return;
-    if (loadRetryBlocked) {
-      el.storeNote.textContent = '账本迁移没完成，原始文件还在；可以重试或先导出原始数据';
-      el.storeNote.style.color = 'var(--danger)';
-      return;
+    // 顶栏状态小字只在出错时出现，常态留空（空节点由 CSS 隐藏）
+    if (el.storeNote) {
+      if (loadRetryBlocked) {
+        el.storeNote.textContent = '账本迁移没完成，原始文件还在；可以重试或先导出原始数据';
+        el.storeNote.style.color = 'var(--danger)';
+        return;
+      }
+      if (bookLocked) {
+        el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
+        el.storeNote.style.color = 'var(--danger)';
+        return;
+      }
+      el.storeNote.style.color = '';
+      el.storeNote.textContent = remoteVersionLocked
+        ? '手机与电脑账本版本不一致，已锁定保存；请先升级另一端'
+        : '';
+      if (remoteVersionLocked) el.storeNote.style.color = 'var(--danger)';
     }
-    if (bookLocked) {
-      el.storeNote.textContent = '账本读取异常，已锁定保存；请点「导出备份」保存原始数据';
-      el.storeNote.style.color = 'var(--danger)';
-      return;
-    }
-    el.storeNote.style.color = '';
     if (remoteVersionLocked) {
-      el.storeNote.textContent = '手机与电脑账本版本不一致，已锁定保存；请先升级另一端';
-      el.storeNote.style.color = 'var(--danger)';
       if (el.dataNote) {
         el.dataNote.textContent = remoteVersionMessage ||
           '手机和电脑必须都是 v2.0.0（账本 v5）；升级另一端后再重新连接。';
@@ -4720,17 +4724,11 @@
       return;
     }
     if (bookSession.mode === 'remote') {
-      el.storeNote.textContent = bookSession.remoteOnline
-        ? '与电脑共用 · 已连接'
-        : '与电脑共用 · 未连接，暂不能保存';
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划实时保存在电脑上；电脑关机、离开同一 Wi-Fi 或个人热点或断开连接时不能写入。';
       }
     } else if (bookSession.mode === 'desktop') {
       var sharing = !!(shareUiState && shareUiState.running);
-      el.storeNote.textContent = sharing
-        ? '手机共用已开启 · 账本只在这台电脑'
-        : '账目仅保存在这台电脑，不上传';
       if (el.dataNote && desktopInfo && desktopInfo.dataPath) {
         var dataText = baseDataNote || ('账目、签到和计划保存在 ' + desktopInfo.dataPath);
         dataText += sharing
@@ -4742,7 +4740,6 @@
         el.dataNote.textContent = dataText;
       }
     } else if (nativePlugins()) {
-      el.storeNote.textContent = '数据仅保存在本机，不上传';
       if (el.dataNote) {
         el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
       }
@@ -5993,7 +5990,6 @@
     document.documentElement.classList.add('is-desktop');
     bindCloseUi();
     if (el.btnUpdate) el.btnUpdate.hidden = false;
-    if (el.storeNote) el.storeNote.textContent = '账目仅保存在这台电脑，不上传';
     if (el.dataNote) {
       el.dataNote.textContent = '账目、签到和计划保存在程序目录旁边的「账本数据」文件夹；覆盖更新或重装小账本不会清空，建议定期导出备份。';
     }
@@ -6071,7 +6067,6 @@
       mobileUpdateScheduled = true;
       setTimeout(function () { checkMobileUpdates('auto'); }, 5000);
     }
-    if (el.storeNote) el.storeNote.textContent = '数据仅保存在本机，不上传';
     if (el.dataNote) {
       el.dataNote.textContent = '账目、签到和计划保存在手机应用内；卸载应用或清除应用数据会丢失，建议定期导出备份。';
     }

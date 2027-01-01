@@ -183,8 +183,11 @@ async function runSmokeTest(window, context) {
     if (!firstPass.plansViewVisible) throw new Error('计划视图未显示');
     if (firstPass.planText !== 'Windows 桌面冒烟测试') throw new Error('计划未显示');
     if (!firstPass.desktopBridge) throw new Error('桌面安全桥未加载');
-    if (firstPass.storeNote.indexOf('这台电脑') === -1) throw new Error('桌面数据文案未切换');
-    if (firstPass.dataNote.indexOf('账目') === -1) throw new Error('桌面数据说明未切换');
+    // 顶栏状态小字常态必须为空，避免顶栏出现常驻文案；保存位置与备份提示改由数据卡承担
+    if (firstPass.storeNote !== '') throw new Error('顶栏状态小字常态应为空');
+    if (firstPass.dataNote.indexOf('账目') === -1 || firstPass.dataNote.indexOf('备份') === -1) {
+      throw new Error('桌面数据说明缺少保存位置或备份提示');
+    }
     if (!firstPass.desktopClass) throw new Error('桌面窗口样式类未加载');
     if (!firstPass.windowControlsOverlayVisible) throw new Error('窗口控件覆盖层未启用');
     if (!firstPass.titlebarRect || Math.abs(firstPass.titlebarRect.height - context.titlebarHeight) > 1) {

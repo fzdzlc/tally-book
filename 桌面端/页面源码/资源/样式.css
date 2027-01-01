@@ -1396,6 +1396,8 @@ html.is-mobile-app .topbar {
 .brand-text strong { font-size: var(--fs-base); font-weight: 600; letter-spacing: .01em; }
 .brand-text small { color: var(--muted); font-size: var(--fs-2xs); white-space: nowrap; }
 .topbar-note { color: var(--muted); font-size: var(--fs-xs); }
+/* 常态没有状态小字，空节点不占位，避免顶栏按钮之间多出空隙 */
+.topbar-note:empty { display: none; }
 
 .topbar-actions { position: relative; display: flex; align-items: center; gap: 10px; }
 /* 带文字的主题入口：图标单独包一层，切主题时只换图标不丢文字 */

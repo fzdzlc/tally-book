@@ -1,5 +1,6 @@
 # 本地临时目录（不入库）
 .workbuddy/
+.work/
 
 # Electron 开发与打包产物
 node_modules/

@@ -2065,6 +2065,56 @@ async function main() {
     assert.strictEqual(await evaluate('document.documentElement.classList.contains("is-dark")'), false);
     console.log('✓ 旧自定义主题回落浅色，主题面板仅三档且深浅切换生效');
 
+    var backgroundState = await evaluate('(function () {' +
+      'return {' +
+        'count: document.querySelectorAll("#themePop .theme-background").length,' +
+        'current: document.documentElement.getAttribute("data-background"),' +
+        'selected: document.querySelector("#themePop .theme-background[aria-checked=true]").getAttribute("data-background")' +
+      '};' +
+    '})()');
+    assert.strictEqual(backgroundState.count, 5);
+    assert.strictEqual(backgroundState.current, 'default');
+    assert.strictEqual(backgroundState.selected, 'default');
+    await evaluate('document.querySelector("#themePop [data-background=pixel-ocean]").click()');
+    await delay(100);
+    var pixelBackground = await evaluate('(function () {' +
+      'var stored = JSON.parse(localStorage.getItem(' + JSON.stringify('xiaozhangben.theme.v1') + '));' +
+      'return {' +
+        'current: document.documentElement.getAttribute("data-background"),' +
+        'hasImage: getComputedStyle(document.body).backgroundImage.indexOf("data:image/png;base64,") >= 0,' +
+        'saved: stored.background,' +
+        'selected: window.TallyTheme.get().background,' +
+        'checked: document.querySelector("#themePop [data-background=pixel-ocean]").getAttribute("aria-checked")' +
+      '};' +
+    '})()');
+    assert.strictEqual(pixelBackground.current, 'pixel-ocean');
+    assert.strictEqual(pixelBackground.hasImage, true);
+    assert.strictEqual(pixelBackground.saved, 'pixel-ocean');
+    assert.strictEqual(pixelBackground.selected, 'pixel-ocean');
+    assert.strictEqual(pixelBackground.checked, 'true');
+    await evaluate('window.TallyTheme.set("dark"); document.querySelector("#themePop [data-background=pixel-city]").click()');
+    await delay(100);
+    var cityPreset = await evaluate('(function () {' +
+      'return {' +
+        'mode: window.TallyTheme.get().mode,' +
+        'background: window.TallyTheme.get().background,' +
+        'dark: document.documentElement.classList.contains("is-dark")' +
+      '};' +
+    '})()');
+    assert.strictEqual(cityPreset.mode, 'dark');
+    assert.strictEqual(cityPreset.background, 'pixel-city');
+    assert.strictEqual(cityPreset.dark, true);
+    var cardSurfaces = await evaluate('(function () {' +
+      'return [".entry-card", ".stats", ".checkin"].map(function (selector) {' +
+        'return getComputedStyle(document.querySelector(selector)).backgroundColor;' +
+      '});' +
+    '})()');
+    assert.strictEqual(cardSurfaces[0], cardSurfaces[1], '记一笔与统计卡表面颜色应一致');
+    assert.strictEqual(cardSurfaces[1], cardSurfaces[2], '统计卡与签到卡表面颜色应一致');
+    await evaluate('window.TallyTheme.setBackground("default")');
+    await evaluate('window.TallyTheme.set("light")');
+    console.log('✓ 像素背景可切换并持久化，默认背景可恢复');
+
     await send('Emulation.setEmulatedMedia', {
       media: 'screen',
       features: [

@@ -8,19 +8,25 @@
   var THEME_KEY = 'xiaozhangben.theme.v1';
   var THEME_MIGRATION_KEY = 'tally.theme.migration.v2';
   var THEME_MODES = ['auto', 'light', 'dark'];
+  var THEME_BACKGROUNDS = ['default', 'pixel-ocean', 'pixel-city', 'pixel-graph', 'pixel-clouds'];
 
   function normalizeMode(mode) {
     return THEME_MODES.indexOf(mode) >= 0 ? mode : '';
   }
 
+  function normalizeBackground(background) {
+    return THEME_BACKGROUNDS.indexOf(background) >= 0 ? background : 'default';
+  }
+
   function parseMode(raw) {
-    if (!raw) return { mode: 'light', invalid: false };
+    if (!raw) return { mode: 'light', background: 'default', invalid: false };
     try {
       var parsed = JSON.parse(raw);
       var mode = parsed && normalizeMode(parsed.mode);
-      return { mode: mode || 'light', invalid: false };
+      var background = normalizeBackground(parsed && parsed.background);
+      return { mode: mode || 'light', background: background, invalid: false };
     } catch (error) {
-      return { mode: 'light', invalid: true, error: error };
+      return { mode: 'light', background: 'default', invalid: true, error: error };
     }
   }
 
@@ -40,13 +46,16 @@
 
   function saveMode(mode, options) {
     var normalized = normalizeMode(mode) || 'light';
+    var background = normalizeBackground(options && options.background);
     var settings = options || {};
     var storage = resolveStorage(settings, 'write');
     if (!storage || typeof storage.setItem !== 'function') {
       return false;
     }
     try {
-      storage.setItem(THEME_KEY, JSON.stringify({ mode: normalized }));
+      var saved = { mode: normalized };
+      if (background !== 'default') saved.background = background;
+      storage.setItem(THEME_KEY, JSON.stringify(saved));
       return true;
     } catch (error) {
       if (typeof settings.onWriteError === 'function') settings.onWriteError(error);
@@ -76,12 +85,13 @@
       settings.onReadError(parsed.error);
     }
     var mode = parsed.mode;
+    var background = parsed.background;
     var needsMigration = !migrated;
     if (needsMigration && (mode === 'auto' || mode === 'dark')) mode = 'light';
 
     var wroteMigration = false;
     if (needsMigration && settings.migrate !== false) {
-      saveMode(mode, settings);
+      saveMode(mode, Object.assign({}, settings, { background: background }));
       var writeStorage = resolveStorage(settings, 'silent');
       if (writeStorage && typeof writeStorage.setItem === 'function') {
         try { writeStorage.setItem(THEME_MIGRATION_KEY, '1'); } catch (error) { /* 忽略 */ }
@@ -91,6 +101,7 @@
 
     return {
       mode: mode,
+      background: background,
       migrated: migrated,
       needsMigration: needsMigration,
       wroteMigration: wroteMigration
@@ -132,6 +143,9 @@
       root.className = classes.join(' ');
     }
     if (typeof root.setAttribute === 'function') root.setAttribute('data-theme', mode);
+    if (typeof root.setAttribute === 'function') {
+      root.setAttribute('data-background', normalizeBackground(settings.background));
+    }
     if (root.style) root.style.colorScheme = dark ? 'dark' : 'light';
   }
 
@@ -158,10 +172,11 @@
     });
     var dark = isDark(loaded.mode, systemPrefersDark({ window: win }));
     var root = doc && doc.documentElement;
-    applyToRoot(root, loaded.mode, dark);
+    applyToRoot(root, loaded.mode, dark, { background: loaded.background });
     markDesktop(root, settings.desktopBridge || (win && win.tallyDesktop));
     return {
       mode: loaded.mode,
+      background: loaded.background,
       dark: dark,
       migrated: loaded.migrated,
       needsMigration: loaded.needsMigration
@@ -172,7 +187,9 @@
     THEME_KEY: THEME_KEY,
     THEME_MIGRATION_KEY: THEME_MIGRATION_KEY,
     THEME_MODES: THEME_MODES,
+    THEME_BACKGROUNDS: THEME_BACKGROUNDS,
     normalizeMode: normalizeMode,
+    normalizeBackground: normalizeBackground,
     parseMode: parseMode,
     load: load,
     saveMode: saveMode,

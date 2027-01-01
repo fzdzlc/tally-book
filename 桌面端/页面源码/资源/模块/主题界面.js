@@ -9,6 +9,13 @@
   }
 })(typeof window !== 'undefined' ? window : this, function (preferences) {
   var THEME_NAME = { auto: '跟随系统', light: '浅色', dark: '深色' };
+  var BACKGROUND_NAME = {
+    'default': '默认',
+    'pixel-ocean': '海边午后',
+    'pixel-city': '霓虹城市',
+    'pixel-graph': '像素方格',
+    'pixel-clouds': '马卡龙云层'
+  };
   var THEME_VARS = [
     '--bg', '--bg-soft', '--panel', '--panel-soft', '--line', '--line-strong',
     '--text', '--text-2', '--muted', '--brand', '--brand-ink', '--brand-soft', '--on-brand',
@@ -102,7 +109,7 @@
       : function (node) { return win.getComputedStyle(node); };
     var log = settings.console || { warn: function () {} };
 
-    var state = { mode: 'light' };
+    var state = { mode: 'light', background: 'default' };
     var lastDesktopThemeKey = '';
 
     function systemDark() {
@@ -144,7 +151,10 @@
       var root = doc.documentElement;
       var mode = state.mode;
       var dark = preferences.isDark(mode, systemDark());
-      preferences.applyToRoot(root, mode, dark, { clearVariables: THEME_VARS });
+      preferences.applyToRoot(root, mode, dark, {
+        clearVariables: THEME_VARS,
+        background: state.background
+      });
       updateMetaThemeColor();
       syncDesktopWindowThemeSoon();
       syncMobileSystemBars();
@@ -153,6 +163,7 @@
     function saveTheme() {
       preferences.saveMode(state.mode, {
         getStorage: getStorage,
+        background: state.background,
         onWriteError: function (error) { log.warn('主题保存失败', error); }
       });
     }
@@ -165,6 +176,7 @@
         onWriteError: function (error) { log.warn('主题保存失败', error); }
       });
       state.mode = loaded.mode;
+      state.background = loaded.background;
     }
 
     function syncThemeUI() {
@@ -174,11 +186,17 @@
         elements.themeIcon.innerHTML = THEME_ICON[state.mode] || THEME_ICON.auto;
       }
       button.setAttribute('aria-label',
-        '主题：' + (THEME_NAME[state.mode] || '跟随系统') + '（点击切换）');
+        '主题：' + (THEME_NAME[state.mode] || '跟随系统') +
+        '，背景：' + (BACKGROUND_NAME[state.background] || '默认') + '（点击切换）');
       queryAll(elements.themePop, '.theme-mode').forEach(function (modeButton) {
         var active = modeButton.getAttribute('data-mode') === state.mode;
         modeButton.setAttribute('aria-checked', active ? 'true' : 'false');
         modeButton.setAttribute('tabindex', active ? '0' : '-1');
+      });
+      queryAll(elements.themePop, '.theme-background').forEach(function (backgroundButton) {
+        var active = backgroundButton.getAttribute('data-background') === state.background;
+        backgroundButton.setAttribute('aria-checked', active ? 'true' : 'false');
+        backgroundButton.setAttribute('tabindex', active ? '0' : '-1');
       });
     }
 
@@ -195,6 +213,18 @@
         settings.onThemeReveal();
       }
       return state.mode;
+    }
+
+    function setBackground(background) {
+      state.background = preferences.normalizeBackground(background);
+      applyTheme();
+      saveTheme();
+      syncThemeUI();
+      return state.background;
+    }
+
+    function applyBackgroundButton(button) {
+      setBackground(button.getAttribute('data-background'));
     }
 
     function openThemePop() {
@@ -235,6 +265,12 @@
         });
       });
 
+      queryAll(themePop, '.theme-background').forEach(function (backgroundButton) {
+        backgroundButton.addEventListener('click', function () {
+          applyBackgroundButton(backgroundButton);
+        });
+      });
+
       var modesBox = queryOne(themePop, '.theme-modes');
       if (modesBox) {
         modesBox.addEventListener('keydown', function (event) {
@@ -247,6 +283,34 @@
           var next = items[(index + step + items.length) % items.length];
           if (next) {
             setThemeMode(next.getAttribute('data-mode'));
+            next.focus();
+          }
+        });
+      }
+
+      var backgroundsBox = queryOne(themePop, '.theme-backgrounds');
+      if (backgroundsBox) {
+        backgroundsBox.addEventListener('keydown', function (event) {
+          if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].indexOf(event.key) < 0) return;
+          event.preventDefault();
+          var items = queryAll(themePop, '.theme-background');
+          if (!items.length) return;
+          if (event.key === 'Home') {
+            applyBackgroundButton(items[0]);
+            items[0].focus();
+            return;
+          }
+          if (event.key === 'End') {
+            applyBackgroundButton(items[items.length - 1]);
+            items[items.length - 1].focus();
+            return;
+          }
+          var index = items.indexOf(doc.activeElement);
+          if (index < 0) index = 0;
+          var step = (event.key === 'ArrowRight' || event.key === 'ArrowDown') ? 1 : -1;
+          var next = items[(index + step + items.length) % items.length];
+          if (next) {
+            applyBackgroundButton(next);
             next.focus();
           }
         });
@@ -279,11 +343,12 @@
 
       if (win) {
         win.TallyTheme = {
-          get: function () { return { mode: state.mode }; },
+          get: function () { return { mode: state.mode, background: state.background }; },
           set: function (mode) {
             setThemeMode(mode);
             return state.mode;
-          }
+          },
+          setBackground: setBackground
         };
       }
       return api;
@@ -303,7 +368,15 @@
       syncDesktopWindowTheme: syncDesktopWindowTheme,
       syncMobileSystemBars: syncMobileSystemBars,
       getMode: function () { return state.mode; },
-      getState: function () { return { mode: state.mode, dark: preferences.isDark(state.mode, systemDark()) }; },
+      setBackground: setBackground,
+      getBackground: function () { return state.background; },
+      getState: function () {
+        return {
+          mode: state.mode,
+          background: state.background,
+          dark: preferences.isDark(state.mode, systemDark())
+        };
+      },
       colors: {
         hexToRgb: hexToRgb,
         rgbToHex: rgbToHex,

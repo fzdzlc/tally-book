@@ -103,19 +103,45 @@
       <div class="theme-pop" id="themePop" popover="manual" hidden aria-label="主题设置">
         <p class="theme-title">主题</p>
 
-        <div class="theme-modes" role="radiogroup" aria-label="主题模式">
-          <button type="button" class="theme-mode" data-mode="auto" role="radio" aria-checked="false">
-            <span class="tm-swatch tm-auto" aria-hidden="true"><b></b><i></i></span>
-            <span class="tm-name">跟随系统</span>
+        <div class="theme-backgrounds" role="radiogroup" aria-label="主题">
+          <button type="button" class="theme-background theme-background-wide" data-background="default" role="radio" aria-checked="true">
+            <span class="tb-thumb tb-default" aria-hidden="true"></span>
+            <span class="tb-text"><span class="tb-name">默认玻璃</span><span class="tb-detail">清澈</span></span>
           </button>
-          <button type="button" class="theme-mode" data-mode="light" role="radio" aria-checked="true">
-            <span class="tm-swatch tm-light" aria-hidden="true"><b></b><i></i></span>
-            <span class="tm-name">浅色</span>
+          <button type="button" class="theme-background" data-background="pixel-ocean" role="radio" aria-checked="false">
+            <span class="tb-thumb tb-ocean" aria-hidden="true"></span>
+            <span class="tb-text"><span class="tb-name">海边午后</span><span class="tb-detail">海风</span></span>
           </button>
-          <button type="button" class="theme-mode" data-mode="dark" role="radio" aria-checked="false">
-            <span class="tm-swatch tm-dark" aria-hidden="true"><b></b><i></i></span>
-            <span class="tm-name">深色</span>
+          <button type="button" class="theme-background" data-background="pixel-city" role="radio" aria-checked="false">
+            <span class="tb-thumb tb-city" aria-hidden="true"></span>
+            <span class="tb-text"><span class="tb-name">霓虹城市</span><span class="tb-detail">夜景</span></span>
           </button>
+          <button type="button" class="theme-background" data-background="pixel-graph" role="radio" aria-checked="false">
+            <span class="tb-thumb tb-graph" aria-hidden="true"></span>
+            <span class="tb-text"><span class="tb-name">像素方格</span><span class="tb-detail">纸面</span></span>
+          </button>
+          <button type="button" class="theme-background" data-background="pixel-clouds" role="radio" aria-checked="false">
+            <span class="tb-thumb tb-clouds" aria-hidden="true"></span>
+            <span class="tb-text"><span class="tb-name">马卡龙云层</span><span class="tb-detail">柔光</span></span>
+          </button>
+        </div>
+
+        <div class="theme-brightness">
+          <span class="theme-brightness-label">亮度</span>
+          <div class="theme-modes" role="radiogroup" aria-label="亮度">
+            <button type="button" class="theme-mode" data-mode="auto" role="radio" aria-checked="false">
+              <span class="tm-swatch tm-auto" aria-hidden="true"><b></b><i></i></span>
+              <span class="tm-name">跟随系统</span>
+            </button>
+            <button type="button" class="theme-mode" data-mode="light" role="radio" aria-checked="true">
+              <span class="tm-swatch tm-light" aria-hidden="true"><b></b><i></i></span>
+              <span class="tm-name">浅色</span>
+            </button>
+            <button type="button" class="theme-mode" data-mode="dark" role="radio" aria-checked="false">
+              <span class="tm-swatch tm-dark" aria-hidden="true"><b></b><i></i></span>
+              <span class="tm-name">深色</span>
+            </button>
+          </div>
         </div>
       </div>
 

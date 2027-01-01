@@ -283,6 +283,15 @@ test('主题偏好统一键、旧偏好迁移和存储抛错容错', function ()
   assert.strictEqual(themePreferences.load({ storage: store, migrate: false }).mode, 'auto');
   values[themePreferences.THEME_KEY] = JSON.stringify({ mode: 'custom' });
   assert.strictEqual(themePreferences.load({ storage: store }).mode, 'light');
+  assert.strictEqual(themePreferences.saveMode('dark', {
+    storage: store,
+    background: 'pixel-graph'
+  }), true);
+  assert.deepStrictEqual(JSON.parse(values[themePreferences.THEME_KEY]), {
+    mode: 'dark',
+    background: 'pixel-graph'
+  });
+  assert.strictEqual(themePreferences.load({ storage: store, migrate: false }).background, 'pixel-graph');
 
   var readErrors = [];
   var writeErrors = [];
@@ -325,6 +334,7 @@ test('首屏主题同步应用且 localStorage 抛错时保持浅色和桌面标
     { mode: 'light', dark: false }
   );
   assert.strictEqual(root.attrs['data-theme'], 'light');
+  assert.strictEqual(root.attrs['data-background'], 'default');
   assert.strictEqual(root.style.colorScheme, 'light');
   assert.strictEqual(root.classList.contains('is-dark'), false);
   assert.strictEqual(root.classList.contains('is-desktop'), true);
@@ -346,7 +356,26 @@ test('首屏主题同步应用且 localStorage 抛错时保持浅色和桌面标
   assert.strictEqual(auto.dark, true);
   assert.strictEqual(autoRoot.classList.contains('is-dark'), true);
   assert.strictEqual(autoRoot.attrs['data-theme'], 'auto');
+  assert.strictEqual(autoRoot.attrs['data-background'], 'default');
   assert.strictEqual(autoRoot.style.colorScheme, 'dark');
+
+  var pixelRoot = createRoot();
+  var pixel = themePreferences.applyInitial({
+    window: { matchMedia: function () { return { matches: false }; } },
+    document: { documentElement: pixelRoot },
+    storage: {
+      getItem: function (key) {
+        if (key === themePreferences.THEME_KEY) {
+          return JSON.stringify({ mode: 'light', background: 'pixel-clouds' });
+        }
+        if (key === themePreferences.THEME_MIGRATION_KEY) return '1';
+        return null;
+      },
+      setItem: function () {}
+    }
+  });
+  assert.strictEqual(pixel.background, 'pixel-clouds');
+  assert.strictEqual(pixelRoot.attrs['data-background'], 'pixel-clouds');
 });
 
 test('首屏预置同步调用偏好模块且页面不再复制主题键与迁移逻辑', function () {
@@ -903,10 +932,15 @@ test('主题界面工厂显式接线面板、键盘、系统变化与平台同�
   var modeButtons = ['auto', 'light', 'dark'].map(function (mode) {
     return element({ 'data-mode': mode });
   });
+  var backgroundsBox = element();
+  var backgroundButtons = ['default', 'pixel-ocean', 'pixel-city', 'pixel-graph', 'pixel-clouds'].map(function (background) {
+    return element({ 'data-background': background });
+  });
   var themePop = element();
   themePop.hidden = true;
   themePop.querySelectorAll = function (selector) {
     if (selector === '.theme-mode') return modeButtons;
+    if (selector === '.theme-background') return backgroundButtons;
     if (selector === '.theme-mode[aria-checked="true"]') {
       return modeButtons.filter(function (button) {
         return button.getAttribute('aria-checked') === 'true';
@@ -916,6 +950,7 @@ test('主题界面工厂显式接线面板、键盘、系统变化与平台同�
   };
   themePop.querySelector = function (selector) {
     if (selector === '.theme-modes') return modesBox;
+    if (selector === '.theme-backgrounds') return backgroundsBox;
     return themePop.querySelectorAll(selector)[0] || null;
   };
   var docTarget = eventTarget();
@@ -994,19 +1029,37 @@ test('主题界面工厂显式接线面板、键盘、系统变化与平台同�
 
   view.init();
   assert.strictEqual(root.attrs['data-theme'], 'auto');
+  assert.strictEqual(root.attrs['data-background'], 'default');
   assert.strictEqual(root.classList.contains('is-dark'), true);
   assert.strictEqual(root.style.colorScheme, 'dark');
   assert.strictEqual(removedVariables.length, 21);
   assert.strictEqual(meta.attrs.content, '#0b0b12');
   assert.ok(desktopCalls.some(function (call) { return call.dark && call.background === '#0b0b12'; }));
   assert.ok(systemBarCalls.indexOf('DARK') >= 0);
-  assert.deepStrictEqual(win.TallyTheme.get(), { mode: 'auto' });
+  assert.deepStrictEqual(win.TallyTheme.get(), { mode: 'auto', background: 'default' });
 
   win.TallyTheme.set('light');
   assert.strictEqual(root.attrs['data-theme'], 'light');
   assert.strictEqual(root.classList.contains('is-dark'), false);
   assert.deepStrictEqual(JSON.parse(values[themePreferences.THEME_KEY]), { mode: 'light' });
   assert.ok(themeButton.getAttribute('aria-label').indexOf('浅色') >= 0);
+
+  assert.strictEqual(win.TallyTheme.setBackground('pixel-ocean'), 'pixel-ocean');
+  assert.strictEqual(root.attrs['data-background'], 'pixel-ocean');
+  assert.deepStrictEqual(JSON.parse(values[themePreferences.THEME_KEY]), {
+    mode: 'light',
+    background: 'pixel-ocean'
+  });
+  assert.strictEqual(backgroundButtons[1].getAttribute('aria-checked'), 'true');
+
+  doc.activeElement = backgroundButtons[1];
+  backgroundsBox.emit('keydown', {
+    key: 'ArrowRight',
+    preventDefault: function () {}
+  });
+  assert.strictEqual(win.TallyTheme.get().background, 'pixel-city');
+  assert.strictEqual(doc.activeElement, backgroundButtons[2]);
+  win.TallyTheme.setBackground('default');
 
   themeButton.emit('click', { stopPropagation: function () {} });
   assert.strictEqual(themePop.hidden, false);

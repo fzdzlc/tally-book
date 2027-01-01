@@ -15,9 +15,26 @@ var DIST = path.join(ROOT, '桌面端', '页面');      // 产物：单文件 HT
 var OUT_NAME = '小账本.html';
 var MOBILE_DIST = path.join(ROOT, '手机端', '页面'); // 手机版产物：Capacitor 的 webDir
 var MOBILE_OUT_NAME = 'index.html';
+var PIXEL_BACKGROUNDS = {
+  '--pixel-bg-ocean': '资源/像素背景/04-ocean.png',
+  '--pixel-bg-city': '资源/像素背景/05-neon-city.png',
+  '--pixel-bg-graph': '资源/像素背景/10-graph-paper.png',
+  '--pixel-bg-clouds': '资源/像素背景/11-pastel-clouds.png'
+};
 
 function read(rel) {
   return fs.readFileSync(path.join(SRC, rel), 'utf8');
+}
+
+function pixelBackgroundVariables() {
+  var lines = [':root {'];
+  Object.keys(PIXEL_BACKGROUNDS).forEach(function (name) {
+    var relative = PIXEL_BACKGROUNDS[name];
+    var image = fs.readFileSync(path.join(SRC, relative)).toString('base64');
+    lines.push('  ' + name + ': url("data:image/png;base64,' + image + '");');
+  });
+  lines.push('}');
+  return lines.join('\n') + '\n';
 }
 
 function escapeForInlineScript(code) {
@@ -89,7 +106,8 @@ function inlineLocalScripts(pageHtml, sourceDir, projectRoot) {
 
 function main() {
 var html = read('页面.html');
-var css = read('资源/样式.css');
+var css = read('资源/样式.css') + '\n' +
+  pixelBackgroundVariables() + read('资源/像素背景.css');
 var appVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 var report = [];

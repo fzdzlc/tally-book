@@ -275,6 +275,17 @@ html[data-background^="pixel-"] .records {
   html.is-dark[data-background^="pixel-"] .card .select-wrap {
     background-color: color-mix(in srgb, var(--panel) 85%, transparent);
   }
+
+  /* 分组行（记一笔的账户/日期/备注）里的控件靠整行底色衬托，
+     单独再铺一块半实色会在像素背景上变成突兀的白条，这里恢复透明。 */
+  html[data-background^="pixel-"] .card .entry-row .field input,
+  html[data-background^="pixel-"] .card .entry-row .field select,
+  html.is-dark[data-background^="pixel-"] .card .entry-row .field input,
+  html.is-dark[data-background^="pixel-"] .card .entry-row .field select {
+    background-color: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

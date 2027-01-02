@@ -165,25 +165,27 @@
   <main class="wrap">
   <section class="view view-ledger" id="ledgerView">
 
-  <!-- 本月概览 -->
-  <section class="hero" aria-label="本月收支概览">
+  <!-- 本月概览：主金额 → 收入/支出/结余指标块 → 环比与次级指标，三级递减 -->
+  <section class="hero ledger-hero" aria-label="本月收支概览">
     <div class="hero-main">
       <p class="hero-label" id="heroLabel">本月支出</p>
       <p class="hero-amount" id="heroAmount">¥0.00</p>
       <span class="hero-chip" id="heroTopCat">还没有记录</span>
-      <dl class="hero-summary" aria-label="当月收支概览">
-        <div><dt id="heroIncomeLabel">本月收入</dt><dd id="heroIncome">¥0.00</dd></div>
-        <div><dt id="heroExpenseLabel">本月支出</dt><dd id="heroExpense">¥0.00</dd></div>
-        <div><dt id="heroBalanceLabel">本月结余</dt><dd id="heroBalance">¥0.00</dd></div>
-      </dl>
     </div>
 
-    <!-- 环比上月：填住 hero 中段，也是账本里唯一没出现过的信息 -->
+    <!-- 环比上月：概览里唯一的对比信息，放右上角，不和主金额抢视线 -->
     <div class="hero-delta">
       <span class="hd-label">较上月</span>
       <span class="hd-value" id="heroDeltaValue">—</span>
       <span class="hd-note" id="heroDeltaNote">上月无记录</span>
     </div>
+
+    <!-- 收入 / 支出 / 结余：等宽指标块，标签弱、数字强 -->
+    <dl class="hero-summary" aria-label="当月收支概览">
+      <div><dt id="heroIncomeLabel">本月收入</dt><dd id="heroIncome">¥0.00</dd></div>
+      <div><dt id="heroExpenseLabel">本月支出</dt><dd id="heroExpense">¥0.00</dd></div>
+      <div><dt id="heroBalanceLabel">本月结余</dt><dd id="heroBalance">¥0.00</dd></div>
+    </dl>
 
     <dl class="hero-metrics">
       <div><dt>笔数</dt><dd><span id="heroCount">0</span> 笔</dd></div>

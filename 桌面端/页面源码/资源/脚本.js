@@ -1387,7 +1387,10 @@
     if (el.heroBalanceLabel) el.heroBalanceLabel.textContent = monthText + '结余';
     if (el.heroIncome) el.heroIncome.textContent = money(summary.income);
     if (el.heroExpense) el.heroExpense.textContent = money(summary.expense);
-    if (el.heroBalance) el.heroBalance.textContent = money(summary.balance);
+    if (el.heroBalance) {
+      el.heroBalance.textContent = money(summary.balance);
+      el.heroBalance.classList.toggle('is-negative', summary.balance < 0);
+    }
     el.heroCount.textContent = String(count);
     el.heroAvg.textContent = spentDays && total > 0 ? money(total / spentDays) : '—';
     el.heroMax.textContent = money(max);
@@ -1678,7 +1681,10 @@
     el.statsCount.textContent = expenseCount + ' 笔';
     if (el.statsIncome) el.statsIncome.textContent = money(summary.income);
     if (el.statsExpense) el.statsExpense.textContent = money(summary.expense);
-    if (el.statsBalance) el.statsBalance.textContent = money(summary.balance);
+    if (el.statsBalance) {
+      el.statsBalance.textContent = money(summary.balance);
+      el.statsBalance.classList.toggle('is-negative', summary.balance < 0);
+    }
 
     var byCat = Object.create(null);
     list.forEach(function (e) {

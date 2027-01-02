@@ -885,6 +885,25 @@ test('悬浮清晰度规则禁止文字继承 3D、裁切和缩放', function ()
   assert.strictEqual(/\bTILT_SELECTOR\b|is-tilting|--fx-rx|--fx-ry/.test(motionSource), false);
 });
 
+test('像素主题只给未选中分类铺半透明底，选中态保持品牌色可读', function () {
+  var pixelCss = fs.readFileSync(path.join(
+    __dirname, '..', '桌面端', '页面源码', '资源', '像素背景.css'), 'utf8');
+  var baseCss = fs.readFileSync(path.join(
+    __dirname, '..', '桌面端', '页面源码', '资源', '样式.css'), 'utf8');
+  var pickerSelectors = [];
+  pixelCss.replace(/(^|\})\s*([^{}]+)\{/g, function (match, brace, selector) {
+    selector.split(',').forEach(function (part) {
+      if (/\.card\s+\.cat-pick\b/.test(part)) pickerSelectors.push(part.trim());
+    });
+    return match;
+  });
+  assert.ok(pickerSelectors.length >= 2, '像素主题应同时约束浅色与深色分类按钮底色');
+  pickerSelectors.forEach(function (selector) {
+    assert.ok(/:not\(\[aria-checked="true"\]\)/.test(selector), '像素主题底色规则不应覆盖选中态：' + selector);
+  });
+  assert.ok(/\.cat-pick\[aria-checked="true"\]\s*\{[^}]*background:\s*var\(--brand\)[^}]*color:\s*var\(--on-brand\)/.test(baseCss));
+});
+
 test('主题界面工厂显式接线面板、键盘、系统变化与平台同步', function () {
   function eventTarget() {
     var listeners = {};

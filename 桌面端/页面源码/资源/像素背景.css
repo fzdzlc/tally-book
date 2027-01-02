@@ -261,7 +261,7 @@ html[data-background^="pixel-"] .records {
   html[data-background^="pixel-"] .card .field input,
   html[data-background^="pixel-"] .card .field select,
   html[data-background^="pixel-"] .card .field textarea,
-  html[data-background^="pixel-"] .card .cat-pick,
+  html[data-background^="pixel-"] .card .cat-pick:not([aria-checked="true"]),
   html[data-background^="pixel-"] .card .select-wrap {
     background-color: color-mix(in srgb, var(--panel) 82%, transparent);
     backdrop-filter: blur(12px) saturate(1.1);
@@ -271,7 +271,7 @@ html[data-background^="pixel-"] .records {
   html.is-dark[data-background^="pixel-"] .card .field input,
   html.is-dark[data-background^="pixel-"] .card .field select,
   html.is-dark[data-background^="pixel-"] .card .field textarea,
-  html.is-dark[data-background^="pixel-"] .card .cat-pick,
+  html.is-dark[data-background^="pixel-"] .card .cat-pick:not([aria-checked="true"]),
   html.is-dark[data-background^="pixel-"] .card .select-wrap {
     background-color: color-mix(in srgb, var(--panel) 85%, transparent);
   }

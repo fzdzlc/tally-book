@@ -4,7 +4,7 @@
      重新构建：node 桌面工具/构建单文件.js -->
 <html lang="zh-CN">
 <head>
-<script>window.__TALLY_BUILD__={"version":"2.1.2","platform":"android"};</script>
+<script>window.__TALLY_BUILD__={"version":"2.1.3","platform":"android"};</script>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -5494,7 +5494,7 @@ html[data-background^="pixel-"] .records {
   html[data-background^="pixel-"] .card .field input,
   html[data-background^="pixel-"] .card .field select,
   html[data-background^="pixel-"] .card .field textarea,
-  html[data-background^="pixel-"] .card .cat-pick,
+  html[data-background^="pixel-"] .card .cat-pick:not([aria-checked="true"]),
   html[data-background^="pixel-"] .card .select-wrap {
     background-color: color-mix(in srgb, var(--panel) 82%, transparent);
     backdrop-filter: blur(12px) saturate(1.1);
@@ -5504,7 +5504,7 @@ html[data-background^="pixel-"] .records {
   html.is-dark[data-background^="pixel-"] .card .field input,
   html.is-dark[data-background^="pixel-"] .card .field select,
   html.is-dark[data-background^="pixel-"] .card .field textarea,
-  html.is-dark[data-background^="pixel-"] .card .cat-pick,
+  html.is-dark[data-background^="pixel-"] .card .cat-pick:not([aria-checked="true"]),
   html.is-dark[data-background^="pixel-"] .card .select-wrap {
     background-color: color-mix(in srgb, var(--panel) 85%, transparent);
   }
